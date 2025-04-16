@@ -1,35 +1,21 @@
-require('dotenv').config();
+const RustPlusBot = require('./rustplus/RustPlusBot.js')
+const DiscordBot = require('./discord/DiscordBot.js')
 
 const { Client, GatewayIntentBits } = require('discord.js');
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]});
-const RustPlus = require('@liamcottle/rustplus.js');
 
-client.on('ready', () => {
-    console.log("Bot is ready");
-});
 
-client.on('messageCreate', msg => {
-    if (msg.content == "ping") {
-        msg.reply({
-            content: "pong",
-        });
-    }
-});
-
-    var rustplus = new RustPlus(
-        process.env.SERVER_IP, process.env.APP_PORT, process.env.STEAM_ID, process.env.PLAYER_TOKEN
-    );
+    //var rustplus = new RustPlus(
+   //     process.env.SERVER_IP, process.env.APP_PORT, process.env.STEAM_ID, process.env.PLAYER_TOKEN
+    //);
 
     // wait until connected before sending commands
-    rustplus.on('connected', () => {
+  //  rustplus.on('connected', () => {
 
         // ready to send requests
-        rustplus.sendTeamMessage('Hello from rustplus.js!');
+     //   rustplus.sendTeamMessage('Hello from rustplus.js!');
 
-});
+//});
 
-// connect to rust server
-rustplus.connect();
-
-
-client.login(process.env.DISCORD_BOT_ID);
+var discordBot = new DiscordBot(client, process.env.DISCORD_BOT_TOKEN, process.env.DISCORD_BOT_ID)
+discordBot.startup()
