@@ -1,10 +1,10 @@
 const fs = require('fs');
-const configPath = '../config.json';
+const configPath = './config.json';
 
 class Config {
 
     constructor() {
-        const config = this.loadConfig()
+        this.config = this.loadConfig()
     }
 
     loadConfig() {
@@ -30,6 +30,15 @@ class Config {
 
     get(key) {
         return this.config.get(key)
+    }
+
+    saveAuth(values) {
+        this.config['auth'] = values
+        this.saveConfig(this.config)
+    }
+
+    getAuth() {
+        return this.config['auth']
     }
 
 }

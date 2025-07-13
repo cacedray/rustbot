@@ -31,13 +31,21 @@ class CLIHandler {
                 break;
             case 'rust':
                 if (key === 'init') {
-                    console.log(value.split(' ')[0])
+                    this.botmanager.rustStartup(value)
+                    break;
+                }
+
+                if (key === 'start') {
+                    this.botmanager.restart()
                 }
                 break;
             case 'get':
                 console.log(runtimeVars[key] !== undefined
                 ? `${key} = ${runtimeVars[key]}`
                 : `⚠️ ${key} is not set`);
+                break;
+            case 'refresh':
+                this.botmanager.refresh()
                 break;
             case 'exit':
                 console.log('👋 Exiting...');
