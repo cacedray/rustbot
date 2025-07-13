@@ -1,4 +1,5 @@
 require('dotenv').config();
+const DiscordBotCommands = require("./commands/DiscordBotCommands.js")
 
 class DiscordBot {
 
@@ -13,6 +14,7 @@ class DiscordBot {
         this.client.on('ready', () => {
             console.log("Discord bot has started.");
             this.checkForChannel()
+            this.botCommands = new DiscordBotCommands(this.client, this.channel)
             this.listenToMessages()
         });
     }
@@ -47,8 +49,12 @@ class DiscordBot {
         this.client.on("messageCreate", message => {
             if (!message.content.startsWith("!") || message.author.bot) return;
 
-            //TODO: handle incoming commands
-            
+            const args = message.content.slice(1).trim().split(/ +/)
+
+            const handler = this.botCommands.map().get(args[0])
+            if (handler) {
+                handler.execute(args)
+            }
         })
 
     }
