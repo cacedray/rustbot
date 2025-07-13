@@ -21,7 +21,7 @@ class DiscordBot {
 
     checkForChannel() {
         const channelName = "rustplusbot"
-        const guild = this.client.guilds.cache.get(this.botID)
+        const guild = this.client.guilds.cache.first()
     
         this.channel = guild.channels.cache.find(ch => 
             ch.name.toLowerCase() === channelName.toLowerCase() && ch.type === 0

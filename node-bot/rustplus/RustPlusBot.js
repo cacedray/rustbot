@@ -7,7 +7,7 @@ class RustPlusBot {
         this.rustplus = new RustPlus(server, port, playerId, playerToken)
         this.rustplus.connect()
         this.rustplus.on("connected", () => {
-            this.rustplus.sendTeamMessage('Hello from rustplus.js!');
+            this.rustplus.sendTeamMessage('Test');
         })
     }
 
