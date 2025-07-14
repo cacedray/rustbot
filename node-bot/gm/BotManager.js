@@ -12,8 +12,8 @@ class BotManager {
         this.config = new Config()
         
 
-        var discordBot = new DiscordBot(client, process.env.DISCORD_BOT_TOKEN, process.env.DISCORD_BOT_ID)
-        discordBot.startup()
+        //var discordBot = new DiscordBot(client, process.env.DISCORD_BOT_TOKEN, process.env.DISCORD_BOT_ID)
+        //discordBot.startup()
     }
 
     rustStartup(value) {

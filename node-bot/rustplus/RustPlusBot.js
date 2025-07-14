@@ -1,5 +1,6 @@
 const RustPlus = require('@liamcottle/rustplus.js');
 const fs = require('fs');
+const RustCommandHandler = require('./RustCommandHandler.js');
 
 class RustPlusBot {
 
@@ -9,13 +10,13 @@ class RustPlusBot {
 
     constructor(server, port, playerId, playerToken) {
         this.rustplus = new RustPlus(server, port, playerId, playerToken)
+        this.RustCommandHandler = new RustCommandHandler(this.rustplus)
         this.rustplus.connect()
         this.rustplus.on("connected", () => {
             //TODO: CHANGE STARTUP MSG
-            //this.rustplus.sendTeamMessage('Test');
+            this.rustplus.sendTeamMessage('Rustbot started!');
             this.handleTeamCommands();
             this.initMapMarkers();
-
             this.mapEvents();
         })
     }
@@ -24,10 +25,8 @@ class RustPlusBot {
         this.rustplus.on('message', (message) => {
             if (message.broadcast) {
                 console.log(message.broadcast)
-                if (message.broadcast.teamMessage.message.message === "!pop") {
-                    this.rustplus.getInfo((message) => {
-                        this.rustplus.sendTeamMessage("Currently " + message.response.info.players + " out of " + message.response.info.maxPlayers + " playing.")
-                    })
+                if (message.broadcast.teamMessage) {
+                    this.RustCommandHandler.handleTeamMessage(message)
                 }
             }
         })
@@ -50,6 +49,8 @@ class RustPlusBot {
             }
         })
     }
+
+    
 
     refreshMapMarkers() {
         if (this.run === 0) {
