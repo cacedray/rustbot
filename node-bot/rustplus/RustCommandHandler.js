@@ -1,29 +1,39 @@
 class RustCommandHandler{
 
-    constructor(rustplus){
+    constructor(rustplus, rustBot){
+        this.rustBot = rustBot;
         this.rustplus = rustplus;
     }
 
     handleTeamMessage(message){
         let commandMessage = message.broadcast.teamMessage.message.message;
+        const parts = commandMessage.split(/\s+/);
+
+        const baseCommand = parts[0].toLowerCase();
+        const args = parts.slice(1);
+
+
 
         const commands = {
-            "!pop": () => {
+            "!pop": (args) => {
                 this.rustplus.getInfo((message) => {
                     this.rustplus.sendTeamMessage("Currently " + message.response.info.players + " out of " + message.response.info.maxPlayers + " playing.")
             })
             },
-            "!time": () => {
+            "!time": (args) => {
                 this.rustplus.getTime((message) => {
                     this.rustplus.sendTeamMessage("The current Time is: " + this.convertTime(message.response))
                 })
             },
-            "!help": () => {
+            "!help": (args) => {
                 this.rustplus.sendTeamMessage("Available commands: " + Object.keys(commands).join(", "))
-            }
+            },
+            "!price": (args) => {
+                this.rustBot.calculatePrices(args)
+            }  
         };
 
-        commands[commandMessage]?.();
+        commands[baseCommand]?.(args.join(" "));
     }
 
 
@@ -34,7 +44,7 @@ class RustCommandHandler{
         const formattedTime = `${ingameHour.toString().padStart(2, '0')}:${ingameMinutes.toString().padStart(2, '0')}`;
 
         if (time >= sunrise && time < sunset){
-            return formattedTime + " Minutes till sunset: " +Math.round(((sunset - time) / 24) * 60)
+            return formattedTime + " Minutes till sunset: " + Math.round(((sunset - time) / 24) * 60)
         }else {
             let timeUntilSunrise;
             if (time < sunrise){
@@ -48,4 +58,5 @@ class RustCommandHandler{
     }
 
 }
+
 module.exports = RustCommandHandler;
