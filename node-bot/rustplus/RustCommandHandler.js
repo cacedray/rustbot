@@ -30,6 +30,9 @@ class RustCommandHandler{
             },
             "!price": (args) => {
                 this.rustBot.calculatePrices(args)
+            },
+            "!heli": (args) => {
+                this.rustBot.heliInfo(args)
             }  
         };
 
@@ -43,20 +46,18 @@ class RustCommandHandler{
         const ingameMinutes = Math.round((time - ingameHour) * 60);
         const formattedTime = `${ingameHour.toString().padStart(2, '0')}:${ingameMinutes.toString().padStart(2, '0')}`;
 
-        if (time >= sunrise && time < sunset){
+        if (time >= sunrise && time < sunset) {
             return formattedTime + " Minutes till sunset: " + Math.round(((sunset - time) / 24) * 60)
-        }else {
+        } else {
             let timeUntilSunrise;
-            if (time < sunrise){
+            if (time < sunrise) {
                 timeUntilSunrise = sunrise - time;
-            }else {
+            } else {
                 timeUntilSunrise = 24 - time + sunrise
             }
             return formattedTime + " Minutes till sunrise: " + Math.round((timeUntilSunrise / 24) * 60)
-        }
-            
+        }       
     }
-
 }
 
 module.exports = RustCommandHandler;

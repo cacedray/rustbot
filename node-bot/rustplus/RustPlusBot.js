@@ -6,6 +6,8 @@ const paymentPath = './paymentIds.json';
 
 class RustPlusBot {
 
+    lastHeli = 0
+    heliMarker
     serverInfo
     markers = new Set();
     run = 0
@@ -17,7 +19,7 @@ class RustPlusBot {
         this.rustplus.connect()
         this.rustplus.on("connected", () => {
             //TODO: CHANGE STARTUP MSG
-            //this.rustplus.sendTeamMessage('Rustbot started!');
+            this.rustplus.sendTeamMessage('Rustbot started!');
             this.handleTeamCommands();
             this.initMapMarkers();
             this.initMapInfo();
@@ -51,7 +53,9 @@ class RustPlusBot {
     initMapMarkers() {
         this.rustplus.getMapMarkers((message) => {
             for (let marker of message.response.mapMarkers.markers) {
-                this.markers.add(marker.id);
+                if (marker.type != 8) {
+                    this.markers.add(marker.id);
+                }
             }
         })
     }
@@ -90,6 +94,26 @@ class RustPlusBot {
         })
     }
 
+    heliInfo() {
+        if (this.lastHeli == 0) {
+            this.sendTeamMessage("Patrol Helicopter hasnt been seen yet.")
+        } else {
+            if (this.heliMarker) {
+                this.sendTeamMessage("Patrol helicopter is currently in " + this.mapCoords(this.heliMarker))
+            } else {
+                let minutes = Math.floor(((Date.now() - this.lastHeli) / 1000) / 60) 
+                this.sendTeamMessage("Last heli spawned " + minutes + "minutes ago.")
+            }
+        }
+    }
+
+    heliDownCheck(markers) {
+        if (this.heliMarker && !markers.has(this.heliMarker.id)) {
+            this.sendTeamMessage("Patrol Helicopter down in " + this.mapCoords(this.heliMarker))
+            this.heliMarker = null
+        }
+    }
+
     refreshMapMarkers() {
         if (this.run === 0) {
             this.run = 1
@@ -98,16 +122,27 @@ class RustPlusBot {
 
         this.rustplus.getMapMarkers((message) => {
             for (let marker of message.response.mapMarkers.markers) {
-                if (!this.markers.has(marker.id) && marker.type === 3) {
-                    this.rustplus.sendTeamMessage("New Vendy placed in " + this.mapCoords(marker))
+                if (!this.markers.has(marker.id)) {
+                    if (marker.type === 3) {
+                        this.rustplus.sendTeamMessage("New Vendy placed in " + this.mapCoords(marker))
+                    }
+                    if (marker.type === 8) {
+                        this.sendTeamMessage("Heli spawned in " + this.mapCoords(marker))
+                        this.lastHeli = Date.now();
+                    }
+                }
+                
+                if (marker.type === 8) {
+                    this.heliMarker = marker
                 }
             }   
 
             this.markers = new Set();
-
             for (let marker of message.response.mapMarkers.markers) {
                 this.markers.add(marker.id);
             }
+
+            this.heliDownCheck(this.markers)
         })
     }
 
@@ -172,10 +207,7 @@ class RustPlusBot {
     }   
     
 
-    mapCoords(marker) {
-        let x = parseFloat(marker.x);
-        let y = parseFloat(marker.y);
-        
+    mapCoordsInMap(x, y, mapSize) {
         //Not magic since rust grids always 150x150
         let cellsize = 150
         let col = Math.floor(x / cellsize)
@@ -188,8 +220,42 @@ class RustPlusBot {
         }
         letter += String.fromCharCode(65 + (col % 26))
         
-        let grds = parseInt(this.serverInfo.mapSize) / cellsize
+        let grds = mapSize / cellsize
         return letter += ((grds - 1) - row)
+    }
+
+    mapCoordsOutMap(x, y, mapSize) {
+        let pos
+
+        if (y < mapSize * 0.2) {
+            pos = "Bottom"
+        } else if (y < mapSize * 0.8) {
+            pos = "Middle"
+        } else {
+            pos = "Top"
+        }
+
+        if (x < mapSize * 0.2) {
+            pos += " Left"
+        } else if (x < mapSize * 0.8) {
+            pos += " Middle"
+        } else {
+            pos += " Right"
+        }
+
+        return pos
+    }
+
+    mapCoords(marker) {
+        let x = parseFloat(marker.x);
+        let y = parseFloat(marker.y);
+        let mapSize = parseInt(this.serverInfo.mapSize)
+        
+        if (0 < y && y < mapSize && 0 < x && x < mapSize) {
+            return this.mapCoordsInMap(x, y, mapSize)
+        } else {
+            return this.mapCoordsOutMap(x, y, mapSize)
+        }
     }   
 
 }
