@@ -40,6 +40,8 @@ class BotManager {
         var values = this.config.getServer(key)
         if (values) {
             this.runningServers[key] = new RustPlusBot(values[0], values[1], values[2], values[3])    
+        } else {
+            console.log("No server saved with name " + key)
         }
 
     }
@@ -48,6 +50,8 @@ class BotManager {
         if (this.runningServers[key]) {
             this.runningServers[key].stop();
             this.runningServers[key] = null
+        } else {
+            console.log("Cant stop unknowen server: " + key)
         }
     }
 }
