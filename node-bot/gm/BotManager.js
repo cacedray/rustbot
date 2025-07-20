@@ -8,6 +8,9 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBit
 
 
 class BotManager {
+
+    runningServers = {}
+
     constructor() {
         this.config = new Config()
         
@@ -28,8 +31,19 @@ class BotManager {
         this.rustplusbot = new RustPlusBot(values[0], values[1], values[2], values[3])
     }
 
-    refresh() {
-        this.rustplusbot.refreshMapMarkers()
+    newServer(key, value) {
+        var values = value.split(' ')
+        this.config.saveServer(key, values)
+    }
+
+    startServer(key) {
+        var values = this.config.getServer(key)
+        this.runningServers[key] = new RustPlusBot(values[0], values[1], values[2], values[3]) 
+    }
+
+    stopServer(key) {
+        this.runningServers[key].stop();
+        this.runningServers[key] = null
     }
 }
 

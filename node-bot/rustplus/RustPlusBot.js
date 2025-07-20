@@ -6,6 +6,7 @@ const paymentPath = './paymentIds.json';
 
 class RustPlusBot {
 
+    mapInterval
     lastHeli = 0
     heliMarker
     serverInfo
@@ -18,7 +19,6 @@ class RustPlusBot {
         this.RustCommandHandler = new RustCommandHandler(this.rustplus, this)
         this.rustplus.connect()
         this.rustplus.on("connected", () => {
-            //TODO: CHANGE STARTUP MSG
             this.rustplus.sendTeamMessage('Rustbot started!');
             this.handleTeamCommands();
             this.initMapMarkers();
@@ -28,6 +28,11 @@ class RustPlusBot {
             this.mapEvents();
             this.testInfos();
         })
+    }
+
+    stop() {
+        clearInterval(this.mapInterval);
+        this.rustplus.disconnect();
     }
 
     handleTeamCommands() {
@@ -201,7 +206,7 @@ class RustPlusBot {
     }
 
     mapEvents() {
-        setInterval(() => {
+        this.mapInterval = setInterval(() => {
             this.refreshMapMarkers();
         }, 1000)
     }   

@@ -37,8 +37,13 @@ class Config {
         this.saveConfig(this.config)
     }
 
-    getAuth() {
-        return this.config['auth']
+    saveServer(key, values) {
+        this.config[key] = values
+        this.saveConfig(this.config)
+    }
+
+    getServer(key) {
+        return this.config[key]
     }
 
 }

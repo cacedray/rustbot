@@ -8,17 +8,14 @@ class CLIHandler {
     }
 
     setup() {
-        // Create the input interface
         const rl = readline.createInterface({
             input: process.stdin,
             output: process.stdout,
             prompt: '> '
         });
 
-        // Your variable storage
         const runtimeVars = {};
 
-        // Handle input line by line
         rl.prompt();
         rl.on('line', (line) => {
         const [command, key, ...rest] = line.trim().split(' ');
@@ -44,9 +41,15 @@ class CLIHandler {
                 ? `${key} = ${runtimeVars[key]}`
                 : `⚠️ ${key} is not set`);
                 break;
-            case 'refresh':
-                this.botmanager.refresh()
+            case 'new':
+                this.botmanager.newServer(key, value)
                 break;
+            case 'start':
+                this.botmanager.startServer(key)
+                break;  
+            case 'stop':
+                this.botmanager.stopServer(key)
+                break;  
             case 'exit':
                 console.log('👋 Exiting...');
                 process.exit(0);
