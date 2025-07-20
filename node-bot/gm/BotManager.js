@@ -38,12 +38,17 @@ class BotManager {
 
     startServer(key) {
         var values = this.config.getServer(key)
-        this.runningServers[key] = new RustPlusBot(values[0], values[1], values[2], values[3]) 
+        if (values) {
+            this.runningServers[key] = new RustPlusBot(values[0], values[1], values[2], values[3])    
+        }
+
     }
 
     stopServer(key) {
-        this.runningServers[key].stop();
-        this.runningServers[key] = null
+        if (this.runningServers[key]) {
+            this.runningServers[key].stop();
+            this.runningServers[key] = null
+        }
     }
 }
 
