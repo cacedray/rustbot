@@ -38,13 +38,21 @@ class Config {
     }
 
     saveServer(key, values) {
-        this.config[key] = values
+        this.config[key] = {}
+        this.config[key]['ip'] = values[0]
+        this.config[key]['port'] = values[1]
+        this.config[key]['steamId'] = values[2]
+        this.config[key]['token'] = values[3]
         this.saveConfig(this.config)
     }
 
     getServer(key) {
         return this.config[key]
     }
+
+    getAllServers() {
+    return { ...this.config };
+}
 
 }
 

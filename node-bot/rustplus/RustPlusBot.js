@@ -44,7 +44,7 @@ class RustPlusBot {
             }
         })
     }
-    
+
     sendTeamMessage(message) {
         this.rustplus.sendTeamMessage(message);
     }
@@ -106,7 +106,7 @@ class RustPlusBot {
             if (this.heliMarker) {
                 this.sendTeamMessage("Patrol helicopter is currently in " + this.mapCoords(this.heliMarker))
             } else {
-                let minutes = Math.floor(((Date.now() - this.lastHeli) / 1000) / 60) 
+                let minutes = Math.floor(((Date.now() - this.lastHeli) / 1000) / 60)
                 this.sendTeamMessage("Last heli spawned " + minutes + "minutes ago.")
             }
         }
@@ -136,11 +136,11 @@ class RustPlusBot {
                         this.lastHeli = Date.now();
                     }
                 }
-                
+
                 if (marker.type === 8) {
                     this.heliMarker = marker
                 }
-            }   
+            }
 
             this.markers = new Set();
             for (let marker of message.response.mapMarkers.markers) {
@@ -173,7 +173,7 @@ class RustPlusBot {
         const payment = parts[0]
         const paymentId = this.getPaymentId(payment)
         const itemName = parts.slice(1).join(" ");
-        
+
         const sellingShops = []
 
         const itemId = this.getItemIdbyName(itemName)
@@ -201,7 +201,7 @@ class RustPlusBot {
             for (let order of sellingShops) {
                 this.sendTeamMessage(itemName + " selling for " + order[0].costPerItem + " " + payment + " in " + this.mapCoords(order[1]))
             }
-            
+
         })
     }
 
@@ -209,22 +209,22 @@ class RustPlusBot {
         this.mapInterval = setInterval(() => {
             this.refreshMapMarkers();
         }, 1000)
-    }   
-    
+    }
+
 
     mapCoordsInMap(x, y, mapSize) {
         //Not magic since rust grids always 150x150
         let cellsize = 150
         let col = Math.floor(x / cellsize)
         let row = Math.floor(y / cellsize)
-        
+
         let letter = ""
 
         if (col > 25) {
-            letter +=  'A'
+            letter += 'A'
         }
         letter += String.fromCharCode(65 + (col % 26))
-        
+
         let grds = mapSize / cellsize
         return letter += ((grds - 1) - row)
     }
@@ -255,13 +255,13 @@ class RustPlusBot {
         let x = parseFloat(marker.x);
         let y = parseFloat(marker.y);
         let mapSize = parseInt(this.serverInfo.mapSize)
-        
+
         if (0 < y && y < mapSize && 0 < x && x < mapSize) {
             return this.mapCoordsInMap(x, y, mapSize)
         } else {
             return this.mapCoordsOutMap(x, y, mapSize)
         }
-    }   
+    }
 
 }
 

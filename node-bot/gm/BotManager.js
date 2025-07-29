@@ -4,7 +4,7 @@ const Config = require('./Config.js')
 const { Client, GatewayIntentBits } = require('discord.js');
 
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]});
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
 
 
 class BotManager {
@@ -13,22 +13,6 @@ class BotManager {
 
     constructor() {
         this.config = new Config()
-        
-
-        //var discordBot = new DiscordBot(client, process.env.DISCORD_BOT_TOKEN, process.env.DISCORD_BOT_ID)
-        //discordBot.startup()
-    }
-
-    rustStartup(value) {
-        var values = value.split(' ')
-        this.config.saveAuth(values)
-        this.rustplusbot = new RustPlusBot(values[0], values[1], values[2], values[3])
-    }
-    
-    restart() {
-        var values = this.config.getAuth()
-        console.log(values)   
-        this.rustplusbot = new RustPlusBot(values[0], values[1], values[2], values[3])
     }
 
     newServer(key, value) {
@@ -37,9 +21,9 @@ class BotManager {
     }
 
     startServer(key) {
-        var values = this.config.getServer(key)
-        if (values) {
-            this.runningServers[key] = new RustPlusBot(values[0], values[1], values[2], values[3])    
+        var server = this.config.getServer(key)
+        if (server) {
+            this.runningServers[key] = new RustPlusBot(server['ip'], server['port'], server['steamId'], server['token'])
         } else {
             console.log("No server saved with name " + key)
         }
@@ -53,6 +37,16 @@ class BotManager {
         } else {
             console.log("Cant stop unknowen server: " + key)
         }
+    }
+
+    getStatus() {
+        let allServers = this.config.getAllServers();
+        Object.keys(allServers).forEach((key) => {
+            if (typeof allServers[key] === 'object') {
+                allServers[key]["running"] = (this.runningServers[key] != null)
+            }
+        })
+        return allServers
     }
 }
 
