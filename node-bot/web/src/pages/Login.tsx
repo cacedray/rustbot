@@ -20,7 +20,7 @@ const Login: React.FC = () => {
 
   return (
     <div className='content'>
-      <div id='login-header login-spacing'>
+      <div id='login-header' className='login-spacing'>
         <img id='login-img' src={rustLogo} alt="" />
         <p className='rustFont'>RUSTBOT</p>
       </div>

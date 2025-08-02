@@ -14,7 +14,7 @@
   font-size: 2.5rem;
   margin-left: 16px;
 }
-#login-spacing{
+.login-spacing{
   margin-top: 15vh;
 }
 
@@ -96,7 +96,18 @@
   overflow: hidden;
 }
 
-@media screen and (max-witdh: 800px){
+@media screen and (max-width: 1000px){
+  #dashboard-header{
+    width: 70%;
+  }
+  .rustFont{
+    font-size: 1.5rem;
+    margin-left: 12px;
+  }
+  #login-img{
+    max-width: 80px;
+  }
+
   .bot-table{
     width: 95%;
   }
