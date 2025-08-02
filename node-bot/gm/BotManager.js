@@ -20,6 +20,10 @@ class BotManager {
         this.config.saveServer(key, values)
     }
 
+    addServer(body) {
+        this.config.addServer(body)
+    }
+
     startServer(key) {
         var server = this.config.getServer(key)
         if (server) {
@@ -27,7 +31,6 @@ class BotManager {
         } else {
             console.log("No server saved with name " + key)
         }
-
     }
 
     stopServer(key) {

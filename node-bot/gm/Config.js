@@ -46,6 +46,11 @@ class Config {
         this.saveConfig(this.config)
     }
 
+    addServer(body) {
+        this.config[body.name] = body.bot
+        this.saveConfig(this.config)
+    }
+
     getServer(key) {
         return this.config[key]
     }

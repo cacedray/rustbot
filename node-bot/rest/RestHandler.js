@@ -1,7 +1,7 @@
 const express = require('express');
 
 const statusRoute = require('./routes/status')
-const addServerRoute = require('./routes/addServer')
+const addServerRoute = require('./routes/bots')
 
 const port = 2266;
 
@@ -17,7 +17,7 @@ class RestHandler {
 
     createRoutes() {
         this.app.use('/status', statusRoute(this.rustplusbot))
-        this.app.use('/server', statusRoute(this.rustplusbot))
+        this.app.use('/bots', addServerRoute(this.rustplusbot))
     }
 
     startListen(port) {
