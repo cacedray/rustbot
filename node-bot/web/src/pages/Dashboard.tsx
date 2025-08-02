@@ -1,19 +1,42 @@
 import BotForm from "../components/BotFrom";
 import React, { useState } from 'react';
 import BotTable from '../components/BotTable';
+import ToggleSwitch from "../components/ToggleSwitch";
+import rustLogo from '../assets/rust.jpg';
 
 const Dashboard: React.FC = () => {
   const [isBotSystemOn, setIsBotSystemOn] = useState(true);
-  const toggleSystem = () => setIsBotSystemOn(!isBotSystemOn);
   const [bots, setBots] = useState<any[]>([]);
+
+  const toggleSystem = () => setIsBotSystemOn(!isBotSystemOn);
   const addBot = (bot: any) => {
     setBots([...bots, bot]);
   };
 
+  const toggleBot = (index: number) => {
+    setBots(prevBots =>
+      prevBots.map((bot, i) =>
+        i === index ? { ...bot, status: !bot.status } : bot
+      )
+    );
+  };
+
   return(
     <div className="content">
+      <div id="dashboard-header">
+        <div id='login-header'>
+          <img id='login-img' src={rustLogo} alt="" />
+          <p className='rustFont'>RUSTBOT</p>
+        </div>
+        <ToggleSwitch isOn = {isBotSystemOn} onToggle={toggleSystem}/>
+      </div>
+    
       <BotForm onAdd={addBot}></BotForm>
-      <BotTable bots={bots} toggleBot={toggleSystem} botSystemOn={isBotSystemOn}></BotTable>
+      <BotTable 
+        bots={bots} 
+        toggleBot={toggleBot} 
+        botSystemOn={isBotSystemOn}
+      />
     </div>
   );
 };

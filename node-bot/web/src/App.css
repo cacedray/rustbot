@@ -4,7 +4,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-top: 10vh;
+  margin-top: 5vh;
 }
 
 /* LOGIN DESIGN */
@@ -14,12 +14,14 @@
   font-size: 2.5rem;
   margin-left: 16px;
 }
+#login-spacing{
+  margin-top: 15vh;
+}
 
 #login-header {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 10vh;
 }
 
 #login-img {
@@ -28,6 +30,14 @@
 }
 
 /* DASHBOARD DESIGN */
+
+#dashboard-header{
+  display: flex;
+  width: 90vh;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .form-container {
   display: flex;
   flex-wrap: wrap;
@@ -74,4 +84,46 @@
 
 .form-container button:hover {
   background-color: #ff5e3a;
+}
+
+/* LIST DESIGN */
+.bot-table {
+  width: 150vh;
+  border-collapse: collapse;
+  margin: 2rem;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+@media screen and (max-witdh: 800px){
+  .bot-table{
+    width: 95%;
+  }
+}
+
+.bot-table th,
+.bot-table td {
+  padding: 1rem;
+  text-align: center;
+  border-bottom: 1px solid #333;
+}
+
+.table-switch{
+  display: flex;
+  justify-content: center;
+}
+
+.bot-table th {
+  font-weight: bold;
+  color: var(--text-color);
+  background-color: var(--darker-bg);
+}
+
+.bot-table .bot-row.on {
+  background-color: #2e3b2f;
+}
+
+.bot-table .bot-row.off {
+  background-color: #3b2e2e;
 }

@@ -6,11 +6,11 @@ interface BotFormProps {
 
 const BotForm: React.FC<BotFormProps> = ({ onAdd }) => {
   const [form, setForm] = useState({
-    name: '',
-    ip: '',
-    port: '',
-    steamId: '',
-    token: '',
+    BotName: '',
+    ServerIp: '',
+    ServerPort: '',
+    SteamId: '',
+    SteamToken: '',
   });
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -19,7 +19,7 @@ const BotForm: React.FC<BotFormProps> = ({ onAdd }) => {
 
   const handleSubmit = () => {
     onAdd({ ...form, status: false });
-    setForm({ name: '', ip: '', port: '', steamId: '', token: '' });
+    setForm({ BotName: '', ServerIp: '', ServerPort: '', SteamId: '', SteamToken: '' });
   };
 
   return (
