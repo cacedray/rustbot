@@ -5,6 +5,16 @@ import ToggleSwitch from "../components/ToggleSwitch";
 import rustLogo from '../assets/rust.jpg';
 
 const Dashboard: React.FC = () => {
+  const socket = new WebSocket('ws://localhost:7090')
+
+  socket.addEventListener('open', function (event) {
+    console.log('Connected to WebSocket server');
+  });
+  
+  socket.addEventListener('message', function (event) {
+    console.log('Message from server:', event.data);
+  });
+
   const [isBotSystemOn, setIsBotSystemOn] = useState(true);
   const [bots, setBots] = useState<any[]>([]);
 

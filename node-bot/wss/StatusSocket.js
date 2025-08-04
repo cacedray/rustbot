@@ -1,17 +1,19 @@
 const WS = require('ws')
 
-class WebSocket {
+class StatusSocket {
 
     constructor(botManager) {
         this.wss = new WS.Server({ port: 7090 })
         this.botManager = botManager;
-        botManager.setWss(this)
+        this.botManager.setWss(this)
         this.setup()
     }
 
     setup() {
+        var status = this.botManager.getCurrentStatus()
         this.wss.on('connection', function connection(ws) {
-            ws.send(botManager.getCurrentStatus())
+            const message = JSON.stringify(status)
+            ws.send(message)
         })
     }
 
@@ -26,3 +28,5 @@ class WebSocket {
     }
 
 }
+
+module.exports = StatusSocket

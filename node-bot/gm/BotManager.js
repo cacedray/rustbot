@@ -19,6 +19,10 @@ class BotManager {
         this.wss = wss
     }
 
+    getCurrentStatus() {
+        return this.getStatus()
+    }
+
     sendStatusUpdate() {
         this.wss.sendStatusUpdate(this.getStatus())
     }
@@ -35,6 +39,7 @@ class BotManager {
     startServer(key) {
         var server = this.config.getServer(key)
         if (server) {
+            console.log(server)
             this.runningServers[key] = new RustPlusBot(server['ip'], server['port'], server['steamId'], server['token'])
             this.sendStatusUpdate()
         } else {
