@@ -26,12 +26,12 @@ const BotTable: React.FC<BotTableProps> = ({ bots, toggleBot, botSystemOn }) => 
         </thead>
         <tbody>
             {bots.map((bot, index) => (
-                <tr key={index} className={bot.status ? 'bot-row on' : 'bot-row off'}>
+                <tr key={index} className={bot.status && botSystemOn ? 'bot-row on' : 'bot-row off'}>
                 <td>{bot.botname}</td>
                 <td>{bot.name}</td>
-                <td>{bot.status ? 'On' : 'Off'}</td>
+                <td>{bot.status && botSystemOn ? 'On' : 'Off'}</td>
                 <td className="table-switch">
-                    <ToggleSwitch isOn={bot.status} onToggle={() => botSystemOn && toggleBot(index)} />
+                    <ToggleSwitch isOn={bot.status && botSystemOn} onToggle={() => botSystemOn && toggleBot(index)} />
                 </td>
             </tr>
             ))}

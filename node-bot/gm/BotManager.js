@@ -34,6 +34,7 @@ class BotManager {
 
     addServer(body) {
         this.config.addServer(body)
+        this.sendStatusUpdate()
     }
 
     startServer(key) {

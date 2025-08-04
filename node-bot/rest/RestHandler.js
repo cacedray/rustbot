@@ -1,4 +1,5 @@
 const express = require('express');
+const cors = require('cors');
 
 const statusRoute = require('./routes/status')
 const addServerRoute = require('./routes/bots')
@@ -10,6 +11,11 @@ class RestHandler {
     constructor(rustplusbot) {
         this.rustplusbot = rustplusbot
         this.app = express()
+
+        this.app.use(cors({
+          origin: 'http://localhost:5173',
+        }));
+
         this.app.use(express.json())
         this.createRoutes()
         this.startListen(port)

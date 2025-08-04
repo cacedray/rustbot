@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 
 interface BotFormProps {
-  onAdd: (bot: any) => void;
+  sendCommand: (endpoint: string, payload: any) => void;
 }
 
-const BotForm: React.FC<BotFormProps> = ({ onAdd }) => {
+const BotForm: React.FC<BotFormProps> = ({ sendCommand }) => {
   const [form, setForm] = useState({
     BotName: '',
     ServerIp: '',
@@ -18,8 +18,26 @@ const BotForm: React.FC<BotFormProps> = ({ onAdd }) => {
   };
 
   const handleSubmit = () => {
-    onAdd({ ...form, status: false });
-    setForm({ BotName: '', ServerIp: '', ServerPort: '', SteamId: '', SteamToken: '' });
+    const payload = {
+      name: form.BotName,
+      bot: {
+        ip: form.ServerIp,
+        port: form.ServerPort,
+        steamId: form.SteamId,
+        token: form.SteamToken,
+        running: false,
+      },
+    };
+
+    sendCommand('new', payload);
+
+    setForm({
+      BotName: '',
+      ServerIp: '',
+      ServerPort: '',
+      SteamId: '',
+      SteamToken: '',
+    });
   };
 
   return (
