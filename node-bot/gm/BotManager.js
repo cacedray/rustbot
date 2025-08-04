@@ -15,6 +15,14 @@ class BotManager {
         this.config = new Config()
     }
 
+    setWss(wss) {
+        this.wss = wss
+    }
+
+    sendStatusUpdate() {
+        this.wss.sendStatusUpdate(this.getStatus())
+    }
+
     newServer(key, value) {
         var values = value.split(' ')
         this.config.saveServer(key, values)
@@ -28,6 +36,7 @@ class BotManager {
         var server = this.config.getServer(key)
         if (server) {
             this.runningServers[key] = new RustPlusBot(server['ip'], server['port'], server['steamId'], server['token'])
+            this.sendStatusUpdate()
         } else {
             console.log("No server saved with name " + key)
         }
@@ -37,6 +46,7 @@ class BotManager {
         if (this.runningServers[key]) {
             this.runningServers[key].stop();
             this.runningServers[key] = null
+            this.sendStatusUpdate()
         } else {
             console.log("Cant stop unknowen server: " + key)
         }
