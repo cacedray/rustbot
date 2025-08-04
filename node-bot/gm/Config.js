@@ -56,8 +56,8 @@ class Config {
     }
 
     getAllServers() {
-    return { ...this.config };
-}
+        return { ...this.config };
+    }
 
 }
 

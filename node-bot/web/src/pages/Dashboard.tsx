@@ -27,7 +27,6 @@ const Dashboard: React.FC = () => {
     socketRef.current = socket;
 
     socket.addEventListener('open', () => {
-      console.log('WebSocket connected');
       setIsBotSystemOn(true);
 
       if (reconnectInterval.current) {
@@ -39,7 +38,6 @@ const Dashboard: React.FC = () => {
     socket.addEventListener('message', (event) => {
       try {
         const data = JSON.parse(event.data);
-        console.log(data)
 
         const botArray: BotData[] = Object.entries(data).map(([botname, attrs]: any) => ({
           botname,
@@ -49,18 +47,15 @@ const Dashboard: React.FC = () => {
         }));
         setBots(botArray);
       } catch (err) {
-        console.error('Fehler beim Parsen der Botdaten:', err);
       }
     });
 
     socket.addEventListener('close', () => {
-      console.log('WebSocket connection lost');
       setIsBotSystemOn(false);
       attemptReconnect();
     });
 
-    socket.addEventListener('error', (err) => {
-      console.error('WebSocket error:', err);
+    socket.addEventListener('error', () => {
       socket.close();
     });
   };
@@ -68,7 +63,6 @@ const Dashboard: React.FC = () => {
   const attemptReconnect = () => {
     if (!reconnectInterval.current) {
       reconnectInterval.current = setInterval(() => {
-        console.log('🔄 Reconnecting WebSocket...');
         connectWebSocket();
       }, 5000);
     }
@@ -88,7 +82,6 @@ const Dashboard: React.FC = () => {
   const sendCommand = async (endpoint: string, payload: any) => {
     try {
       const link = `http://localhost:2266/bots/${endpoint}`
-      console.log(link + JSON.stringify(payload))
       const res = await fetch(link, {
         method: 'POST',
         headers: {
@@ -99,8 +92,6 @@ const Dashboard: React.FC = () => {
 
       if (!res.ok) {
         console.error(`Fehler bei POST /${endpoint}:`, await res.text());
-      } else {
-        console.log(`POST /${endpoint} erfolgreich:`, await res.json());
       }
     } catch (err) {
       console.error(`Netzwerkfehler bei POST /${endpoint}:`, err);
@@ -116,7 +107,6 @@ const Dashboard: React.FC = () => {
 
   //fix needed
   const toggleSystem = () => {
-    console.log("This button is useless")
   };
 
   return (
