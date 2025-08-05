@@ -86,6 +86,26 @@
   background-color: #ff5e3a;
 }
 
+.form-wrapper {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.error-msg-form {
+  position: absolute;
+  top: 90%;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  margin-top: 0.5rem;
+  color: #f44336;
+  font-weight: bold;
+  font-size: 0.95rem;
+  pointer-events: none;
+}
+
 /* LIST DESIGN */
 .bot-table {
   width: 150vh;
@@ -94,6 +114,10 @@
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
   border-radius: 8px;
   overflow: hidden;
+}
+
+.table_toggle_button{
+  width: 40vh;
 }
 
 @media screen and (max-width: 1000px){
@@ -111,14 +135,26 @@
   .bot-table{
     width: 95%;
   }
+  .table_toggle_button{
+    width: 20vh;
+  }
 }
 
 .bot-table th,
 .bot-table td {
-  padding: 1rem;
+  padding: 1rem 0.4rem;
   text-align: center;
   border-bottom: 1px solid #333;
 }
+
+.bot-table td:last-child, td:first-child{
+  width: 5vh;
+  padding-right: 2rem;
+}
+.bot-table td:first-child, th:first-child{
+  padding-left: 2rem;
+}
+
 
 .table-switch{
   display: flex;
@@ -137,4 +173,78 @@
 
 .bot-table .bot-row.off {
   background-color: #3b2e2e;
+}
+
+.delete-icon {
+  fill: var(--text-color);
+  cursor: pointer;
+  transition: fill 0.2s ease-in-out;
+  margin-left: 0.5rem;
+}
+
+.delete-icon:hover {
+  fill: #f44336;
+}
+
+.modal-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: rgba(0, 0, 0, 0.7);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+}
+
+.modal {
+  background-color: var(--lighter-bg);
+  padding: 2rem;
+  border-radius: 8px;
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.7);
+  text-align: center;
+  position: relative;
+  max-width: 400px;
+  width: 90%;
+}
+
+.modal h3 {
+  margin-top: 0;
+  color: var(--text-color);
+}
+
+.modal p {
+  color: var(--text-color);
+  margin: 1rem 0;
+}
+
+.confirm-button {
+  background-color: #e74c3c;
+  color: #fff;
+  padding: 0.5rem 1.2rem;
+  border: none;
+  border-radius: 4px;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.confirm-button:hover {
+  background-color: #ff5e3a;
+}
+
+.close-button {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.75rem;
+  font-size: 1.5rem;
+  background: none;
+  border: none;
+  color: var(--text-color);
+  cursor: pointer;
+}
+
+.close-button:hover {
+  color: #e74c3c;
 }
