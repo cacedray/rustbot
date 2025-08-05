@@ -1,16 +1,28 @@
-import React from 'react';
+import React, {useState} from 'react';
 import './ToggleSwitch.css';
 
 interface ToggleSwitchProps {
   isOn: boolean;
   onToggle: () => void;
+  debounceTime?: number;
 }
 
-const ToggleSwitch: React.FC<ToggleSwitchProps> = ({ isOn, onToggle }) => {
+const ToggleSwitch: React.FC<ToggleSwitchProps> = ({ isOn, onToggle, debounceTime = 700 }) => {
+
+  const [isLocked, setIsLocked] = useState(false);
+  const handleClick = () => {
+    if (isLocked) return;
+
+    onToggle();
+    setIsLocked(true);
+    setTimeout(() => setIsLocked(false), debounceTime);
+  };
+
+  
   return (
     <div
       className={`toggle-switch ${isOn ? 'on' : 'off'}`}
-      onClick={onToggle}
+      onClick={handleClick}
     >
       <div className="toggle-circle" />
       <span className="toggle-label">{isOn ? 'ON' : 'OFF'}</span>

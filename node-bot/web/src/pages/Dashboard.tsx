@@ -19,6 +19,8 @@ const Dashboard: React.FC = () => {
   const [bots, setBots] = useState<BotData[]>([]);
   const socketRef = useRef<WebSocket | null>(null);
   const reconnectInterval = useRef<NodeJS.Timeout | null>(null);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [selectedBotIndex, setSelectedBotIndex] = useState<number | null>(null);
 
   const connectWebSocket = () => {
     if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) return;
@@ -79,6 +81,17 @@ const Dashboard: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowDeleteModal(false);
+        setSelectedBotIndex(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   const sendCommand = async (endpoint: string, payload: any) => {
     try {
       const link = `http://localhost:2266/bots/${endpoint}`
@@ -89,12 +102,9 @@ const Dashboard: React.FC = () => {
         },
         body: JSON.stringify(payload),
       });
-
       if (!res.ok) {
-        console.error(`Fehler bei POST /${endpoint}:`, await res.text());
       }
     } catch (err) {
-      console.error(`Netzwerkfehler bei POST /${endpoint}:`, err);
     }
   };
 
@@ -108,6 +118,21 @@ const Dashboard: React.FC = () => {
   //fix needed
   const toggleSystem = () => {
   };
+
+  const confirmDelete = () => {
+    if (selectedBotIndex !== null) {
+      const bot = bots[selectedBotIndex];
+      const payload = { botId: bot.botname };
+      sendCommand('delete', payload);
+      setShowDeleteModal(false);
+      setSelectedBotIndex(null);
+    }
+  };
+
+  const handleDelete = (index: number) =>{
+    setSelectedBotIndex(index);
+    setShowDeleteModal(true);
+  } 
 
   return (
     <div className="content">
@@ -124,7 +149,18 @@ const Dashboard: React.FC = () => {
         bots={bots}
         toggleBot={toggleBot}
         botSystemOn={isBotSystemOn}
+        handleDelete={handleDelete}
       />
+      {showDeleteModal && selectedBotIndex !== null && (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <button className="close-button" onClick={() => setShowDeleteModal(false)}>×</button>
+            <h3>Do you really want to delete this bot?</h3>
+            <p><strong>{bots[selectedBotIndex].botname}</strong> ({bots[selectedBotIndex].name})</p>
+            <button className="confirm-button" onClick={confirmDelete}>Confirm</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

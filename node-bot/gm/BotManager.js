@@ -70,6 +70,15 @@ class BotManager {
         }
     }
 
+    deleteBot(key) {
+        if (this.runningServers[key]) {
+            this.runningServers[key].stop();
+            this.runningServers[key] = null
+        }
+        this.config.deleteBot(key)
+        this.sendStatusUpdate()
+    }
+
     getStatus() {
         let allServers = this.config.getAllServers();
         Object.keys(allServers).forEach((key) => {
