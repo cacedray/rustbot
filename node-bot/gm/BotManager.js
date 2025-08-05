@@ -15,8 +15,25 @@ class BotManager {
         this.config = new Config()
     }
 
+    setServerName(botname, serverInfo) {
+        if (this.config.config[botname] != null && this.config.config[botname]["name"] != serverInfo) {
+            let allServers = this.config.getAllServers();
+            Object.keys(allServers).forEach((key) => {
+                if (typeof allServers[key] === 'object' && key === botname) {
+                    allServers[key]["name"] = serverInfo
+                }
+            })
+            this.config.saveConfig(allServers)
+            this.sendStatusUpdate()
+        }
+    }
+
     setWss(wss) {
         this.wss = wss
+    }
+
+    getCurrentStatus() {
+        return this.getStatus()
     }
 
     sendStatusUpdate() {
@@ -30,12 +47,13 @@ class BotManager {
 
     addServer(body) {
         this.config.addServer(body)
+        this.sendStatusUpdate()
     }
 
     startServer(key) {
         var server = this.config.getServer(key)
         if (server) {
-            this.runningServers[key] = new RustPlusBot(server['ip'], server['port'], server['steamId'], server['token'])
+            this.runningServers[key] = new RustPlusBot(key, server['ip'], server['port'], server['steamId'], server['token'], this)
             this.sendStatusUpdate()
         } else {
             console.log("No server saved with name " + key)

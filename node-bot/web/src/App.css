@@ -1,42 +1,140 @@
-#root {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 2rem;
+@import url('https://fonts.googleapis.com/css2?family=Russo+One&display=swap');
+
+.content{
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 5vh;
+}
+
+/* LOGIN DESIGN */
+.rustFont {
+  font-family: 'Russo One', sans-serif;
+  color: var(--text-color);
+  font-size: 2.5rem;
+  margin-left: 16px;
+}
+.login-spacing{
+  margin-top: 15vh;
+}
+
+#login-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#login-img {
+  max-width: 80px;
+  height: auto;
+}
+
+/* DASHBOARD DESIGN */
+
+#dashboard-header{
+  display: flex;
+  width: 90vh;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.form-container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  background-color: #181818;
+  padding: 1rem;
+  border-radius: 8px;
+  margin: 1.5rem auto;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+  justify-content: flex-start;
+}
+
+/* Inputs */
+.form-container input {
+  flex: 1 1 150px;
+  padding: 0.5rem 0.75rem;
+  font-size: 1rem;
+  background-color: var(--lighter-bg);
+  color: var(--text-color);
+  border: 2px solid #e74c3c;
+  border-radius: 4px;
+  outline: none;
+  transition: border 0.2s;
+  min-width: 0;
+}
+
+.form-container input:focus {
+  border-color: #ff5e3a;
+}
+
+/* Button */
+.form-container button {
+  padding: 0.5rem 1rem;
+  background-color: #e74c3c;
+  color: #f3e6db;
+  border: none;
+  border-radius: 4px;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: background-color 0.3s;
+  flex-shrink: 0;
+}
+
+.form-container button:hover {
+  background-color: #ff5e3a;
+}
+
+/* LIST DESIGN */
+.bot-table {
+  width: 150vh;
+  border-collapse: collapse;
+  margin: 2rem;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+@media screen and (max-width: 1000px){
+  #dashboard-header{
+    width: 70%;
+  }
+  .rustFont{
+    font-size: 1.5rem;
+    margin-left: 12px;
+  }
+  #login-img{
+    max-width: 80px;
+  }
+
+  .bot-table{
+    width: 95%;
+  }
+}
+
+.bot-table th,
+.bot-table td {
+  padding: 1rem;
   text-align: center;
+  border-bottom: 1px solid #333;
 }
 
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: filter 300ms;
-}
-.logo:hover {
-  filter: drop-shadow(0 0 2em #646cffaa);
-}
-.logo.react:hover {
-  filter: drop-shadow(0 0 2em #61dafbaa);
+.table-switch{
+  display: flex;
+  justify-content: center;
 }
 
-@keyframes logo-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+.bot-table th {
+  font-weight: bold;
+  color: var(--text-color);
+  background-color: var(--darker-bg);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  a:nth-of-type(2) .logo {
-    animation: logo-spin infinite 20s linear;
-  }
+.bot-table .bot-row.on {
+  background-color: #2e3b2f;
 }
 
-.card {
-  padding: 2em;
-}
-
-.read-the-docs {
-  color: #888;
+.bot-table .bot-row.off {
+  background-color: #3b2e2e;
 }

@@ -14,7 +14,9 @@ class RustPlusBot {
     run = 0
     size = 0
 
-    constructor(server, port, playerId, playerToken) {
+    constructor(botName, server, port, playerId, playerToken, botManager) {
+        this.botManager = botManager
+        this.botName = botName
         this.rustplus = new RustPlus(server, port, playerId, playerToken)
         this.RustCommandHandler = new RustCommandHandler(this.rustplus, this)
         this.rustplus.connect()
@@ -68,6 +70,7 @@ class RustPlusBot {
     initMapInfo() {
         this.rustplus.getInfo((message) => {
             this.serverInfo = message.response.info
+            this.botManager.setServerName(this.botName, message.response.info.name)
         })
     }
 

@@ -1,7 +1,7 @@
 const BotManager = require('./gm/BotManager.js')
 const CLIHandler = require('./gm/CLIHandler.js')
 const RestHandler = require('./rest/RestHandler.js')
-const WebSocket = require('./wss/Websocket.js')
+const StatusSocket = require('./wss/StatusSocket.js')
 
 /**
  * Starts the bot
@@ -21,4 +21,4 @@ var rest = new RestHandler(botManager)
 /**
  * Start WebSocket
  */
-var wss = new WebSocket(botManager)
+var wss = new StatusSocket(botManager)
