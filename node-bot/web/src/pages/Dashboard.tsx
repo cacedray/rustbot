@@ -138,7 +138,7 @@ const Dashboard: React.FC = () => {
     if (isBotSystemOn) return
 
     try {
-      const response = await fetch('http://localhost:9000/hooks/startserver', {
+      const response = await fetch('http://localhost:9000/hooks/startServer', {
         method: 'POST',
       });
 
