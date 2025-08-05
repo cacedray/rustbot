@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 50%;
+  width: 75%;
   height: 40px;
   border-radius: 20px;
   padding: 5px;
@@ -12,6 +12,9 @@
   color: white;
   font-weight: bold;
   font-family: sans-serif;
+}
+#dashboard-header .toggle-switch{
+  width: 40%;
 }
 
 .toggle-switch.on {

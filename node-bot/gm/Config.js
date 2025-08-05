@@ -37,6 +37,11 @@ class Config {
         this.saveConfig(this.config)
     }
 
+    deleteBot(key) {
+        delete this.config[key]
+        this.saveConfig(this.config)
+    }
+
     saveServer(key, values) {
         this.config[key] = {}
         this.config[key]['ip'] = values[0]

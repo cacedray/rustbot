@@ -36,5 +36,16 @@ module.exports = function (rustplusbot) {
     }
   });
 
+  router.post('/delete', (req, res) => {
+    const { botId } = req.body;
+    if (!botId) return res.status(400).json({ error: 'Missing botId' });
+    try {
+      rustplusbot.deleteBot(botId)
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "couldnt delete Server" });
+    }
+  });
+
   return router;
 };
