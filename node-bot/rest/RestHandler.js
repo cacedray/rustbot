@@ -13,7 +13,7 @@ class RestHandler {
         this.app = express()
 
         this.app.use(cors({
-          origin: 'http://localhost:5173',
+          origin: 'http://home.example.net:5173',
         }));
 
         this.app.use(express.json())
@@ -28,7 +28,7 @@ class RestHandler {
 
     startListen(port) {
         this.app.listen(port, () => {
-            console.log(`API listening at http://localhost:${port}`);
+            console.log(`API listening at http://home.example.net:5173:${port}`);
         })
     }
 
