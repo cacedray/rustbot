@@ -26,7 +26,7 @@ const Dashboard: React.FC = () => {
   const connectWebSocket = () => {
     if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) return;
 
-    const socket = new WebSocket('ws://localhost:7090');
+    const socket = new WebSocket('ws://home.example.net:7090');
     socketRef.current = socket;
 
     socket.addEventListener('open', () => {
@@ -113,7 +113,7 @@ const Dashboard: React.FC = () => {
 
   const sendCommand = async (endpoint: string, payload: any) => {
     try {
-      const link = `http://localhost:2266/bots/${endpoint}`
+      const link = `http://home.example.net:2266/bots/${endpoint}`
       const res = await fetch(link, {
         method: 'POST',
         headers: {
@@ -138,7 +138,7 @@ const Dashboard: React.FC = () => {
     if (isBotSystemOn) return
 
     try {
-      const response = await fetch('http://localhost:9000/hooks/startServer', {
+      const response = await fetch('http://home.example.net:9000/hooks/startServer', {
         method: 'POST',
       });
 
