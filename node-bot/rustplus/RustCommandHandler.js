@@ -49,7 +49,7 @@ class RustCommandHandler{
         console.log(time)
 
         if (time >= sunrise && time < sunset) {
-            return formattedTime + " Minutes till sunset: " + Math.round(((sunset - time) / 24) * 45)
+            return formattedTime + " Minutes till sunset: " + Math.round(((sunset - time) / 24) * 60)
         } else {
             let timeUntilSunrise;
             if (time < sunrise) {
