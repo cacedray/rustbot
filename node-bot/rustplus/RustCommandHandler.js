@@ -45,17 +45,22 @@ class RustCommandHandler{
         const ingameHour = Math.floor(time);
         const ingameMinutes = Math.round((time - ingameHour) * 60);
         const formattedTime = `${ingameHour.toString().padStart(2, '0')}:${ingameMinutes.toString().padStart(2, '0')}`;
+        console.log(sunrise + " " + sunset)
+        console.log(time)
 
         if (time >= sunrise && time < sunset) {
-            return formattedTime + " Minutes till sunset: " + Math.round(((sunset - time) / 24) * 60)
+            return formattedTime + " Minutes till sunset: " + Math.round(((sunset - time) / 24) * 45)
         } else {
             let timeUntilSunrise;
             if (time < sunrise) {
                 timeUntilSunrise = sunrise - time;
+                console.log(timeUntilSunrise)
+                console.log(timeUntilSunrise / 24)
             } else {
                 timeUntilSunrise = 24 - time + sunrise
+                console.log(timeUntilSunrise)
             }
-            return formattedTime + " Minutes till sunrise: " + Math.round((timeUntilSunrise / 24) * 60)
+            return formattedTime + " Minutes till sunrise: " + Math.round((timeUntilSunrise / 24) * 45)
         }       
     }
 }
