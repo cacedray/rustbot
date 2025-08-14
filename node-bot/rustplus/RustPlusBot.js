@@ -70,7 +70,6 @@ class RustPlusBot {
     initMapInfo() {
         this.rustplus.getInfo((message) => {
             this.serverInfo = message.response.info
-            console.log(this.serverInfo)
             this.botManager.setServerName(this.botName, message.response.info.name)
         })
     }
@@ -218,7 +217,7 @@ class RustPlusBot {
 
     mapCoordsInMap(x, y, mapSize) {
         //Not magic since rust grids always 150x150
-        let cellsize = 150
+        let cellsize = 146.3
         let col = Math.floor(x / cellsize)
         let row = Math.floor(y / cellsize)
 
@@ -229,7 +228,7 @@ class RustPlusBot {
         }
         letter += String.fromCharCode(65 + (col % 26))
 
-        let grds = mapSize / cellsize
+        let grds = Math.floor(mapSize / cellsize)
         return letter += ((grds - 1) - row)
     }
 
