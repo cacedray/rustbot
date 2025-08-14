@@ -70,6 +70,7 @@ class RustPlusBot {
     initMapInfo() {
         this.rustplus.getInfo((message) => {
             this.serverInfo = message.response.info
+            console.log(this.serverInfo)
             this.botManager.setServerName(this.botName, message.response.info.name)
         })
     }
