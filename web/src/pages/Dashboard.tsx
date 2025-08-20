@@ -43,12 +43,12 @@ const Dashboard: React.FC = () => {
         const data = JSON.parse(event.data);
         const botEntries = Object.entries(data);
         const botArray: BotData[] = await Promise.all(botEntries.map(async ([botname, attrs]: any) => {
-          const steamName = await fetchSteamName(attrs.steamId);
+          //const steamName = await fetchSteamName(attrs.steamId);
           return {
             botname,
             name: botname,
             status: attrs.running,
-            ownerName: steamName ?? 'Unknown',
+            ownerName: 'Unknown',
             ...attrs,
           };
         }));

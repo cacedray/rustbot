@@ -12,7 +12,6 @@ const ToggleSwitch: React.FC<ToggleSwitchProps> = ({ isOn, onToggle, debounceTim
   const [isLocked, setIsLocked] = useState(false);
   const handleClick = () => {
     if (isLocked) return;
-    console.log("qdqwdwqdwqdqwdwqdwqdwqdqwd")
     onToggle();
     setIsLocked(true);
     setTimeout(() => setIsLocked(false), debounceTime);
