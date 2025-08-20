@@ -39,6 +39,7 @@ const Dashboard: React.FC = () => {
     });
 
     socket.addEventListener('message', async (event) => {
+      console.log("new event")
       try {
         const data = JSON.parse(event.data);
         const botEntries = Object.entries(data);
