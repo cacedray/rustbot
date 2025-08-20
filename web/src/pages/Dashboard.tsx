@@ -97,19 +97,19 @@ const Dashboard: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const fetchSteamName = async (steamId: string): Promise<string | null> => {
-    const apiKey = 'STEAMKEYLOL';
-    const url = `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=${apiKey}&steamids=${steamId}`;
+  // const _fetchSteamName = async (steamId: string): Promise<string | null> => {
+  //   const apiKey = 'STEAMKEYLOL';
+  //   const url = `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=${apiKey}&steamids=${steamId}`;
 
-    try {
-      const res = await fetch(url);
-      const json = await res.json();
-      const player = json.response.players?.[0];
-      return player?.personaname || null;
-    } catch (err) {
-      return null;
-    }
-  };
+  //   try {
+  //     const res = await fetch(url);
+  //     const json = await res.json();
+  //     const player = json.response.players?.[0];
+  //     return player?.personaname || null;
+  //   } catch (err) {
+  //     return null;
+  //   }
+  // };
 
   const sendCommand = async (endpoint: string, payload: any) => {
     try {
