@@ -1,6 +1,7 @@
 const RustPlus = require('@liamcottle/rustplus.js');
 const fs = require('fs');
 const RustCommandHandler = require('./RustCommandHandler.js');
+const ServerTracker = require('../tracking/ServerTracker.js');
 const itemPath = './rustItems.json';
 const paymentPath = './paymentIds.json';
 
@@ -15,9 +16,13 @@ class RustPlusBot {
     size = 0
 
     constructor(botName, server, port, playerId, playerToken, botManager) {
+        this.serverip = server
+        this.serverport = port
+
         this.botManager = botManager
         this.botName = botName
         this.rustplus = new RustPlus(server, port, playerId, playerToken)
+        //this.serverTracker = new ServerTracker(this)
         this.RustCommandHandler = new RustCommandHandler(this.rustplus, this)
         this.rustplus.connect()
         this.rustplus.on("connected", () => {
@@ -49,6 +54,10 @@ class RustPlusBot {
 
     sendTeamMessage(message) {
         this.rustplus.sendTeamMessage(message);
+    }
+
+    playerInfo(args) {
+        //
     }
 
     downloadMap() {

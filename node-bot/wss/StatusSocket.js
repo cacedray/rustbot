@@ -21,7 +21,7 @@ class StatusSocket {
         const message = JSON.stringify(status)
 
         this.wss.clients.forEach(function each(client) {
-            if (client.readyState === WebSocket.OPEN) {
+            if (client.readyState === WS.OPEN) {
                 client.send(message)
             }
         })

@@ -33,6 +33,9 @@ class RustCommandHandler{
             },
             "!heli": (args) => {
                 this.rustBot.heliInfo(args)
+            },
+            "!track": (args) => {
+                this.rustBot.playerInfo(args)
             }  
         };
 
