@@ -1,5 +1,6 @@
 package nrck.rustplusBackend.controller;
 
+import nrck.rustplusBackend.model.RustPlusBot;
 import nrck.rustplusBackend.service.RustPlusService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -13,21 +14,42 @@ public class BotController {
     @Autowired
     RustPlusService rustplusService;
 
-    //TESTING ONLY
-    @GetMapping("/me")
-    public ResponseEntity<?> me(Authentication authentication) {
-        return ResponseEntity.ok("You are logged in as: " + authentication.getName());
+    @PostMapping("/new")
+    public ResponseEntity<?> newBot(Authentication authentication, @RequestBody RustPlusBot bot) {
+        return ResponseEntity.ok(rustplusService.createNewBot(authentication, bot));
     }
 
-    //TESTING ONLY
-    @GetMapping("/me2")
-    public ResponseEntity<?> me2(Authentication authentication) {
-        return ResponseEntity.ok("You are logged in as: " + authentication.getName());
+    @PostMapping
+    public ResponseEntity<?> startBot(Authentication authentication, @RequestParam String botId) {
+        return ResponseEntity.ok(rustplusService.startBot(authentication, botId));
     }
 
-    @GetMapping("/fwfewfw")
-    public ResponseEntity<?> newBot(Authentication authentication) {
-        return ResponseEntity.ok("You are logged in as: " + authentication.getName());
+    @PostMapping
+    public ResponseEntity<?> stopBot(Authentication authentication, @RequestParam String botId) {
+        return ResponseEntity.ok(rustplusService.stopBot(authentication, botId));
+    }
+
+    @PostMapping
+    public ResponseEntity<?> deleteBot(Authentication authentication, @RequestParam String botId) {
+        return ResponseEntity.ok(rustplusService.deleteBot(authentication, botId));
+    }
+
+    @PostMapping
+    public ResponseEntity<?> addUserToBot(
+            Authentication authentication,
+            @RequestParam String botId,
+            @RequestParam String userId
+    ) {
+        return ResponseEntity.ok(rustplusService.addUserToBot(authentication, botId, userId));
+    }
+
+    @PostMapping
+    public ResponseEntity<?> deleteUserFromBot(
+            Authentication authentication,
+            @RequestParam String botId,
+            @RequestParam String userId
+    ) {
+        return ResponseEntity.ok(rustplusService.removeUserFromBot(authentication, botId, userId));
     }
 
 }
