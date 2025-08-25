@@ -68,7 +68,6 @@ class RustPlusBot {
 
     initMapMarkers() {
         this.rustplus.getMapMarkers((message) => {
-            console.log(message.response)
             if (message.response.mapMarkers != null) {
                 for (let marker of message.response.mapMarkers.markers) {
                     if (marker.type != 8) {

@@ -10,9 +10,9 @@ class StatusSocket {
     }
 
     setup() {
-        var status = this.botManager.getCurrentStatus()
+        const self = this
         this.wss.on('connection', function connection(ws) {
-            const message = JSON.stringify(status)
+            const message = JSON.stringify(self.botManager.getCurrentStatus())
             ws.send(message)
         })
     }
