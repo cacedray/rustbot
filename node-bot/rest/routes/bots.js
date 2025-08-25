@@ -4,6 +4,7 @@ module.exports = function (rustplusbot) {
   const router = express.Router();
 
   router.post('/new', (req, res) => {
+    console.log("new bot creation.")
     const botCred  = req.body;
     if (!botCred) return res.status(400).json({ error: 'Missing body' });
     try {
