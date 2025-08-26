@@ -17,6 +17,7 @@ public class RustPlusService {
 
     private final RestTemplate restTemplate;
     //TODO: Change to localhost on deploy
+    //TODO: Make URL ENV VARIABLES
     private final String URL = "http://home.example.net:2266/bots";
 
     @Autowired
@@ -37,20 +38,27 @@ public class RustPlusService {
 
     public String startBot(Authentication auth, String botId) {
         if (hasBotAccess(auth, botId)) {
-            return restTemplate.postForObject(URL + "/start", botId, String.class);
+            Optional<RustPlusBot> botOptional = botRepository.findById(botId);
+            if (botOptional.isEmpty()) return "Not found";
+
+            return restTemplate.postForObject(URL + "/start", botOptional.get(), String.class);
         }
         return "Forbidden";
     }
 
     public String stopBot(Authentication auth, String botId) {
         if (hasBotAccess(auth, botId)) {
-            return restTemplate.postForObject(URL + "/stop", botId, String.class);
+            Optional<RustPlusBot> botOptional = botRepository.findById(botId);
+            if (botOptional.isEmpty()) return "Not found";
+
+            return restTemplate.postForObject(URL + "/stop", botOptional.get(), String.class);
         }
         return "Forbidden";
     }
 
     public String deleteBot(Authentication auth, String botId) {
         if (isBotOwner(auth, botId)) {
+            //TODO: Send stop to js side if running
             botRepository.deleteById(botId);
         }
         return "Forbidden";
@@ -69,6 +77,8 @@ public class RustPlusService {
             user.addSharedBot(botId);
             userRepository.save(user);
 
+            //TODO: Trigger Websocket event for the added user if he has an active session
+
             return "success";
         }
         return "Forbidden";
@@ -86,6 +96,8 @@ public class RustPlusService {
             botRepository.save(bot);
             user.removeSharedBot(botId);
             userRepository.save(user);
+
+            //TODO: Trigger Websocket event for the added user if he has an active session
 
             return "success";
         }

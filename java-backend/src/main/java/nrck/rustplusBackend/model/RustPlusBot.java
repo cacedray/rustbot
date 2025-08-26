@@ -1,5 +1,6 @@
 package nrck.rustplusBackend.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
@@ -13,6 +14,7 @@ import java.util.List;
 @Document(collection = "rustplusbots")
 public class RustPlusBot {
     @Id
+    @JsonIgnore
     String id;
 
     String name;
@@ -21,7 +23,9 @@ public class RustPlusBot {
     String steam;
     String token;
 
+    @JsonIgnore
     List<String> allowedUsers;
+    @JsonIgnore
     String ownerId;
 
     public void addAllowedUser(String allowedUser) {
