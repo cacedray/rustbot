@@ -29,6 +29,14 @@
   height: auto;
 }
 
+.login-register-switch{
+  color: var(--text-color);
+}
+
+.login-register-switch button{
+  margin-left: 1.7rem;
+}
+
 /* DASHBOARD DESIGN */
 
 #dashboard-header{
