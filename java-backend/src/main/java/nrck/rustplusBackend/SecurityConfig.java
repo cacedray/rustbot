@@ -26,6 +26,7 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/auth/**").permitAll()
+                        .requestMatchers("/ws**").permitAll()
                         .requestMatchers("/bots/**").authenticated()
                         .anyRequest().authenticated()
                 )
