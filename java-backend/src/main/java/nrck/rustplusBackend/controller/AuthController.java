@@ -5,10 +5,9 @@ import nrck.rustplusBackend.model.LoginRequest;
 import nrck.rustplusBackend.model.RegisterRequest;
 import nrck.rustplusBackend.model.User;
 import nrck.rustplusBackend.repo.UserRepository;
-import org.springframework.beans.factory.annotation.Autowired;
+import nrck.rustplusBackend.service.RegisterTokenService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -20,20 +19,25 @@ import java.util.ArrayList;
 @RequestMapping("/auth")
 public class AuthController {
 
-    @Autowired
-    private PasswordEncoder passwordEncoder;
+    private final PasswordEncoder passwordEncoder;
+    private final UserDetailsService userDetailsService;
+    private final JwtService jwtService;
+    private final UserRepository userRepository;
+    private final RegisterTokenService registerTokenService;
 
-    @Autowired
-    UserDetailsService userDetailsService;
-
-    @Autowired
-    JwtService jwtService;
-
-    @Autowired
-    UserRepository userRepository;
+    public AuthController(PasswordEncoder passwordEncoder, UserDetailsService userDetailsService, JwtService jwtService, UserRepository userRepository, RegisterTokenService registerTokenService) {
+        this.passwordEncoder = passwordEncoder;
+        this.userDetailsService = userDetailsService;
+        this.jwtService = jwtService;
+        this.userRepository = userRepository;
+        this.registerTokenService = registerTokenService;
+    }
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody RegisterRequest request) {
+    public ResponseEntity<?> register(@RequestBody RegisterRequest request) throws Exception {
+        if (!registerTokenService.validateToken(request.getOneTimeToken())) {
+            return new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
+        }
         if (userRepository.existsByUsername(request.getUsername())) {
             return ResponseEntity.badRequest().body("Username already in use");
         }
@@ -42,6 +46,7 @@ public class AuthController {
         user.setUsername(request.getUsername());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setSharedBots(new ArrayList<>());
+        user.setGrantedAuthorities(new ArrayList<>());
 
         userRepository.save(user);
         return ResponseEntity.ok("User registered successfully");

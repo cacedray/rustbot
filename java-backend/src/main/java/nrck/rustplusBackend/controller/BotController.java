@@ -2,7 +2,6 @@ package nrck.rustplusBackend.controller;
 
 import nrck.rustplusBackend.model.RustPlusBot;
 import nrck.rustplusBackend.service.RustPlusService;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -11,8 +10,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/bots")
 public class BotController {
 
-    @Autowired
-    RustPlusService rustplusService;
+    private final RustPlusService rustplusService;
+
+    public BotController(RustPlusService rustplusService) {
+        this.rustplusService = rustplusService;
+    }
 
     @GetMapping("/me")
     public ResponseEntity<?> me(Authentication authentication) {

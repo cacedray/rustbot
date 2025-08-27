@@ -20,14 +20,13 @@ public class RustPlusService {
     //TODO: Make URL ENV VARIABLES
     private final String URL = "http://home.example.net:2266/bots";
 
-    @Autowired
-    BotRepository botRepository;
-    @Autowired
-    UserRepository userRepository;
+    private final BotRepository botRepository;
+    private final UserRepository userRepository;
 
-    @Autowired
-    public RustPlusService(RestTemplate restTemplate) {
+    public RustPlusService(RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository) {
         this.restTemplate = restTemplate;
+        this.botRepository = botRepository;
+        this.userRepository = userRepository;
     }
 
     public String createNewBot(Authentication auth, RustPlusBot bot) {
