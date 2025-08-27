@@ -52,6 +52,19 @@ public class AuthController {
         return ResponseEntity.ok("User registered successfully");
     }
 
+    //TODO: DEV TEMP FOR DEVELOOPMENT
+    @PostMapping("/admin")
+    public ResponseEntity<?> admin(@RequestBody LoginRequest request) throws Exception {
+        User user = new User();
+        user.setUsername(request.getUsername());
+        user.setPassword(passwordEncoder.encode(request.getPassword()));
+        user.setSharedBots(new ArrayList<>());
+        user.setGrantedAuthorities(new ArrayList<>());
+
+        userRepository.save(user);
+        return ResponseEntity.ok("User registered successfully");
+    }
+
     @PostMapping("/login")
     public ResponseEntity<String> login(@RequestBody LoginRequest request) {
         UserDetails user = userDetailsService.loadUserByUsername(request.getUsername());
