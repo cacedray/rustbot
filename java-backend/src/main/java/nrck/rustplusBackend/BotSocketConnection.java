@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 @ClientEndpoint
 public class BotSocketConnection {
 
-    private static final String WS_URI = "ws://localhost:7090/ws"; // change to your websocket endpoint
+    private static final String WS_URI = "ws://home.example.net:7090/ws"; // change to your websocket endpoint
     private Session userSession;
     private WebSocketContainer container;
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -35,6 +35,7 @@ public class BotSocketConnection {
     }
 
     private void connect() {
+        System.out.println("WEBSOCKET: Connecting...");
         if (connecting) return; // avoid multiple concurrent reconnect attempts
         connecting = true;
 
