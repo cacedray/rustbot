@@ -3,7 +3,6 @@ package nrck.rustplusBackend;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.websocket.*;
-import nrck.rustplusBackend.model.BotInfo;
 import nrck.rustplusBackend.service.RustPlusService;
 import org.springframework.stereotype.Component;
 
