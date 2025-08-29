@@ -15,6 +15,11 @@ class StatusSocket {
             const message = JSON.stringify(self.botManager.getCurrentStatus())
             ws.send(message)
         })
+
+        this.wss.on("message", function connection(ws) {
+            const message = JSON.stringify(self.botManager.getCurrentStatus())
+            ws.send(message)
+        })
     }
 
     sendStatusUpdate(status) {
