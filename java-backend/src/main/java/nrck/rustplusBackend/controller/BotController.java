@@ -21,6 +21,11 @@ public class BotController {
         return ResponseEntity.ok("" + authentication.getPrincipal());
     }
 
+    @GetMapping("/all")
+    public ResponseEntity<?> all(Authentication authentication) {
+        return rustplusService.getAll(authentication);
+    }
+
     @PostMapping("/new")
     public ResponseEntity<?> newBot(Authentication authentication, @RequestBody RustPlusBot bot) {
         return rustplusService.createNewBot(authentication, bot);

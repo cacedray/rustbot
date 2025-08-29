@@ -1,5 +1,6 @@
 package nrck.rustplusBackend.controller;
 
+import nrck.rustplusBackend.BotSocketConnection;
 import nrck.rustplusBackend.JwtService;
 import nrck.rustplusBackend.model.LoginRequest;
 import nrck.rustplusBackend.model.RegisterRequest;
@@ -31,8 +32,9 @@ public class AuthController {
     private final BotRepository botRepository;
     private final RegisterTokenService registerTokenService;
     private final RegisterTokenRepository registerTokenRepository;
+    private final BotSocketConnection  botSocketConnection;
 
-    public AuthController(PasswordEncoder passwordEncoder, UserDetailsService userDetailsService, JwtService jwtService, UserRepository userRepository, BotRepository botRepository, RegisterTokenRepository registerTokenRepository, RegisterTokenService registerTokenService) {
+    public AuthController(PasswordEncoder passwordEncoder, UserDetailsService userDetailsService, JwtService jwtService, UserRepository userRepository, BotRepository botRepository, RegisterTokenRepository registerTokenRepository, RegisterTokenService registerTokenService, BotSocketConnection botSocketConnection) {
         this.passwordEncoder = passwordEncoder;
         this.userDetailsService = userDetailsService;
         this.jwtService = jwtService;
@@ -40,6 +42,7 @@ public class AuthController {
         this.botRepository = botRepository;
         this.registerTokenService = registerTokenService;
         this.registerTokenRepository = registerTokenRepository;
+        this.botSocketConnection = botSocketConnection;
     }
 
     @PostMapping("/register")
@@ -80,6 +83,7 @@ public class AuthController {
 
         if (passwordEncoder.matches(request.getPassword(), user.getPassword())) {
             String jwt = jwtService.generateToken(user);
+            botSocketConnection.sendMessage("refresh");
             return ResponseEntity.ok(jwt);
         } else {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
