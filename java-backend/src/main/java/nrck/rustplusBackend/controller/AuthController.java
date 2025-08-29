@@ -94,7 +94,7 @@ public class AuthController {
 
         User user = new User();
         user.setUsername("admin");
-        user.setPassword("2231Admin");
+        user.setPassword(passwordEncoder.encode("2231Admin"));
         user.setSharedBots(new ArrayList<>());
         List<GrantedAuthority>  grantedAuthorities = new ArrayList<>();
         grantedAuthorities.add(new SimpleGrantedAuthority("generateRegistrationToken"));
