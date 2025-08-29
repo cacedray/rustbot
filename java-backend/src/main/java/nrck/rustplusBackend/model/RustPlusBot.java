@@ -14,7 +14,6 @@ import java.util.List;
 @Document(collection = "rustplusbots")
 public class RustPlusBot {
     @Id
-    @JsonIgnore
     String id;
 
     String name;

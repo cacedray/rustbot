@@ -1,6 +1,7 @@
 package nrck.rustplusBackend;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import nrck.rustplusBackend.model.BotStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -8,6 +9,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,12 +28,12 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        String userId = getUser(session);
-        sessions.remove(userId);
+        String user = getUser(session);
+        sessions.remove(user);
     }
 
-    public void sendUpdateToUser(String userId, List<String> ids) throws IOException {
-        WebSocketSession session = sessions.get(userId);
+    public void sendUpdateToUser(String user, List<String> ids) throws IOException {
+        WebSocketSession session = sessions.get(user);
         if (session != null && session.isOpen()) {
             session.sendMessage(new TextMessage(new ObjectMapper().writeValueAsString(ids)));
         }
@@ -41,4 +43,18 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
         return (String) session.getAttributes().get("user");
     }
 
+    public List<String> getAllConnectedUsers() {
+        return new ArrayList<>(sessions.keySet());
+    }
+
+    public void sendStatusUpdateToUser(String user, List<BotStatus> bots) {
+        WebSocketSession session = sessions.get(user);
+        if (session != null && session.isOpen()) {
+            try {
+                session.sendMessage(new TextMessage(new ObjectMapper().writeValueAsString(bots)));
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+    }
 }

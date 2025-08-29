@@ -23,22 +23,22 @@ public class BotController {
 
     @PostMapping("/new")
     public ResponseEntity<?> newBot(Authentication authentication, @RequestBody RustPlusBot bot) {
-        return ResponseEntity.ok(rustplusService.createNewBot(authentication, bot));
+        return rustplusService.createNewBot(authentication, bot);
     }
 
     @PostMapping("/start")
     public ResponseEntity<?> startBot(Authentication authentication, @RequestParam String botId) {
-        return ResponseEntity.ok(rustplusService.startBot(authentication, botId));
+        return rustplusService.startBot(authentication, botId);
     }
 
     @PostMapping("/stop")
     public ResponseEntity<?> stopBot(Authentication authentication, @RequestParam String botId) {
-        return ResponseEntity.ok(rustplusService.stopBot(authentication, botId));
+        return rustplusService.stopBot(authentication, botId);
     }
 
     @PostMapping("/delete")
     public ResponseEntity<?> deleteBot(Authentication authentication, @RequestParam String botId) {
-        return ResponseEntity.ok(rustplusService.deleteBot(authentication, botId));
+        return rustplusService.deleteBot(authentication, botId);
     }
 
     @PostMapping("/addUser")
@@ -47,7 +47,7 @@ public class BotController {
             @RequestParam String botId,
             @RequestParam String userId
     ) {
-        return ResponseEntity.ok(rustplusService.addUserToBot(authentication, botId, userId));
+        return rustplusService.addUserToBot(authentication, botId, userId);
     }
 
     @PostMapping("removeUser")
@@ -56,7 +56,7 @@ public class BotController {
             @RequestParam String botId,
             @RequestParam String userId
     ) {
-        return ResponseEntity.ok(rustplusService.removeUserFromBot(authentication, botId, userId));
+        return rustplusService.removeUserFromBot(authentication, botId, userId);
     }
 
 }
