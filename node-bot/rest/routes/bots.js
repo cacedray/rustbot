@@ -1,25 +1,28 @@
 const express = require('express');
 
-module.exports = function (rustplusbot) {
+module.exports = function (botManager) {
   const router = express.Router();
 
-  router.post('/new', (req, res) => {
-    console.log("new bot creation.")
-    const botCred  = req.body;
-    if (!botCred) return res.status(400).json({ error: 'Missing body' });
+  router.get('/name', (req, res) => {
+    const { botId } = req.query
+    if (!botId) {
+      return res.status(400).json({ error: "botId required" });
+    }
+
     try {
-      rustplusbot.addServer(botCred)
-      res.json({ success: true });
+      res.json(botManager.getServerName(botId));  
     } catch (err) {
-      res.status(500).json({ error: "couldnt add Server" });
+      res.status(500).json({ error: "couldnt find servername"})
     }
   });
 
   router.post('/start', (req, res) => {
-    const { botId } = req.body;
-    if (!botId) {return res.status(400).json({ error: 'Missing botId' });}
+    console.log(req.body)
+    const { id, ip, port, steam, token } = req.body;
+    if (!id || !ip || !port || !steam || !token) {return res.status(400).json({ error: 'Incomplete Json/Bot data' });}
     try {
-      rustplusbot.startServer(botId)
+      botManager.startServer(id, ip, port, steam, token)
+      //TODO: MAKE THIS PROPER: IF A RUSTBOT STARTED AND IS CONNECT RETURN SUCCESS OTHERWISE CALL ERR
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: "couldnt start Server" });
@@ -27,24 +30,13 @@ module.exports = function (rustplusbot) {
   });
 
   router.post('/stop', (req, res) => {
-    const { botId } = req.body;
+    const { botId } = req.query;
     if (!botId) return res.status(400).json({ error: 'Missing botId' });
     try {
-      rustplusbot.stopServer(botId)
+      botManager.stopServer(botId)
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: "couldnt stop Server" });
-    }
-  });
-
-  router.post('/delete', (req, res) => {
-    const { botId } = req.body;
-    if (!botId) return res.status(400).json({ error: 'Missing botId' });
-    try {
-      rustplusbot.deleteBot(botId)
-      res.json({ success: true });
-    } catch (err) {
-      res.status(500).json({ error: "couldnt delete Server" });
     }
   });
 

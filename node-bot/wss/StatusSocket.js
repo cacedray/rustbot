@@ -18,11 +18,9 @@ class StatusSocket {
     }
 
     sendStatusUpdate(status) {
-        const message = JSON.stringify(status)
-
         this.wss.clients.forEach(function each(client) {
             if (client.readyState === WS.OPEN) {
-                client.send(message)
+                client.send(status)
             }
         })
     }

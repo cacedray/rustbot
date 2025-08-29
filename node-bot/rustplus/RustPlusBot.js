@@ -15,13 +15,10 @@ class RustPlusBot {
     run = 0
     size = 0
 
-    constructor(botName, server, port, playerId, playerToken, botManager) {
-        this.serverip = server
-        this.serverport = port
-
+    constructor(botId, server, port, playerId, playerToken, botManager) {
         this.botManager = botManager
-        this.botName = botName
         this.rustplus = new RustPlus(server, port, playerId, playerToken)
+
         //this.serverTracker = new ServerTracker(this)
         this.RustCommandHandler = new RustCommandHandler(this.rustplus, this)
         this.rustplus.connect()
@@ -29,12 +26,22 @@ class RustPlusBot {
             this.rustplus.sendTeamMessage('Rustbot started!');
             this.handleTeamCommands();
             this.initMapMarkers();
-            this.initMapInfo();
             this.allItems = this.initItems();
             this.paymentItems = this.initPayment();
             this.mapEvents();
             this.testInfos();
+            this.setServerName();
         })
+    }
+
+    setServerName() {
+        this.rustplus.getInfo((res) => {
+            this.serverName = res.response.info.name
+        });
+    }
+
+    getServerName() {
+        return this.serverName
     }
 
     stop() {
@@ -75,13 +82,6 @@ class RustPlusBot {
                     }
                 }
             }
-        })
-    }
-
-    initMapInfo() {
-        this.rustplus.getInfo((message) => {
-            this.serverInfo = message.response.info
-            this.botManager.setServerName(this.botName, message.response.info.name)
         })
     }
 

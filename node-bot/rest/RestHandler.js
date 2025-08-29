@@ -1,19 +1,18 @@
 const express = require('express');
 const cors = require('cors');
 
-const statusRoute = require('./routes/status')
 const addServerRoute = require('./routes/bots')
-
 const port = 2266;
 
 class RestHandler {    
 
-    constructor(rustplusbot) {
-        this.rustplusbot = rustplusbot
+    constructor(botManager) {
+        this.botManager = botManager
         this.app = express()
-
+        
+        //TODO: CHANGE TO LOCALHOST WHEN DEPLOY
         this.app.use(cors({
-          origin: 'http://home.example.net:5173',
+          origin: '*',
         }));
 
         this.app.use(express.json())
@@ -22,13 +21,12 @@ class RestHandler {
     }
 
     createRoutes() {
-        this.app.use('/status', statusRoute(this.rustplusbot))
-        this.app.use('/bots', addServerRoute(this.rustplusbot))
+        this.app.use('/bots', addServerRoute(this.botManager))
     }
 
     startListen(port) {
         this.app.listen(port, () => {
-            console.log(`API listening at http://home.example.net:${port}`);
+            console.log(`Botmanger Api active at Port ${port}`);
         })
     }
 
