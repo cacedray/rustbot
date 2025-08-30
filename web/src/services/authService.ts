@@ -20,12 +20,12 @@ export const loginApi = async (username: string, password: string) => {
   }
 };
 
-export const registerApi = async (username: string, password: string, authCode: string) => {
+export const registerApi = async (username: string, password: string, oneTimeToken: string) => {
   try {
     const res = await fetch(`${BASE_URL}/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password, authCode }),
+      body: JSON.stringify({ username, password, oneTimeToken }),
     });
 
     if (!res.ok) {
