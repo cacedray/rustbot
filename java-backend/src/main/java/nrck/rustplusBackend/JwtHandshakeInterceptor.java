@@ -37,9 +37,13 @@ public class JwtHandshakeInterceptor implements HandshakeInterceptor {
         String username = jwtService.extractUsername(jwt);
         UserDetails userDetails = userDetailsService.loadUserByUsername(username);
 
-        if (jwt != null && jwtService.isTokenValid(jwt,  userDetails)) {
-            attributes.put("user", username); // attach to session
-            return true;
+        try {
+            if (jwt != null && jwtService.isTokenValid(jwt,  userDetails)) {
+                attributes.put("user", username); // attach to session
+                return true;
+            }
+        } catch (Exception e) {
+            System.err.println("JWT: FAILED TO PARSE JWT");
         }
         return false;
     }

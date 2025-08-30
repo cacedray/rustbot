@@ -214,7 +214,12 @@ public class RustPlusService {
     public ResponseEntity<?> getAll(Authentication authentication) {
         UserDetails userDetails = (UserDetails) authentication.getPrincipal();
         List<BotStatus> bots = new ArrayList<>();
-        List<String> runningBots = restTemplate.getForObject("http://localhost:2266/bots/running", List.class);
+        List<String> runningBots = new ArrayList<>();
+        try {
+            runningBots.addAll(restTemplate.getForObject("http://localhost:2266/bots/running", List.class));
+        } catch (Exception e) {
+            System.out.println("failed getAll");
+        }
 
         userRepository.findByUsername(userDetails.getUsername()).ifPresent(user -> {
             user.getSharedBots().forEach(botId -> {
