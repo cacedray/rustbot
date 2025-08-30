@@ -118,7 +118,7 @@ export const sendCommand = async (endpoint: string, payload: any) => {
 
 export const toggleBot = (bot: BotData) => {
   const endpoint = bot.status ? "stop" : "start";
-  return sendCommand(`bots/${endpoint}?${bot.id}`,null);
+  return sendCommand(`bots/${endpoint}?botId=${bot.id}`,null);
 };
 
 export const toggleSystem = async () => {
@@ -134,7 +134,7 @@ export const toggleSystem = async () => {
 };
 
 export const deleteBot = (bot: BotData) => {
-  return sendCommand(`bots/delete?${bot.id}`, null);
+  return sendCommand(`bots/delete?botId=${bot.id}`, null);
 };
 
 export const initBotData = async (token: string): Promise<BotData[] | null> => {
