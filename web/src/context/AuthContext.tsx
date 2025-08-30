@@ -1,25 +1,66 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useState, useEffect } from "react";
+import { loginApi, registerApi, getUser } from "../services/authService";
+import { closeWebSocket } from "../services/botservices";
 
 interface AuthContextType {
   isAuthenticated: boolean;
-  login: (password: string) => boolean;
+  token: string | null;
+  login: (userName: string, password: string) => Promise<string>;
+  register: (userName: string, password: string, authCode: string) => Promise<boolean>;
+  logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isAuthenticated, setAuthenticated] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
 
-  const login = (password: string): boolean => {
-    if (password === '4453') {
+  const login = async (userName: string, password: string) => {
+    const data = await loginApi(userName, password);
+    if (data) {
+      setToken(data);
       setAuthenticated(true);
-      return true;
+      localStorage.setItem("authToken", data);
+      return "success";
     }
-    return false;
+    if (data === null){
+      return "api"
+    }
+    return "pw";
   };
 
+  const register = async (userName: string, password: string, authCode: string) => {
+    const data = await registerApi(userName, password, authCode);
+    return data?.success === true;
+  };
+
+  const logout = () => {
+    setToken(null);
+    setAuthenticated(false);
+    localStorage.removeItem("authToken");
+    closeWebSocket();
+  };
+
+  useEffect(() => {
+    const saved = localStorage.getItem("authToken");
+    if (!saved) {
+      logout()
+      return;
+    }
+
+    getUser(saved).then((username) => {
+      if (username) {
+        setToken(saved);
+        setAuthenticated(true);
+      } else {
+        logout();
+      }
+    });
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ isAuthenticated, login }}>
+    <AuthContext.Provider value={{ isAuthenticated, token, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -21,7 +21,7 @@ const BotTable: React.FC<BotTableProps> = ({ bots, toggleBot, botSystemOn, handl
         <table className="bot-table">
             <thead>
                 <tr>
-                    <th>Botname</th>
+                    <th></th>
                     <th>Servername</th>
                     <th>Owner</th>
                     <th className='table_toggle_button'>On/Off</th>
@@ -31,7 +31,7 @@ const BotTable: React.FC<BotTableProps> = ({ bots, toggleBot, botSystemOn, handl
             <tbody>
                 {bots.map((bot, index) => (
                     <tr key={index} className={bot.status && botSystemOn ? 'bot-row on' : 'bot-row off'}>
-                    <td>{bot.botname}</td>
+                    <td></td>
                     <td>{bot.name}</td>
                     <td>{bot.ownerName || 'Loading...'}</td>
                     <td className="table-switch table_toggle_button">

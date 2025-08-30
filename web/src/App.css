@@ -29,6 +29,14 @@
   height: auto;
 }
 
+.login-register-switch{
+  color: var(--text-color);
+}
+
+.login-register-switch button{
+  margin-left: 1.7rem;
+}
+
 /* DASHBOARD DESIGN */
 
 #dashboard-header{
@@ -70,7 +78,7 @@
 }
 
 /* Button */
-.form-container button {
+.form-container button, #logout {
   padding: 0.5rem 1rem;
   background-color: #e74c3c;
   color: #f3e6db;
@@ -82,7 +90,7 @@
   flex-shrink: 0;
 }
 
-.form-container button:hover {
+.form-container button:hover, #logout:hover {
   background-color: #ff5e3a;
 }
 
