@@ -30,14 +30,12 @@ public class RustPlusService {
     private final BotRepository botRepository;
     private final UserRepository userRepository;
     private final RustPlusEventHandler rustPlusEventHandler;
-    private final BotSocketConnection  botSocketConnection;
 
-    public RustPlusService(RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, BotSocketConnection botSocketConnection) {
+    public RustPlusService(RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler) {
         this.restTemplate = restTemplate;
         this.botRepository = botRepository;
         this.userRepository = userRepository;
         this.rustPlusEventHandler = rustPlusEventHandler;
-        this.botSocketConnection = botSocketConnection;
     }
 
     public ResponseEntity<String> createNewBot(Authentication auth, RustPlusBot bot) {
@@ -216,15 +214,15 @@ public class RustPlusService {
     public ResponseEntity<?> getAll(Authentication authentication) {
         UserDetails userDetails = (UserDetails) authentication.getPrincipal();
         List<BotStatus> bots = new ArrayList<>();
+        List<String> runningBots = restTemplate.getForObject("http://localhost:2266/bots/running", List.class);
 
         userRepository.findByUsername(userDetails.getUsername()).ifPresent(user -> {
             user.getSharedBots().forEach(botId -> {
                 botRepository.findById(botId).ifPresent(bot -> {
-                    bots.add(new BotStatus(bot, false));
+                    bots.add(new BotStatus(bot, runningBots.contains(bot.getId())));
                 });
             });
         });
-        botSocketConnection.sendMessage("refresh");
         return ResponseEntity.ok(bots);
 
     }
