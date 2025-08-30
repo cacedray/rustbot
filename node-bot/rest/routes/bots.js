@@ -29,6 +29,14 @@ module.exports = function (botManager) {
     }
   });
 
+  router.get('/running', (req, res) => {
+    try {
+      res.json(botManager.getStatus());  
+    } catch (err) {
+      res.status(500).json({ error: "Error getting running servers"})
+    }
+  });
+
   router.post('/stop', (req, res) => {
     const { botId } = req.query;
     if (!botId) return res.status(400).json({ error: 'Missing botId' });
