@@ -32,7 +32,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const register = async (userName: string, password: string, authCode: string) => {
     const data = await registerApi(userName, password, authCode);
-    return data?.success === true;
+    return data === 200;
   };
 
   const logout = () => {

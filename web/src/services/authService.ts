@@ -32,7 +32,7 @@ export const registerApi = async (username: string, password: string, oneTimeTok
       return null;
     } 
 
-    const data = await res.json();
+    const data = await res.status;
     return data;
   } catch (err) {
     console.error("Register failed:", err);
