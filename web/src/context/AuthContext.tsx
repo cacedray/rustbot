@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { loginApi, registerApi } from "../services/authService";
+import { loginApi, registerApi, getUser } from "../services/authService";
+import { closeWebSocket } from "../services/botservices";
 
 interface AuthContextType {
   isAuthenticated: boolean;
@@ -20,7 +21,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (data) {
       setToken(data);
       setAuthenticated(true);
-      sessionStorage.setItem("authToken", data);
+      localStorage.setItem("authToken", data);
       return "success";
     }
     if (data === null){
@@ -37,15 +38,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = () => {
     setToken(null);
     setAuthenticated(false);
-    sessionStorage.removeItem("authToken");
+    localStorage.removeItem("authToken");
+    closeWebSocket();
   };
 
   useEffect(() => {
-    const saved = sessionStorage.getItem("authToken");
-    if (saved) {
-      setToken(saved);
-      setAuthenticated(true);
+    const saved = localStorage.getItem("authToken");
+    if (!saved) {
+      logout()
+      return;
     }
+
+    getUser(saved).then((username) => {
+      if (username) {
+        setToken(saved);
+        setAuthenticated(true);
+      } else {
+        logout();
+      }
+    });
   }, []);
 
   return (

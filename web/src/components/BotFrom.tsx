@@ -1,16 +1,13 @@
 import React, { useState } from 'react';
+import { sendCommand } from "../services/botservices";
 
-interface BotFormProps {
-  sendCommand: (endpoint: string, payload: any) => void;
-}
-
-const BotForm: React.FC<BotFormProps> = ({ sendCommand }) => {
+const BotForm: React.FC = ({ }) => {
   const [form, setForm] = useState({
     BotName: '',
     ServerIp: '',
     ServerPort: '',
     SteamId: '',
-    SteamToken: '',
+    Token: '',
   });
 
   const [errorMsg, setErrorMsg] = useState('');  
@@ -20,7 +17,7 @@ const BotForm: React.FC<BotFormProps> = ({ sendCommand }) => {
   };
 
   const validateForm = () => {
-    const { BotName, ServerIp, ServerPort, SteamId, SteamToken } = form;
+    const { BotName, ServerIp, ServerPort, SteamId, Token } = form;
 
     const invalidFields: string[] = [];
 
@@ -41,7 +38,7 @@ const BotForm: React.FC<BotFormProps> = ({ sendCommand }) => {
     if (!isValidIp(ServerIp)) invalidFields.push('IP');
     if (!isValidPort(ServerPort)) invalidFields.push('Port');
     if (!isValidSteamId(SteamId)) invalidFields.push('SteamID');
-    if (!isValidToken(SteamToken)) invalidFields.push('Token');
+    if (!isValidToken(Token)) invalidFields.push('Token');
 
     if (invalidFields.length > 0) {
       setErrorMsg(`Invalid Input (${invalidFields.join(', ')})`);
@@ -56,23 +53,20 @@ const BotForm: React.FC<BotFormProps> = ({ sendCommand }) => {
     if (!validateForm()) return;
     const payload = {
       name: form.BotName,
-      bot: {
-        ip: form.ServerIp,
-        port: form.ServerPort,
-        steamId: form.SteamId,
-        token: form.SteamToken,
-        running: false,
-      },
+      ip: form.ServerIp,
+      port: form.ServerPort,
+      steam: form.SteamId,
+      token: form.Token
     };
 
-    sendCommand('new', payload);
+    sendCommand('bots/new', payload);
 
     setForm({
       BotName: '',
       ServerIp: '',
       ServerPort: '',
       SteamId: '',
-      SteamToken: '',
+      Token: '',
     });
     setErrorMsg('');
   };

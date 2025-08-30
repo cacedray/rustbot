@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import rustLogo from '../assets/rust.jpg';
@@ -11,8 +11,14 @@ const Login: React.FC = () => {
   const [verifyPassword, setVerifyPassword] = useState('');
   const [authCode, setAuthCode] = useState('');
   const [error, setError] = useState('');
-  const { login, register } = useAuth();
+  const { isAuthenticated, login, register } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [isAuthenticated, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -1,4 +1,5 @@
 export interface BotData {
+  id: string;
   botname: string;
   name: string;
   status: boolean;
@@ -18,10 +19,16 @@ type SystemStatusCallback = (isOnline: boolean) => void;
 let onBotsUpdate: BotUpdateCallback | null = null;
 let onSystemStatusChange: SystemStatusCallback | null = null;
 
-export const initWebSocket = (url: string, onUpdate: BotUpdateCallback, onStatus: SystemStatusCallback) => {
-  if (socket && socket.readyState === WebSocket.OPEN) return;
+export const getToken = () => localStorage.getItem("authToken") || "";
+const wsURL = "ws://home.example.net:8080/ws"
+const apiURL = "http://home.example.net:8080"
 
-  socket = new WebSocket(url);
+export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatusCallback) => {
+  if (socket && socket.readyState === WebSocket.OPEN) return;
+  const token = getToken()
+  const wsWithToken = `${wsURL}?token=${encodeURIComponent(token)}`
+
+  socket = new WebSocket(wsWithToken);
   onBotsUpdate = onUpdate;
   onSystemStatusChange = onStatus;
 
@@ -36,12 +43,11 @@ export const initWebSocket = (url: string, onUpdate: BotUpdateCallback, onStatus
   socket.addEventListener("message", (event) => {
     try {
       const data = JSON.parse(event.data);
-      const botEntries = Object.entries(data);
-      const botArray: BotData[] = botEntries.map(([botname, attrs]: any) => ({
-        botname,
-        name: botname,
+      const botArray: BotData[] = data.map((attrs: any) => ({
+        id: attrs.botId,
+        name: attrs.servername,
         status: attrs.running,
-        ownerName: "Unknown",
+        ownerName: attrs.botOwner,
         ...attrs,
       }));
       onBotsUpdate?.(botArray);
@@ -52,7 +58,7 @@ export const initWebSocket = (url: string, onUpdate: BotUpdateCallback, onStatus
 
   socket.addEventListener("close", () => {
     onSystemStatusChange?.(false);
-    attemptReconnect(url);
+    attemptReconnect();
   });
 
   socket.addEventListener("error", () => {
@@ -60,25 +66,47 @@ export const initWebSocket = (url: string, onUpdate: BotUpdateCallback, onStatus
   });
 };
 
-const attemptReconnect = (url: string) => {
+const attemptReconnect = () => {
   if (!reconnectInterval) {
     reconnectInterval = setInterval(() => {
-      initWebSocket(url, onBotsUpdate!, onSystemStatusChange!);
+      initWebSocket(onBotsUpdate!, onSystemStatusChange!);
     }, 5000);
   }
 };
 
 export const closeWebSocket = () => {
-  socket?.close();
-  if (reconnectInterval) clearInterval(reconnectInterval);
+  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+    socket.close();
+  }
+  if (reconnectInterval) {
+    clearInterval(reconnectInterval);
+    reconnectInterval = null;
+  }
+};
+
+const apiFetch = async (endpoint: string, options: RequestInit = {}) => {
+  const token = getToken();
+  const res = await fetch(`${apiURL}/${endpoint}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(options.headers || {}),
+    },
+  });
+
+  if (res.status === 401) {
+    localStorage.removeItem("authToken");
+    window.location.href = "/login";
+  }
+
+  return res;
 };
 
 export const sendCommand = async (endpoint: string, payload: any) => {
   try {
-    const link = `http://home.example.net:2266/bots/${endpoint}`;
-    const res = await fetch(link, {
+    const res = await apiFetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
     return res.ok;
@@ -90,14 +118,15 @@ export const sendCommand = async (endpoint: string, payload: any) => {
 
 export const toggleBot = (bot: BotData) => {
   const endpoint = bot.status ? "stop" : "start";
-  return sendCommand(endpoint, { botId: bot.botname });
+  return sendCommand(`bots/${endpoint}?${bot.id}`,null);
 };
 
 export const toggleSystem = async () => {
   try {
-    const response = await fetch("http://home.example.net:9000/hooks/startServer", { method: "POST" });
-    if (!response.ok) return false;
-    return true;
+    const res = await fetch('http://home.example.net:9000/hooks/startServer', {
+        method: 'POST',
+      });
+    return res.ok;
   } catch (err) {
     console.error("toggleSystem failed:", err);
     return false;
@@ -105,5 +134,35 @@ export const toggleSystem = async () => {
 };
 
 export const deleteBot = (bot: BotData) => {
-  return sendCommand("delete", { botId: bot.botname });
+  return sendCommand(`bots/delete?${bot.id}`, null);
 };
+
+export const initBotData = async (token: string): Promise<BotData[] | null> => {
+  try {
+    const res = await fetch(`${apiURL}/bots/getAll`, {
+      method: "GET",
+      headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`
+      },
+    });
+    if (!res.ok) return null;
+    
+    const data = await res.json();
+    console.log(data)
+    const botArray: BotData[] = data.map((attrs: any) => ({
+      id: attrs.botId,
+      name: attrs.servername,
+      status: attrs.running,
+      ownerName: attrs.botOwner,
+      ...attrs,
+    }));
+
+    return botArray;
+  }
+  catch (err){
+    console.error("initBotData failed:", err)
+    return null
+  }
+
+}
