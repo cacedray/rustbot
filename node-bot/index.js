@@ -22,3 +22,16 @@ var rest = new RestHandler(botManager)
  * Start WebSocket
  */
 var wss = new StatusSocket(botManager)
+
+process.on("unhandledRejection", (reason, promise) => {
+  console.error(
+    "Unhandled Rejection at:",
+    typeof promise,
+    "reason:",
+    typeof reason
+  );
+});
+
+process.on("uncaughtException", (err) => {
+  console.error("Uncaught Exception thrown:", err);
+});
