@@ -48,6 +48,7 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatu
         name: attrs.servername,
         status: attrs.running,
         ownerName: attrs.botOwner,
+        ip : attrs.serverIp,
         ...attrs,
       }));
       onBotsUpdate?.(botArray);
@@ -155,6 +156,7 @@ export const initBotData = async (token: string): Promise<BotData[] | null> => {
       name: attrs.servername,
       status: attrs.running,
       ownerName: attrs.botOwner,
+      ip : attrs.serverIp,
       ...attrs,
     }));
 

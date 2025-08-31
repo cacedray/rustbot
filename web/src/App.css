@@ -47,12 +47,13 @@
 }
 
 .form-container {
+  width: 140vh;
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
   align-items: center;
   background-color: #181818;
-  padding: 1rem;
+  padding: 2.5vh;
   border-radius: 8px;
   margin: 1.5rem auto;
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
@@ -116,7 +117,7 @@
 
 /* LIST DESIGN */
 .bot-table {
-  width: 150vh;
+  width: 145vh;
   border-collapse: collapse;
   margin: 2rem;
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
@@ -155,14 +156,38 @@
   border-bottom: 1px solid #333;
 }
 
-.bot-table td:last-child, td:first-child{
+.bot-table td:first-child{
+  width: 45%;
+}
+
+.bot-table td:last-child{
   width: 5vh;
   padding-right: 2rem;
 }
-.bot-table td:first-child, th:first-child{
-  padding-left: 2rem;
+
+.bot-info-icon {
+  display: inline-block;
+  margin-left: 0.5rem;
+  width: 1.2em;
+  height: 1.2em;
+  line-height: 1.2em;
+  text-align: center;
+  border-radius: 50%;
+  background-color: var(--text-color);
+  color: var(--lighter-bg);
+  font-weight: bold;
+  cursor: default;
 }
 
+.settings-popup {
+  position: absolute;
+  background: white;
+  border: 1px solid #ccc;
+  padding: 10px;
+  margin-top: 5px;
+  z-index: 10;
+  box-shadow: 0 0 10px rgba(0,0,0,0.2);
+}
 
 .table-switch{
   display: flex;
@@ -183,6 +208,13 @@
   background-color: #3b2e2e;
 }
 
+.bot-settings-icon {
+  fill: black;
+  cursor: pointer;
+  transition: fill 0.2s ease-in-out;
+  margin-left: 0.5rem;
+}
+
 .delete-icon {
   fill: var(--text-color);
   cursor: pointer;
@@ -190,7 +222,7 @@
   margin-left: 0.5rem;
 }
 
-.delete-icon:hover {
+.delete-icon:hover, .bot-settings-icon:hover{
   fill: #f44336;
 }
 
