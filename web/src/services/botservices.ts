@@ -1,6 +1,5 @@
 export interface BotData {
   id: string;
-  botname: string;
   name: string;
   status: boolean;
   ip: string;
@@ -8,6 +7,13 @@ export interface BotData {
   steamId: string;
   token: string;
   ownerName?: string;
+  dc?: {
+    serverName?: string;
+    connected: boolean;
+    channelID?: string;
+    serverIP?: string;
+  }
+  whitelisted: string[];
 }
 
 let socket: WebSocket | null = null;
@@ -49,6 +55,7 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatu
         status: attrs.running,
         ownerName: attrs.botOwner,
         ip : attrs.serverIp,
+        whitelisted: attrs.whitelisted ?? [],
         ...attrs,
       }));
       onBotsUpdate?.(botArray);
@@ -157,6 +164,7 @@ export const initBotData = async (token: string): Promise<BotData[] | null> => {
       status: attrs.running,
       ownerName: attrs.botOwner,
       ip : attrs.serverIp,
+      whitelisted: attrs.whitelisted ?? [],
       ...attrs,
     }));
 
