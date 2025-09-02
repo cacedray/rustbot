@@ -4,7 +4,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-top: 5vh;
+  padding-top: 5vh;
 }
 
 /* LOGIN DESIGN */
@@ -41,19 +41,34 @@
 
 #dashboard-header{
   display: flex;
-  width: 90vh;
+  width: 75vw;
   align-items: center;
   justify-content: space-between;
 }
 
+#dashboard-img {
+  max-width: 80px;
+  height: auto;
+}
+
+#dashboard-header .toggle-switch{
+  width: 20vw;
+}
+
+.user-controll {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
 .form-container {
-  width: 140vh;
+  width: 72.5vw;
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
   align-items: center;
   background-color: #181818;
-  padding: 2.5vh;
+  padding: 1.25vw;
   border-radius: 8px;
   margin: 1.5rem auto;
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
@@ -117,7 +132,7 @@
 
 /* LIST DESIGN */
 .bot-table {
-  width: 145vh;
+  width: 75vw;
   border-collapse: collapse;
   margin: 2rem;
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
@@ -126,7 +141,7 @@
 }
 
 .table_toggle_button{
-  width: 40vh;
+  width: 20vw;
 }
 
 
@@ -142,7 +157,7 @@
 }
 
 .bot-table td:last-child{
-  width: 5vh;
+  width: 2.5vw;
   padding-right: 2rem;
 }
 
@@ -207,7 +222,7 @@
   fill: #f44336;
 }
 
-/* SETTINGS */
+/* TODO SETTINGS */
 
 .modal-backdrop {
   position: fixed;
@@ -218,20 +233,21 @@
   background-color: rgba(0, 0, 0, 0.7);
   display: flex;
   justify-content: center;
-  align-items: center;
   z-index: 1000;
-  overflow-y: scroll;
 }
 
 .settings-modal {
   background-color: var(--lighter-bg);
+  margin-top: 10vh;
   padding: 2rem;
   border-radius: 8px;
   box-shadow: 0 0 12px rgba(0, 0, 0, 0.7);
   text-align: center;
   position: relative;
-  max-width: 80%;
+  max-width: 80vw;
   min-width: 40vw;
+  height: 75vh;
+  overflow-y: auto;
 }
 
 .close-button {
@@ -292,7 +308,6 @@
   max-height: 11rem;   
   min-height: 11rem;
   margin-bottom: 0.6rem;
-  max-width: 68%;
   min-width: 68%;
   justify-self: center;
   overflow-y: scroll;
@@ -443,6 +458,7 @@
   margin-top: 5rem;
   display: flex;
   justify-content: center;
+  align-items: center;
 }
 
 .bot-settings-delete .delete-icon {
@@ -496,29 +512,32 @@
   background-color: #ff5e3a;
 }
 
-
-
 @media screen and (max-width: 1000px){
-  #dashboard-header{
-    width: 70%;
-  }
-  .rustFont{
-    font-size: 1.5rem;
-    margin-left: 12px;
-  }
-  #login-img{
-    max-width: 80px;
-  }
-
-  .form-container{
+  #dashboard-header, .form-container{
     width: 90%;
+  }
+  #dashboard-header .rustFont{
+    font-size: 1.2rem;
+    margin-left: 6px;
+  }
+  #dashboard-img{
+    max-width: 60px;
+  }
+  .user-controll{
+    gap: 0.3rem;
+    font-size: 0.7rem;
+  }
+  #dashboard-header .toggle-switch{
+  width: 30%;
+  margin-left: 0.5rem;
+  margin-right: 0.5rem;
   }
 
   .bot-table{
     width: 95%;
   }
   .table_toggle_button{
-    width: 20vh;
+    width: 30vw;
   }
 
   .discord-inputs{

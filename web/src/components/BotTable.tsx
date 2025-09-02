@@ -44,7 +44,7 @@ const BotTable: React.FC<BotTableProps> = ({ bots, toggleBot, botSystemOn, onOpe
                             <ToggleSwitch isOn={bot.status && botSystemOn} onToggle={() => botSystemOn && toggleBot(index)} />
                         </td>
                         <td>
-                            <svg className='bot-settings-icon' onClick={() => onOpenSettings(index)} height="3vh" width="3vh" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlnsXlink="http://www.w3.org/1999/xlink" viewBox="0 0 478.703 478.703" xmlSpace="preserve">
+                            <svg className='bot-settings-icon' onClick={() => onOpenSettings(index)} height="1.8rem" width="1.8rem" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlnsXlink="http://www.w3.org/1999/xlink" viewBox="0 0 478.703 478.703" xmlSpace="preserve">
                                 <g id="SVGRepo_bgCarrier" strokeWidth="0"></g>
                                 <g id="SVGRepo_tracerCarrier" strokeLinecap="round" strokeLinejoin="round"></g>
                                 <g id="SVGRepo_iconCarrier"> <g> <g> 

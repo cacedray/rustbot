@@ -34,6 +34,9 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatu
   const token = getToken();
   if (!token) {
     console.warn("No auth token, WebSocket not initialized");
+    localStorage.removeItem("authToken");
+    localStorage.removeItem("userName")
+    window.location.href = "/login";
     return;
   }
   if (socket && socket.readyState === WebSocket.OPEN) return;
@@ -115,6 +118,7 @@ const apiFetch = async (endpoint: string, options: RequestInit = {}) => {
 
   if (res.status === 401) {
     localStorage.removeItem("authToken");
+    localStorage.removeItem("userName")
     window.location.href = "/login";
   }
 

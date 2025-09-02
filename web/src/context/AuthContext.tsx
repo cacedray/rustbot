@@ -22,6 +22,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(data);
       setAuthenticated(true);
       localStorage.setItem("authToken", data);
+      localStorage.setItem("userName", userName);
       return "success";
     }
     if (data === null){
@@ -39,6 +40,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToken(null);
     setAuthenticated(false);
     localStorage.removeItem("authToken");
+    localStorage.removeItem("userName")
     closeWebSocket();
   };
 
@@ -52,6 +54,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     getUser(saved).then((username) => {
       if (username) {
         setToken(saved);
+        localStorage.setItem("userName", username);
         setAuthenticated(true);
       } else {
         logout();

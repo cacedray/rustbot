@@ -29,11 +29,12 @@ const Dashboard: React.FC = () => {
   const [usernameInput, setUsernameInput] = useState('');
   const [dcChannel, setDcChannel] = useState('');
   const [dcIP, setDcIP] = useState('');
+  const user = localStorage.getItem("userName");
 
   useEffect(() => {
   const token = localStorage.getItem("authToken");
   if (!token) return;
-  
+
   initWebSocket(setBots, setIsBotSystemOn);
 
   (async () => {
@@ -163,11 +164,14 @@ const Dashboard: React.FC = () => {
     <div className="content">
       <div id="dashboard-header">
         <div id='login-header'>
-          <img id='login-img' src={rustLogo} alt="" />
+          <img id='dashboard-img' src={rustLogo} alt="" />
           <p className='rustFont'>RUSTBOT</p>
         </div>
         <ToggleSwitch isOn={isBotSystemOn} onToggle={handleToggleSystem} />
-        <button id='logout' onClick={ () => handleLogOut()}>Logout</button>
+        <div className='user-controll'>
+          <h2>{user}</h2>
+          <button id='logout' onClick={ () => handleLogOut()}>Logout</button>
+        </div>
       </div>
 
       <BotForm/>
@@ -256,6 +260,7 @@ const Dashboard: React.FC = () => {
                 </div>
             </div>
             <div className='bot-settings-delete'>
+              
               <svg
                 className="delete-icon"
                 onClick={() => handleDelete("bot")}
@@ -267,6 +272,7 @@ const Dashboard: React.FC = () => {
                 <title>Click to delete this bot</title>
                 <path d="M 10.806641 2 C 10.289641 2 9.7956875 2.2043125 9.4296875 2.5703125 L 9 3 L 4 3 A 1.0001 1.0001 0 1 0 4 5 L 20 5 A 1.0001 1.0001 0 1 0 20 3 L 15 3 L 14.570312 2.5703125 C 14.205312 2.2043125 13.710359 2 13.193359 2 L 10.806641 2 z M 4.3652344 7 L 5.8925781 20.263672 C 6.0245781 21.253672 6.877 22 7.875 22 L 16.123047 22 C 17.121047 22 17.974422 21.254859 18.107422 20.255859 L 19.634766 7 L 4.3652344 7 z" />
               </svg>
+              <p>Delete Bot</p>
             </div>
           </div>
         </div>
