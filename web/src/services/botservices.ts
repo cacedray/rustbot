@@ -28,10 +28,15 @@ let onSystemStatusChange: SystemStatusCallback | null = null;
 export const getToken = () => localStorage.getItem("authToken") || "";
 const wsURL = "ws://home.example.net:8080/ws"
 const apiURL = "http://home.example.net:8080"
+const hook = "http://home.example.net:9000/hooks/startServer"
 
 export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatusCallback) => {
+  const token = getToken();
+  if (!token) {
+    console.warn("No auth token, WebSocket not initialized");
+    return;
+  }
   if (socket && socket.readyState === WebSocket.OPEN) return;
-  const token = getToken()
   const wsWithToken = `${wsURL}?token=${encodeURIComponent(token)}`
 
   socket = new WebSocket(wsWithToken);
@@ -75,6 +80,10 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatu
 };
 
 const attemptReconnect = () => {
+  if (!getToken()) {
+    return;
+  }
+
   if (!reconnectInterval) {
     reconnectInterval = setInterval(() => {
       initWebSocket(onBotsUpdate!, onSystemStatusChange!);
@@ -86,6 +95,7 @@ export const closeWebSocket = () => {
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
     socket.close();
   }
+  socket = null;
   if (reconnectInterval) {
     clearInterval(reconnectInterval);
     reconnectInterval = null;
@@ -131,7 +141,7 @@ export const toggleBot = (bot: BotData) => {
 
 export const toggleSystem = async () => {
   try {
-    const res = await fetch('http://home.example.net:9000/hooks/startServer', {
+    const res = await fetch(hook, {
         method: 'POST',
       });
     return res.ok;
@@ -157,7 +167,6 @@ export const initBotData = async (token: string): Promise<BotData[] | null> => {
     if (!res.ok) return null;
     
     const data = await res.json();
-    console.log(data)
     const botArray: BotData[] = data.map((attrs: any) => ({
       id: attrs.botId,
       name: attrs.servername,

@@ -31,22 +31,20 @@ const Dashboard: React.FC = () => {
   const [dcIP, setDcIP] = useState('');
 
   useEffect(() => {
-    const token = localStorage.getItem("authToken");
-    if (token){
-      initWebSocket(setBots, setIsBotSystemOn);
-      const fetchInitialBots = async () => {
-        const initialBots = await initBotData(token);
-        if (initialBots) {
-          setBots(initialBots);
-      }
-    };
-      fetchInitialBots();
-    }
+  const token = localStorage.getItem("authToken");
+  if (!token) return;
+  
+  initWebSocket(setBots, setIsBotSystemOn);
 
-    return () => {
-      closeWebSocket();
-    };
-  }, []);
+  (async () => {
+    const initialBots = await initBotData(token);
+    if (initialBots) setBots(initialBots);
+  })();
+
+  return () => {
+    closeWebSocket();
+  };
+}, []);
 
   const handleLogOut = () => {
     logout()
