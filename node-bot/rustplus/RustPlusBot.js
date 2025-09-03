@@ -7,6 +7,7 @@ const paymentPath = './paymentIds.json';
 
 class RustPlusBot {
 
+    serverName = "undefined"
     mapInterval
     lastHeli = 0
     heliMarker
@@ -24,24 +25,40 @@ class RustPlusBot {
         this.rustplus.connect()
         this.rustplus.on("connected", () => {
             this.rustplus.sendTeamMessage('Rustbot started!');
-            this.handleTeamCommands();
-            this.initMapMarkers();
-            this.allItems = this.initItems();
-            this.paymentItems = this.initPayment();
-            this.mapEvents();
-            this.testInfos();
-            this.setServerName();
+            this.startUp()
         })
+    }
+
+    startUp() {
+        this.allItems = this.initItems();
+        this.paymentItems = this.initPayment();
+
+        this.handleTeamCommands();
+        this.initMapMarkers();
+        this.mapEvents();
+        this.testInfos();
+        this.setServerName();
     }
 
     setServerName() {
         this.rustplus.getInfo((res) => {
-            this.serverName = res.response.info.name
+            if (res.response.info) {
+                this.serverName = res.response.info.name
+            }
         });
     }
 
-    getServerName() {
-        return this.serverName
+    toggleDevice(args) {
+        const parts = args.split(/\s+/);
+        if (parts.length == 1) {
+            //TODO: General search for items in shop without payment item
+            this.sendTeamMessage("Wrong syntax! Use !toggle \"device\"")
+            return
+        }
+
+        this.rustplus.turnSmartSwitchOn(parts[1], (message) => {
+            console.log(message)
+        })
     }
 
     stop() {
@@ -61,16 +78,6 @@ class RustPlusBot {
 
     sendTeamMessage(message) {
         this.rustplus.sendTeamMessage(message);
-    }
-
-    playerInfo(args) {
-        //
-    }
-
-    downloadMap() {
-        this.rustplus.getMap((message) => {
-            fs.writeFileSync('./map.jpg', message.response.map.jpgImage);
-        })
     }
 
     initMapMarkers() {
@@ -105,14 +112,6 @@ class RustPlusBot {
         }
     }
 
-    testInfos() {
-        this.rustplus.getMap((message) => {
-            //console.log(message)
-            //console.log(message.response)
-            //console.log(message.response.map)
-        })
-    }
-
     heliInfo() {
         if (this.lastHeli == 0) {
             this.sendTeamMessage("Patrol Helicopter hasnt been seen yet.")
@@ -140,6 +139,7 @@ class RustPlusBot {
         }
 
         this.rustplus.getMapMarkers((message) => {
+            console.log(message.response.mapMarkers)
             for (let marker of message.response.mapMarkers.markers) {
                 if (!this.markers.has(marker.id)) {
                     if (marker.type === 3) {
@@ -228,7 +228,7 @@ class RustPlusBot {
 
     mapCoordsInMap(x, y, mapSize) {
         //Not magic since rust grids always 150x150
-        let cellsize = 146.3
+        let cellsize = 150.0
         let col = Math.floor(x / cellsize)
         let row = Math.floor(y / cellsize)
 

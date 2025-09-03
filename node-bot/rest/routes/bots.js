@@ -10,7 +10,7 @@ module.exports = function (botManager) {
     }
 
     try {
-      res.json(botManager.getServerName(botId));  
+      res.text(botManager.getServerName(botId));  
     } catch (err) {
       res.status(500).json({ error: "couldnt find servername"})
     }

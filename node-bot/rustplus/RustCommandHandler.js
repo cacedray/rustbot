@@ -36,7 +36,10 @@ class RustCommandHandler{
             },
             "!track": (args) => {
                 this.rustBot.playerInfo(args)
-            }  
+            },
+            "!toggle": (args) => {
+                this.rustBot.toggleDevice(args)
+            }
         };
 
         commands[baseCommand]?.(args.join(" "));

@@ -48,7 +48,7 @@ class BotManager {
     }
 
     getServerName(botId) {
-        return this.runningServers[botId].getServerName()
+        return this.runningServers[botId].serverName
     }
 
     getStatus() {
