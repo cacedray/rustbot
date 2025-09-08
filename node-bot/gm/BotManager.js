@@ -17,6 +17,28 @@ class BotManager {
         this.wss = wss
     }
 
+    setRest(rest) {
+        this.rest = rest
+    }
+
+    addDevice(botId, deviceId, deviceName) {
+        this.rest.addDevice(botId, deviceName, deviceId)
+    }
+
+    getDeviceId(botId, devicename) {
+        return this.rest.getDevices(botId).then(devices => {
+
+        const entry = Object.entries(devices).find(([id, name]) => name === devicename);
+
+        if (!entry) {
+            throw new Error(`Device "${devicename}" not found`);
+        }
+
+        const [deviceId] = entry;
+        return deviceId;
+        });
+    }
+
     getCurrentStatus() {
         return this.getStatus()
     }

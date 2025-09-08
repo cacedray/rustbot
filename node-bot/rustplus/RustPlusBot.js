@@ -17,6 +17,7 @@ class RustPlusBot {
     size = 0
 
     constructor(botId, server, port, playerId, playerToken, botManager) {
+        this.botId = botId;
         this.botManager = botManager
         this.rustplus = new RustPlus(server, port, playerId, playerToken)
 
@@ -36,9 +37,16 @@ class RustPlusBot {
         this.handleTeamCommands();
         this.initMapMarkers();
         this.mapEvents();
-        this.testInfos();
         this.setServerName();
+        this.setServerInfo()
     }
+
+    setServerInfo() {
+        this.rustplus.getInfo((res) => {
+            this.serverInfo = res.response.info
+        })
+    }
+
 
     setServerName() {
         this.rustplus.getInfo((res) => {
@@ -47,18 +55,53 @@ class RustPlusBot {
             }
         });
     }
-
-    toggleDevice(args) {
+    
+    toggleHDeviceDirect(args) {
         const parts = args.split(/\s+/);
-        if (parts.length == 1) {
+        if (parts.length == 0) {
             //TODO: General search for items in shop without payment item
-            this.sendTeamMessage("Wrong syntax! Use !toggle \"device\"")
+            this.sendTeamMessage("Wrong syntax! Use !toggleH \"deviceID\"")
             return
         }
 
-        this.rustplus.turnSmartSwitchOn(parts[1], (message) => {
-            console.log(message)
+        this.rustplus.getEntityInfo(parts[0], (message) => {
+            this.isOn = (message.response.entityInfo.payload.value != null)
+            this.rustplus.setEntityValue(parts[0], !this.isOn, (res) => {
+                //console.log(res.response)
+            })
         })
+        this.devideId = null
+        this.isOn = null
+    }
+
+    addDevice(args) {
+        const parts = args.split(/\s+/);
+        if (parts.length <= 1) {
+            this.sendTeamMessage("Wrong syntax! Use !addDevice \"devicename\" \"deviceid\"")
+            return
+        }
+        this.botManager.addDevice(this.botId, parts[0], parts[1])
+    }
+
+    toggleDevice(args) {
+        const parts = args.split(/\s+/);
+        if (parts.length == 0) {
+            this.sendTeamMessage("Wrong syntax! Use !toggle \"devicename\"")
+            return
+        }
+        
+        this.botManager.getDeviceId(this.botId, parts[0]).then(id => {
+            if (!id) {
+                return
+            }
+
+            this.rustplus.getEntityInfo(id, (message) => {
+                this.isOn = (message.response.entityInfo.payload.value != null)
+                this.rustplus.setEntityValue(id, !this.isOn, (res) => {
+                })
+            })
+        })
+        this.isOn = null
     }
 
     stop() {
@@ -139,7 +182,6 @@ class RustPlusBot {
         }
 
         this.rustplus.getMapMarkers((message) => {
-            console.log(message.response.mapMarkers)
             for (let marker of message.response.mapMarkers.markers) {
                 if (!this.markers.has(marker.id)) {
                     if (marker.type === 3) {
@@ -266,7 +308,7 @@ class RustPlusBot {
     }
 
     mapCoords(marker) {
-        let x = parseFloat(marker.x);
+        let x = parseFloat(marker.x)
         let y = parseFloat(marker.y);
         let mapSize = parseInt(this.serverInfo.mapSize)
 

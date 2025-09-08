@@ -3,8 +3,13 @@ const cors = require('cors');
 
 const addServerRoute = require('./routes/bots')
 const port = 2266;
+const username = "server";
+const password = "REDACTED_PASSWORD";
+const url = "http://localhost:8080"
 
 class RestHandler {    
+
+    token
 
     constructor(botManager) {
         this.botManager = botManager
@@ -18,6 +23,8 @@ class RestHandler {
         this.app.use(express.json())
         this.createRoutes()
         this.startListen(port)
+        this.connectBackend()
+        this.botManager.setRest(this);
     }
 
     createRoutes() {
@@ -30,6 +37,88 @@ class RestHandler {
         })
     }
 
+    connectBackend() {
+        return new Promise(resolve => {
+            this.attemptLogin(resolve);
+        });
+    }
+
+    attemptLogin(resolve) {
+        fetch(url + "/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username, password })
+        }).then(res => {
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+            return res.json();
+        }).then(data => {
+            if (data && data.token) {
+                this.token = data.token;
+                resolve(this.token);
+            } else {
+                throw new Error("No token in response");
+            }
+        }).catch(err => {
+        console.warn("⚠️ Backend not available, retrying in 5s...", err.message);
+        setTimeout(() => this.attemptLogin(resolve), 5000);
+        })
+    }
+
+
+    addDevice(botId, deviceId, deviceName) {
+        if (!this.token) {
+            return;
+        } 
+
+        this.RustDevice = {
+            deviceId,
+            deviceName
+        }
+
+        fetch(url + "/bots/addDevice?botId=" + botId, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": 'Bearer ' + this.token 
+            },
+            body: JSON.stringify(this.RustDevice)
+            
+        }).then(res => {
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+            return res.text();
+        }).then(data => {
+            return data
+        }).catch(err => {
+            console.log(err.message)
+        })
+    }
+
+    getDevices(botId) {
+        if (!this.token) {
+            return;
+        }
+        
+        return fetch(url + "/bots/getDevices?botId=" + botId, {
+            method: "GET",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": 'Bearer ' + this.token 
+            }
+        }).then(res => {
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+            return res.json();
+        }).then(data => {
+            return data
+        }).catch(err => {
+            console.log(err.message)
+        })
+    }
 }
 
 module.exports = RestHandler;

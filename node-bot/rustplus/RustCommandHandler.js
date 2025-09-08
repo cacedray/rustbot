@@ -13,7 +13,6 @@ class RustCommandHandler{
         const args = parts.slice(1);
 
 
-
         const commands = {
             "!pop": (args) => {
                 this.rustplus.getInfo((message) => {
@@ -39,7 +38,13 @@ class RustCommandHandler{
             },
             "!toggle": (args) => {
                 this.rustBot.toggleDevice(args)
-            }
+            },
+            "!toggleh": (args) => {
+                this.rustBot.toggleHDeviceDirect(args)
+            },
+            "!adddevice": (args) => {
+                this.rustBot.addDevice(args)
+            },
         };
 
         commands[baseCommand]?.(args.join(" "));
