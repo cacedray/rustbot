@@ -54,3 +54,9 @@ form p {
   margin: 0;
   font-size: 0.9rem;
 }
+
+.flex{
+  display: flex;
+  justify-self: center;
+  align-items: center;
+}

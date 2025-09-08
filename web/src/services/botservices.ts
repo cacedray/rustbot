@@ -1,6 +1,5 @@
 export interface BotData {
   id: string;
-  botname: string;
   name: string;
   status: boolean;
   ip: string;
@@ -8,6 +7,13 @@ export interface BotData {
   steamId: string;
   token: string;
   ownerName?: string;
+  dc?: {
+    serverName?: string;
+    connected: boolean;
+    channelID?: string;
+    serverIP?: string;
+  }
+  whitelisted: string[];
 }
 
 let socket: WebSocket | null = null;
@@ -22,10 +28,18 @@ let onSystemStatusChange: SystemStatusCallback | null = null;
 export const getToken = () => localStorage.getItem("authToken") || "";
 const wsURL = "ws://home.example.net:8080/ws"
 const apiURL = "http://home.example.net:8080"
+const hook = "http://home.example.net:9000/hooks/startServer"
 
 export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatusCallback) => {
+  const token = getToken();
+  if (!token) {
+    console.warn("No auth token, WebSocket not initialized");
+    localStorage.removeItem("authToken");
+    localStorage.removeItem("userName")
+    window.location.href = "/login";
+    return;
+  }
   if (socket && socket.readyState === WebSocket.OPEN) return;
-  const token = getToken()
   const wsWithToken = `${wsURL}?token=${encodeURIComponent(token)}`
 
   socket = new WebSocket(wsWithToken);
@@ -48,6 +62,8 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatu
         name: attrs.servername,
         status: attrs.running,
         ownerName: attrs.botOwner,
+        ip : attrs.serverIp,
+        whitelisted: attrs.whitelisted ?? [],
         ...attrs,
       }));
       onBotsUpdate?.(botArray);
@@ -67,6 +83,10 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatu
 };
 
 const attemptReconnect = () => {
+  if (!getToken()) {
+    return;
+  }
+
   if (!reconnectInterval) {
     reconnectInterval = setInterval(() => {
       initWebSocket(onBotsUpdate!, onSystemStatusChange!);
@@ -78,6 +98,7 @@ export const closeWebSocket = () => {
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
     socket.close();
   }
+  socket = null;
   if (reconnectInterval) {
     clearInterval(reconnectInterval);
     reconnectInterval = null;
@@ -97,6 +118,7 @@ const apiFetch = async (endpoint: string, options: RequestInit = {}) => {
 
   if (res.status === 401) {
     localStorage.removeItem("authToken");
+    localStorage.removeItem("userName")
     window.location.href = "/login";
   }
 
@@ -123,7 +145,7 @@ export const toggleBot = (bot: BotData) => {
 
 export const toggleSystem = async () => {
   try {
-    const res = await fetch('http://home.example.net:9000/hooks/startServer', {
+    const res = await fetch(hook, {
         method: 'POST',
       });
     return res.ok;
@@ -149,12 +171,13 @@ export const initBotData = async (token: string): Promise<BotData[] | null> => {
     if (!res.ok) return null;
     
     const data = await res.json();
-    console.log(data)
     const botArray: BotData[] = data.map((attrs: any) => ({
       id: attrs.botId,
       name: attrs.servername,
       status: attrs.running,
       ownerName: attrs.botOwner,
+      ip : attrs.serverIp,
+      whitelisted: attrs.whitelisted ?? [],
       ...attrs,
     }));
 
