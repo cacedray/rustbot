@@ -65,6 +65,10 @@ class RustPlusBot {
         }
 
         this.rustplus.getEntityInfo(parts[0], (message) => {
+            if (!message.response.entityInfo) {
+                return
+            }
+
             this.isOn = (message.response.entityInfo.payload.value != null)
             this.rustplus.setEntityValue(parts[0], !this.isOn, (res) => {
                 //console.log(res.response)
