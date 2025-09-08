@@ -3,12 +3,14 @@ package nrck.rustplusBackend.controller;
 import nrck.rustplusBackend.BotSocketConnection;
 import nrck.rustplusBackend.JwtService;
 import nrck.rustplusBackend.model.LoginRequest;
+import nrck.rustplusBackend.model.LoginResponse;
 import nrck.rustplusBackend.model.RegisterRequest;
 import nrck.rustplusBackend.model.User;
 import nrck.rustplusBackend.repo.BotRepository;
 import nrck.rustplusBackend.repo.RegisterTokenRepository;
 import nrck.rustplusBackend.repo.UserRepository;
 import nrck.rustplusBackend.service.RegisterTokenService;
+import nrck.rustplusBackend.service.RustPlusService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.GrantedAuthority;
@@ -32,8 +34,9 @@ public class AuthController {
     private final BotRepository botRepository;
     private final RegisterTokenService registerTokenService;
     private final RegisterTokenRepository registerTokenRepository;
+    private final RustPlusService  rustPlusService;
 
-    public AuthController(PasswordEncoder passwordEncoder, UserDetailsService userDetailsService, JwtService jwtService, UserRepository userRepository, BotRepository botRepository, RegisterTokenRepository registerTokenRepository, RegisterTokenService registerTokenService) {
+    public AuthController(PasswordEncoder passwordEncoder, UserDetailsService userDetailsService, JwtService jwtService, UserRepository userRepository, BotRepository botRepository, RegisterTokenRepository registerTokenRepository, RegisterTokenService registerTokenService, RustPlusService rustPlusService) {
         this.passwordEncoder = passwordEncoder;
         this.userDetailsService = userDetailsService;
         this.jwtService = jwtService;
@@ -41,6 +44,7 @@ public class AuthController {
         this.botRepository = botRepository;
         this.registerTokenService = registerTokenService;
         this.registerTokenRepository = registerTokenRepository;
+        this.rustPlusService = rustPlusService;
     }
 
     @PostMapping("/register")
@@ -64,7 +68,7 @@ public class AuthController {
 
     //TODO: DEV TEMP FOR DEVELOOPMENT
     @PostMapping("/admin")
-    public ResponseEntity<?> admin(@RequestBody LoginRequest request) throws Exception {
+    public ResponseEntity<?> admin(@RequestBody LoginRequest request) {
         User user = new User();
         user.setUsername(request.getUsername());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
@@ -76,12 +80,12 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<String> login(@RequestBody LoginRequest request) {
+    public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest request) {
         UserDetails user = userDetailsService.loadUserByUsername(request.getUsername());
 
         if (passwordEncoder.matches(request.getPassword(), user.getPassword())) {
             String jwt = jwtService.generateToken(user);
-            return ResponseEntity.ok(jwt);
+            return rustPlusService.loginResponse(jwt, request.getUsername());
         } else {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }

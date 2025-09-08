@@ -7,6 +7,8 @@ import lombok.Setter;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
 @Getter @Setter
@@ -15,7 +17,6 @@ import java.util.List;
 public class RustPlusBot {
     @Id
     String id;
-
     String name;
     String ip;
     String port;
@@ -26,6 +27,8 @@ public class RustPlusBot {
     List<String> allowedUsers;
     @JsonIgnore
     String ownerId;
+    @JsonIgnore
+    HashMap<String, String> devices;
 
     public void addAllowedUser(String allowedUser) {
         this.allowedUsers.add(allowedUser);
@@ -33,5 +36,22 @@ public class RustPlusBot {
 
     public void removeAllowedUser(String allowedUser) {
         this.allowedUsers.remove(allowedUser);
+    }
+
+    public boolean hasAccess(String usrId) {
+        System.out.println(usrId);
+        System.out.println(ownerId);
+        return allowedUsers.contains(usrId) || ownerId.equals(usrId);
+    }
+
+    public boolean isBotOwner(String usrId) {
+        return usrId.equals(ownerId);
+    }
+
+    public void addDevice(RustDevice device) {
+        if (devices == null) {
+            devices = new HashMap<>();
+        }
+        devices.put(device.deviceId, device.deviceName);
     }
 }

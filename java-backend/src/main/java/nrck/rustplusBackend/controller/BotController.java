@@ -1,6 +1,8 @@
 package nrck.rustplusBackend.controller;
 
+import nrck.rustplusBackend.model.RustDevice;
 import nrck.rustplusBackend.model.RustPlusBot;
+import nrck.rustplusBackend.model.UserListResponse;
 import nrck.rustplusBackend.service.RustPlusService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -44,6 +46,21 @@ public class BotController {
     @PostMapping("/delete")
     public ResponseEntity<?> deleteBot(Authentication authentication, @RequestParam String botId) {
         return rustplusService.deleteBot(authentication, botId);
+    }
+
+    @GetMapping("/user")
+    public ResponseEntity<UserListResponse> getUser(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.getUserIdsForBot(authentication, botId);
+    }
+
+    @PostMapping("/addDevice")
+    public ResponseEntity<?> addDevice(Authentication authentication, @RequestParam String botId, @RequestBody RustDevice device) {
+        return rustplusService.addDevice(authentication, botId, device);
+    }
+
+    @GetMapping("/getDevices")
+    public ResponseEntity<?> getDevices(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.getDevices(authentication, botId);
     }
 
     @PostMapping("/addUser")
