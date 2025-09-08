@@ -1,5 +1,6 @@
 const BASE_URL = "http://home.example.net:8080/auth";
 const ME_URL = "http://home.example.net:8080/bots/me";
+
 export const loginApi = async (username: string, password: string) => {
   try {
     const res = await fetch(`${BASE_URL}/login`, {
@@ -12,7 +13,7 @@ export const loginApi = async (username: string, password: string) => {
       return null;
     }
 
-    const data = await res.text()
+    const data = await res.json()
     return data;
   } catch (err) {
     console.error("Login failed:", err);

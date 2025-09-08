@@ -19,9 +19,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (userName: string, password: string) => {
     const data = await loginApi(userName, password);
     if (data) {
-      setToken(data);
+      setToken(data.token);
       setAuthenticated(true);
-      localStorage.setItem("authToken", data);
+      localStorage.setItem("authToken", data.token);
       localStorage.setItem("userName", userName);
       return "success";
     }
