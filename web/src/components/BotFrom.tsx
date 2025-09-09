@@ -38,7 +38,7 @@ const BotForm: React.FC = ({ }) => {
     if (!isValidIp(ServerIp)) invalidFields.push('IP');
     if (!isValidPort(ServerPort)) invalidFields.push('Port');
     if (!isValidSteamId(SteamId)) invalidFields.push('SteamID');
-    if (!isValidToken(Token)) invalidFields.push('Token');
+    //if (!isValidToken(Token)) invalidFields.push('Token');
 
     if (invalidFields.length > 0) {
       setErrorMsg(`Invalid Input (${invalidFields.join(', ')})`);
