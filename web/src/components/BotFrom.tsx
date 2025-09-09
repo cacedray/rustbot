@@ -32,13 +32,13 @@ const BotForm: React.FC = ({ }) => {
       /^7656\d{13}$/.test(id);
 
     const isValidToken = (token: string) =>
-      /^\d{6,11}$/.test(token);
+    /^-?\d{6,11}$/.test(token);
 
     if (BotName.trim().length < 2) invalidFields.push('BotName');
     if (!isValidIp(ServerIp)) invalidFields.push('IP');
     if (!isValidPort(ServerPort)) invalidFields.push('Port');
     if (!isValidSteamId(SteamId)) invalidFields.push('SteamID');
-    //if (!isValidToken(Token)) invalidFields.push('Token');
+    if (!isValidToken(Token)) invalidFields.push('Token');
 
     if (invalidFields.length > 0) {
       setErrorMsg(`Invalid Input (${invalidFields.join(', ')})`);
