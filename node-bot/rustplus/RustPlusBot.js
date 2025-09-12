@@ -233,7 +233,7 @@ class RustPlusBot {
     handlePlayerDeath(player) {
         console.log(player)
 
-        this.sendTeamMessage(player.name + " died in " + this.mapCoords())
+        this.sendTeamMessage(player.name + " died in " + this.mapCoords(player))
     }
 
     playerDiedCheck() {
