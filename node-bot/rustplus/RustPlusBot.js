@@ -239,7 +239,7 @@ class RustPlusBot {
     playerDiedCheck() {
         this.rustplus.getTeamInfo((msg) => {
             for (let member of msg.response.teamInfo.members) {
-                if (member.isAlive && teamInfo.members.some(m => m.steamId.equals(member.steamId) && m.isAlive)) {
+                if (member.isAlive && this.teamInfo.members.some(m => m.steamId.equals(member.steamId) && m.isAlive)) {
                     this.handlePlayerDeath(member)
                 }
             }
