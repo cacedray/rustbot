@@ -13,8 +13,10 @@ class RustPlusBot {
     heliMarker
     serverInfo
     markers = new Set();
+    playerMarkers = new Set()
     run = 0
     size = 0
+    teamInfo
 
     constructor(botId, server, port, playerId, playerToken, botManager) {
         this.botId = botId;
@@ -39,6 +41,14 @@ class RustPlusBot {
         this.mapEvents();
         this.setServerName();
         this.setServerInfo()
+        this.setTeamInfo()
+    }
+
+    setTeamInfo() {
+        this.rustplus.getTeamInfo((msg) => {
+            console.log(msg.response)
+            this.teamInfo = msg.response.teamInfo
+        })
     }
 
     setServerInfo() {
@@ -115,7 +125,6 @@ class RustPlusBot {
 
     handleTeamCommands() {
         this.rustplus.on('message', (message) => {
-            console.log(message.broadcast)
             if (message.broadcast && message.broadcast.teamMessage) {
                 this.RustCommandHandler.handleTeamMessage(message)
             }
@@ -185,6 +194,8 @@ class RustPlusBot {
         }
 
         this.rustplus.getMapMarkers((message) => {
+            this.playerDiedCheck(message)
+
             for (let marker of message.response.mapMarkers.markers) {
                 if (!this.markers.has(marker.id)) {
                     if (marker.type === 3) {
@@ -220,6 +231,31 @@ class RustPlusBot {
         return item ? item.itemId : null;
     }
 
+    handlePlayerDeath(playerMarker) {
+
+
+        this.sendTeamMessage()
+    }
+
+    playerDiedCheck(message) {
+        const markerIds = message.response.mapMarkers.markers.map(m => m.id);
+
+        for (let playerMarker of this.playerMarkers) {
+            if (!markerIds.includes(playerMarker.id)) {
+                // This player is missing → handle death
+                this.handlePlayerDeath(playerMarker);
+            }
+        }
+
+        this.playerMarkers = new Set()
+
+        for (let playerMarker of message.response.mapMarkers.markers) {
+            if (playerMarker.type !== 1) {
+                return
+            }
+            this.playerMarkers.add(playerMarker)
+        }
+    }
 
     calculatePrices(args) {
         const parts = args.split(/\s+/);
