@@ -115,10 +115,9 @@ class RustPlusBot {
 
     handleTeamCommands() {
         this.rustplus.on('message', (message) => {
-            if (message.broadcast) {
-                if (message.broadcast.teamMessage) {
-                    this.RustCommandHandler.handleTeamMessage(message)
-                }
+            console.log(message.broadcast)
+            if (message.broadcast && message.broadcast.teamMessage) {
+                this.RustCommandHandler.handleTeamMessage(message)
             }
         })
     }
