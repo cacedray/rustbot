@@ -46,7 +46,7 @@ class RustPlusBot {
 
     setTeamInfo() {
         this.rustplus.getTeamInfo((msg) => {
-            console.log(msg.response)
+            console.log(msg.response.teamInfo.members)
             this.teamInfo = msg.response.teamInfo
         })
     }
@@ -240,14 +240,16 @@ class RustPlusBot {
     playerDiedCheck(message) {
         const markerIds = message.response.mapMarkers.markers.map(m => m.id);
         console.log(markerIds)
-        const playerIds = this.playerMarkers.map(p => p.id)
-        console.log(playerIds)
 
         for (let playerMarker of this.playerMarkers) {
+            console.log(playerMarker.id)
             if (!markerIds.includes(playerMarker.id)) {
                 console.log("someone died")
                 this.handlePlayerDeath(playerMarker);
+            } else {
+                console.log("everyone alive")
             }
+            
         }
 
         this.playerMarkers = new Set()
