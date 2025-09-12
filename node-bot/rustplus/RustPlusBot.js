@@ -239,6 +239,9 @@ class RustPlusBot {
 
     playerDiedCheck(message) {
         const markerIds = message.response.mapMarkers.markers.map(m => m.id);
+        console.log(markerIds)
+        const playerIds = this.playerMarkers.map(p => p.id)
+        console.log(playerIds)
 
         for (let playerMarker of this.playerMarkers) {
             if (!markerIds.includes(playerMarker.id)) {
