@@ -239,9 +239,12 @@ class RustPlusBot {
 
     playerDiedCheck(message) {
         const markerIds = message.response.mapMarkers.markers.map(m => m.id);
+        console.log("checkig player deaths")
 
         for (let playerMarker of this.playerMarkers) {
+            console.log("playerMarker not empty")
             if (!markerIds.includes(playerMarker.id)) {
+                console.log("someone died")
                 this.handlePlayerDeath(playerMarker);
             }
         }
@@ -250,8 +253,10 @@ class RustPlusBot {
 
         for (let playerMarker of message.response.mapMarkers.markers) {
             if (playerMarker.type !== 1) {
+                console.log("not adding Player")
                 return
             }
+            console.log("adding player")
             this.playerMarkers.add(playerMarker)
         }
     }
