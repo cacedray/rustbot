@@ -232,9 +232,9 @@ class RustPlusBot {
     }
 
     handlePlayerDeath(playerMarker) {
+        console.log(this.teamInfo.members)
 
-
-        this.sendTeamMessage()
+        this.sendTeamMessage("Someone died")
     }
 
     playerDiedCheck(message) {
@@ -242,7 +242,6 @@ class RustPlusBot {
 
         for (let playerMarker of this.playerMarkers) {
             if (!markerIds.includes(playerMarker.id)) {
-                // This player is missing → handle death
                 this.handlePlayerDeath(playerMarker);
             }
         }
