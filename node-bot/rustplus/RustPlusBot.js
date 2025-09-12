@@ -231,9 +231,9 @@ class RustPlusBot {
     }
 
     handlePlayerDeath(player) {
-        console.log(this.teamInfo.members)
+        console.log(player)
 
-        this.sendTeamMessage("Someone died")
+        //this.sendTeamMessage("Someone died")
     }
 
     playerDiedCheck() {
