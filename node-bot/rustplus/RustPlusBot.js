@@ -194,8 +194,7 @@ class RustPlusBot {
         }
 
         this.rustplus.getMapMarkers((message) => {
-            this.playerDiedCheck(message)
-
+            this.playerDiedCheck()
             for (let marker of message.response.mapMarkers.markers) {
                 if (!this.markers.has(marker.id)) {
                     if (marker.type === 3) {
@@ -231,35 +230,21 @@ class RustPlusBot {
         return item ? item.itemId : null;
     }
 
-    handlePlayerDeath(playerMarker) {
+    handlePlayerDeath(player) {
         console.log(this.teamInfo.members)
 
         this.sendTeamMessage("Someone died")
     }
 
-    playerDiedCheck(message) {
-        const markerIds = message.response.mapMarkers.markers.map(m => m.id);
-        console.log(markerIds)
-
-        for (let playerMarker of this.playerMarkers) {
-            console.log(playerMarker.id)
-            if (!markerIds.includes(playerMarker.id)) {
-                console.log("someone died")
-                this.handlePlayerDeath(playerMarker);
-            } else {
-                console.log("everyone alive")
+    playerDiedCheck() {
+        this.rustplus.getTeamInfo((msg) => {
+            for (let member of msg.response.teamInfo.members) {
+                if (member.isAlive && teamInfo.members.some(m => m.steamId.equals(member.steamId) && m.isAlive)) {
+                    this.handlePlayerDeath(member)
+                }
             }
-            
-        }
-
-        this.playerMarkers = new Set()
-
-        for (let playerMarker of message.response.mapMarkers.markers) {
-            if (playerMarker.type === 1) {
-                this.playerMarkers.add(playerMarker)
-                console.log("adding player")
-            }
-        }
+            this.teamInfo = msg.response.teamInfo
+        })
     }
 
     calculatePrices(args) {
