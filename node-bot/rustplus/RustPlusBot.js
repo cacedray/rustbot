@@ -2,6 +2,7 @@ const RustPlus = require('@liamcottle/rustplus.js');
 const fs = require('fs');
 const RustCommandHandler = require('./RustCommandHandler.js');
 const ServerTracker = require('../tracking/ServerTracker.js');
+const { clearInterval } = require('timers');
 const itemPath = './rustItems.json';
 const paymentPath = './paymentIds.json';
 
@@ -20,6 +21,10 @@ class RustPlusBot {
 
     constructor(botId, server, port, playerId, playerToken, botManager) {
         this.botId = botId;
+        this.server = server
+        this.port = port
+        this.playerId = playerId
+        this.playerToken = playerToken
         this.botManager = botManager
         this.rustplus = new RustPlus(server, port, playerId, playerToken)
 
@@ -42,6 +47,25 @@ class RustPlusBot {
         this.setServerName();
         this.setServerInfo()
         this.setTeamInfo()
+        this.startConnectionChecker()
+    }
+
+    startConnectionChecker() {
+        clearInterval(this.connectionInterval)
+        this.connectionInterval = null;
+
+        setTimeout(() => {
+            this.keepConAlive();
+            this.connectionInterval = setInterval(() => {
+                this.keepConAlive();
+            }, 5000);
+        }, 5000);
+    }
+
+    keepConAlive() {
+        if (!this.rustplus.isConnected()) {
+            this.rustplus = new RustPlus(this.server, this.port, this.playerId, this.playerToken)
+        }
     }
 
     setTeamInfo() {
@@ -231,8 +255,6 @@ class RustPlusBot {
     }
 
     handlePlayerDeath(player) {
-        console.log(player)
-
         this.sendTeamMessage(player.name + " died in " + this.mapCoords(player))
     }
 
