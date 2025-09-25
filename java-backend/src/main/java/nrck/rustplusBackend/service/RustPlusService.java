@@ -7,6 +7,8 @@ import nrck.rustplusBackend.model.*;
 import nrck.rustplusBackend.repo.BotRepository;
 import nrck.rustplusBackend.repo.UserRepository;
 import org.bson.types.ObjectId;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -155,13 +157,17 @@ public class RustPlusService {
     public ResponseEntity<?> getAll(Authentication authentication) {
         UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
         List<BotStatus> bots = new ArrayList<>();
-        List<String> runningBots = new ArrayList<>();
+        final List<String> runningBots = new ArrayList<>();
         try {
             //TODO: FIX THIS
-            ObjectMapper mapper = new ObjectMapper();
-            String res = restTemplate.getForObject("http://localhost:2266/bots/running", String.class);
-            System.out.println(res);
-            //runningBots.addAll();
+            List<String> runRes = restTemplate.exchange(
+                    "http://localhost:2266/bots/running",
+                    HttpMethod.GET,
+                    null,
+                    new ParameterizedTypeReference<List<String>>() {}
+            ).getBody();
+            assert runRes != null;
+            runningBots.addAll(runRes);
         } catch (Exception e) {
             System.out.println("failed getAll");
         }
