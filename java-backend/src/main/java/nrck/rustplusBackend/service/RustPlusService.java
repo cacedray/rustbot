@@ -1,5 +1,6 @@
 package nrck.rustplusBackend.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import nrck.rustplusBackend.RustPlusEventHandler;
 import nrck.rustplusBackend.UsrDetails;
 import nrck.rustplusBackend.model.*;
@@ -42,7 +43,7 @@ public class RustPlusService {
 
         bot.setAllowedUsers(new ArrayList<>());
         bot.setOwnerId(usrDetails.usrId());
-        bot.setName(usrDetails.getUsername());
+        bot.setOwnerName(usrDetails.getUsername());
         bot.setId(new ObjectId().toString());
 
         return userRepository.findById(usrDetails.usrId()).map(user -> {
@@ -157,7 +158,10 @@ public class RustPlusService {
         List<String> runningBots = new ArrayList<>();
         try {
             //TODO: FIX THIS
-            runningBots.addAll(restTemplate.getForObject("http://localhost:2266/bots/running", List.class));
+            ObjectMapper mapper = new ObjectMapper();
+            String res = restTemplate.getForObject("http://localhost:2266/bots/running", String.class);
+            System.out.println(res);
+            //runningBots.addAll();
         } catch (Exception e) {
             System.out.println("failed getAll");
         }
