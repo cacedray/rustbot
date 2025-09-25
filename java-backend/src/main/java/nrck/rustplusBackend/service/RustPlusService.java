@@ -169,7 +169,7 @@ public class RustPlusService {
             assert runRes != null;
             runningBots.addAll(runRes);
         } catch (Exception e) {
-            System.out.println("failed getAll");
+            System.err.println("Get all running bots failed");
         }
 
         userRepository.findByUsername(usrDetails.getUsername()).ifPresent(user -> {

@@ -57,18 +57,15 @@ public class BotSocketConnection {
     @OnOpen
     public void onOpen(Session session) {
         this.userSession = session;
-        System.out.println("Connected to " + session.getId());
     }
 
     @OnMessage
     public void onMessage(String message) {
-        System.out.println("Received message: " + message);
         try {
             List<String> statuses = mapper.readValue(
                     message,
                     new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}
             );
-            System.out.println("mapper worked");
             rustplusService.handleBotUpdate(statuses);
         } catch (Exception e) {
             //

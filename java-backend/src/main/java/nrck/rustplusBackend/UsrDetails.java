@@ -2,6 +2,7 @@ package nrck.rustplusBackend;
 
 import lombok.Getter;
 import lombok.Setter;
+import lombok.ToString;
 import nrck.rustplusBackend.model.User;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -49,5 +50,10 @@ public class UsrDetails implements UserDetails {
 
     public String usrId() {
         return this.id;
+    }
+
+    @Override
+    public String toString() {
+        return String.format("{\"username\":\"%s\",\"userId\":\"%s\"}", this.username, this.id);
     }
 }
