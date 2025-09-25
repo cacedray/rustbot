@@ -47,7 +47,7 @@ class RustPlusBot {
         this.setServerName();
         this.setServerInfo()
         this.setTeamInfo()
-        this.startConnectionChecker()
+        //this.startConnectionChecker()
     }
 
     startConnectionChecker() {
@@ -55,7 +55,6 @@ class RustPlusBot {
         this.connectionInterval = null;
 
         setTimeout(() => {
-            this.keepConAlive();
             this.connectionInterval = setInterval(() => {
                 this.keepConAlive();
             }, 5000);
