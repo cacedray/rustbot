@@ -69,7 +69,6 @@ class RustPlusBot {
 
     setTeamInfo() {
         this.rustplus.getTeamInfo((msg) => {
-            console.log(msg.response.teamInfo.members)
             this.teamInfo = msg.response.teamInfo
         })
     }
@@ -259,12 +258,15 @@ class RustPlusBot {
 
     playerDiedCheck() {
         this.rustplus.getTeamInfo((msg) => {
-            for (let member of msg.response.teamInfo.members) {
-                if (!member.isAlive && this.teamInfo.members.some(m => m.steamId.equals(member.steamId) && m.isAlive)) {
-                    this.handlePlayerDeath(member)
+
+            if (msg.response.teamInfo) {
+                for (let member of msg.response.teamInfo.members) {
+                    if (!member.isAlive && this.teamInfo.members.some(m => m.steamId.equals(member.steamId) && m.isAlive)) {
+                        this.handlePlayerDeath(member)
+                    }
                 }
+                this.teamInfo = msg.response.teamInfo
             }
-            this.teamInfo = msg.response.teamInfo
         })
     }
 
