@@ -42,6 +42,7 @@ public class RustPlusService {
 
         bot.setAllowedUsers(new ArrayList<>());
         bot.setOwnerId(usrDetails.usrId());
+        bot.setName(usrDetails.getUsername());
         bot.setId(new ObjectId().toString());
 
         return userRepository.findById(usrDetails.usrId()).map(user -> {
