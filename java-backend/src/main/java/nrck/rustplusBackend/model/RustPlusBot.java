@@ -15,6 +15,7 @@ import java.util.List;
 @AllArgsConstructor
 @Document(collection = "rustplusbots")
 public class RustPlusBot {
+
     @Id
     String id;
     String name;
@@ -27,6 +28,8 @@ public class RustPlusBot {
     List<String> allowedUsers;
     @JsonIgnore
     String ownerId;
+    @JsonIgnore
+    String ownerName;
     @JsonIgnore
     HashMap<String, String> devices;
 

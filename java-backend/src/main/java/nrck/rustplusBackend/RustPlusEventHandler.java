@@ -2,6 +2,9 @@ package nrck.rustplusBackend;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import nrck.rustplusBackend.model.BotStatus;
+import nrck.rustplusBackend.model.ClientConnectedEvent;
+import nrck.rustplusBackend.service.RustPlusService;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -18,12 +21,17 @@ import java.util.concurrent.ConcurrentHashMap;
 public class RustPlusEventHandler extends TextWebSocketHandler {
 
     private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
+    private final ApplicationEventPublisher eventPublisher;
 
+    public RustPlusEventHandler(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         String user = getUser(session);
         sessions.put(user, session);
+        eventPublisher.publishEvent(new ClientConnectedEvent(this, session));
     }
 
     @Override

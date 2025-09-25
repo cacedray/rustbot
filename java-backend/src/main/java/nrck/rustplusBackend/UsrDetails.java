@@ -50,9 +50,4 @@ public class UsrDetails implements UserDetails {
     public String usrId() {
         return this.id;
     }
-
-    @Override
-    public String toString() {
-        return this.username + "usrname <> id" + this.id;
-    }
 }

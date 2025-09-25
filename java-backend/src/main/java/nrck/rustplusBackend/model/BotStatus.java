@@ -18,10 +18,9 @@ public class BotStatus {
 
     public BotStatus(RustPlusBot rustPlusBot, boolean running) {
         this.botId = rustPlusBot.getId();
-        this.botOwner = rustPlusBot.getOwnerId();
+        this.botOwner = rustPlusBot.getOwnerName();
         this.servername = rustPlusBot.getName();
         this.serverIp = rustPlusBot.getIp();
-
         this.running = running;
     }
 

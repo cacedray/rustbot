@@ -9,7 +9,6 @@ import org.bson.types.ObjectId;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
@@ -45,18 +44,13 @@ public class RustPlusService {
         bot.setOwnerId(usrDetails.usrId());
         bot.setId(new ObjectId().toString());
 
-        userRepository.findByUsername(auth.getName()).ifPresent(user -> {
-            user.addSharedBot(bot.getId());
-            userRepository.save(user);
-        });
-
         return userRepository.findById(usrDetails.usrId()).map(user -> {
             user.addSharedBot(bot.getId());
             botRepository.save(bot);
             userRepository.save(user);
 
             restTemplate.postForObject(URL + "/start", bot, String.class);
-            //TODO: HERE ANTOHER WEBSOCKET EVENT INCASE THE ONE TRIGGRED BY BOT IS QUICKER
+            //TODO: HERE ANTOHER WEBSOCKET EVENT INCASE THE ONE TRIGGRED BY BOT IS QUICKER (GLAUBE DUMM)
 
             setServerName(bot.getId());
 
@@ -73,7 +67,7 @@ public class RustPlusService {
             botRepository.findById(botId).ifPresent(b -> {b.setName(serverName);botRepository.save(b);});
 
         } catch (InterruptedException e) {
-            //WHO NEEDS DEBUGGING, THERE ARE NO ERRORS WHEN I PROGRAM
+            System.err.println("Server name could not be set");
         }
     }
 
@@ -106,7 +100,6 @@ public class RustPlusService {
     }
 
     public ResponseEntity<?> startBot(Authentication auth, String botId) {
-        System.out.println("STARTING BOT");
         return hasBotAccessNew(auth, botId).map(bot -> {
             String response = restTemplate.postForObject(URL + "/start", bot, String.class);
             return ResponseEntity.ok(response);
@@ -162,6 +155,7 @@ public class RustPlusService {
         List<BotStatus> bots = new ArrayList<>();
         List<String> runningBots = new ArrayList<>();
         try {
+            //TODO: FIX THIS
             runningBots.addAll(restTemplate.getForObject("http://localhost:2266/bots/running", List.class));
         } catch (Exception e) {
             System.out.println("failed getAll");
