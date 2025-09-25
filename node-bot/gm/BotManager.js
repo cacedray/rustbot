@@ -75,7 +75,6 @@ class BotManager {
 
     getStatus() {
         const botIds = Object.keys(this.runningServers).filter(id => this.runningServers[id] !== null);
-
         return botIds;
     }
 }
