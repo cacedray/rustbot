@@ -42,8 +42,6 @@ public class RustPlusBot {
     }
 
     public boolean hasAccess(String usrId) {
-        System.out.println(usrId);
-        System.out.println(ownerId);
         return allowedUsers.contains(usrId) || ownerId.equals(usrId);
     }
 
