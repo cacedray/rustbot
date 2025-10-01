@@ -142,7 +142,7 @@ class RestHandler {
         }).then(data => {
             return data
         }).catch(err => {
-            console.log(err.message)
+            console.log(err)
         })
     }
 }
