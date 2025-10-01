@@ -40,13 +40,14 @@ class RustPlusBot {
     startUp() {
         this.allItems = this.initItems();
         this.paymentItems = this.initPayment();
+        this.run = 0
 
         this.handleTeamCommands();
         this.initMapMarkers();
         this.mapEvents()
         this.setServerInfo()
         this.setTeamInfo()
-        //this.startConnectionChecker()
+        this.startConnectionChecker()
     }
 
     startConnectionChecker() {
@@ -62,6 +63,7 @@ class RustPlusBot {
 
     keepConAlive() {
         if (!this.rustplus.isConnected()) {
+            clearInterval(this.mapInterval)
             this.rustplus = new RustPlus(this.server, this.port, this.playerId, this.playerToken)
         }
     }
