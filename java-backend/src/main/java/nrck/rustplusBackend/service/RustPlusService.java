@@ -216,9 +216,8 @@ public class RustPlusService {
     private void webSocketUpdate() {
         final List<String> runningBots = getRunning();
         rustPlusEventHandler.getAllConnectedUsers().forEach(user -> {
-            System.out.println(user);
             final List<BotStatus> bots = new ArrayList<>();
-            userRepository.findById(user).ifPresent(userObj -> {
+            userRepository.findByUsername(user).ifPresent(userObj -> {
                 userObj.getSharedBots().forEach(botId -> {
                     botRepository.findById(botId).ifPresent(bot -> {
                         bots.add(new BotStatus(bot, runningBots.contains(bot.getId())));
