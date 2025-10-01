@@ -218,13 +218,13 @@ class RustPlusBot {
             if (this.cargoMarker) {
                 this.sendTeamMessage("Cargo is currently in " + this.mapCoords(this.cargoMarker))
             } else {
-                if (this.cargoLeft) {
+                if (this.cargoLeft != null) {
                     let minutes = Math.floor(((Date.now() - this.cargoLeft) / 1000) / 60)
                     this.sendTeamMessage("Last Cargo left " + minutes + " minutes ago.")
                     return
                 }
                 let minutes = Math.floor(((Date.now() - this.lastCargo) / 1000) / 60)
-                this.sendTeamMessage("Last Cargo spawned " + minutes + " minutes ago.")
+                this.sendTeamMessage("Cargo spawned " + minutes + " minutes ago.")
             }
         }
     }
