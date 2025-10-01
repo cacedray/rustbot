@@ -31,7 +31,8 @@ class RustPlusBot {
         //this.serverTracker = new ServerTracker(this)
         this.RustCommandHandler = new RustCommandHandler(this.rustplus, this)
         this.rustplus.connect()
-        this.rustplus.on("connected", () => {
+        this.rustplus.on("connected", (msg) => {
+            console.log(msg)
             this.rustplus.sendTeamMessage('Rustbot started!');
             this.startUp()
         })
@@ -74,10 +75,11 @@ class RustPlusBot {
 
     setServerInfo() {
         this.rustplus.getInfo((res) => {
-            console.log(res.response)
-            this.serverInfo = res.response.info
-            this.serverName = res.response.info.name
-            this.botManager.sendNameUpdate(this.botId, this.serverName)
+            if (res.response.info) {
+                this.serverInfo = res.response.info
+                this.serverName = res.response.info.name
+                this.botManager.sendNameUpdate(this.botId, this.serverName)
+            }
         })
     }
     
