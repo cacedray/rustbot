@@ -62,7 +62,7 @@ class RustPlusBot {
     }
 
     keepConAlive() {
-        if (!this.rustplus.isConnected()) {
+        if (!this.rustplus.websocket || !this.rustplus.isConnected()) {
             clearInterval(this.mapInterval)
             this.rustplus = new RustPlus(this.server, this.port, this.playerId, this.playerToken)
         }
