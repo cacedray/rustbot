@@ -224,8 +224,29 @@ class RustPlusBot {
         }
     }
 
-    checkOilCall(marker) {
+    isRigCH4(rig, marker) {
+        if (!rig || !marker) return false;
 
+        const dx = rig.x - marker.x;
+        const dy = rig.y - marker.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        return distance <= 350;
+    }
+
+    //TODO: REMEMBER CALLTIME
+    checkOilCall(marker) {
+        const large = this.map.monuments.find(m => m.token === "large_oil_rig");
+        
+        if (this.isRigCH4(large, marker)) {
+            this.sendTeamMessage("Large rig getting called.")
+        }
+
+        const small = this.map.monuments.find(m => m.token === "oil_rig_small");
+
+        if (this.isRigCH4(small, marker)) {
+            this.sendTeamMessage("Small rig getting called.")
+        }
     }
 
     refreshMapMarkers() {
