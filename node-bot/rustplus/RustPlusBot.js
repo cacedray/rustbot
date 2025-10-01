@@ -64,13 +64,17 @@ class RustPlusBot {
     keepConAlive() {
         if (!this.rustplus.websocket || !this.rustplus.isConnected()) {
             clearInterval(this.mapInterval)
-            console.log("trying to restart")
             this.rustplus = new RustPlus(this.server, this.port, this.playerId, this.playerToken)
             this.RustCommandHandler = new RustCommandHandler(this.rustplus, this)
-            this.rustplus.connect()
+            try {
+                this.rustplus.connect();
+            } catch(err) {
+                console.log(this.botId + "timed out. Reconnecting...")
+            }
+
             this.rustplus.on("connected", () => {
             this.rustplus.sendTeamMessage('Rustbot started!');
-            this.startUp()
+                this.startUp()
         })
             this.startConnectionChecker()
         }
