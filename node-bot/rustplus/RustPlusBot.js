@@ -76,6 +76,7 @@ class RustPlusBot {
     setServerInfo() {
         this.rustplus.getInfo((res) => {
             this.serverInfo = res.response.info
+            console.log(this.serverInfo)
         })
     }
 
