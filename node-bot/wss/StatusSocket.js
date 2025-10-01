@@ -23,7 +23,6 @@ class StatusSocket {
     }
 
     sendStatusUpdate(status) {
-        console.log("Sending update")
         this.wss.clients.forEach(function each(client) {
             if (client.readyState === WS.OPEN) {
                 client.send(JSON.stringify(status))

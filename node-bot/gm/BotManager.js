@@ -70,6 +70,7 @@ class BotManager {
     }
 
     getServerName(botId) {
+        console.log(this.runningServers[botId].serverName)
         return this.runningServers[botId].serverName
     }
 

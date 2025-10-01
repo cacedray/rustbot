@@ -216,6 +216,10 @@ class RustPlusBot {
         }
 
         this.rustplus.getMapMarkers((message) => {
+            if (!message.response.mapMarkers) {
+                return;
+            }
+
             this.playerDiedCheck()
             for (let marker of message.response.mapMarkers.markers) {
                 if (!this.markers.has(marker.id)) {
