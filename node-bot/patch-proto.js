@@ -12,6 +12,7 @@ let content = fs.readFileSync(filePath, 'utf-8');
 let lines = content.split('\n')
 
 lines[0] = lines[0].replace("2", "3")
+lines[230] = lines[230].replace("required", "")
 lines[231] = lines[231].replace("required", "")
 lines[283] = lines[283].replace("required", "")
 lines[293] = lines[293].replace("required", "")

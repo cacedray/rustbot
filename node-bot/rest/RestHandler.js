@@ -129,9 +129,6 @@ class RestHandler {
             servername
         }
 
-
-        console.log("servername update !")
-
         fetch(url + "/bots/updateName?botId=" + botId, {
             method: "POST",
             headers: {

@@ -43,8 +43,7 @@ class RustPlusBot {
 
         this.handleTeamCommands();
         this.initMapMarkers();
-        this.mapEvents();
-        this.setServerName();
+        this.mapEvents()
         this.setServerInfo()
         this.setTeamInfo()
         //this.startConnectionChecker()
@@ -76,18 +75,9 @@ class RustPlusBot {
     setServerInfo() {
         this.rustplus.getInfo((res) => {
             this.serverInfo = res.response.info
-            console.log(this.serverInfo)
+            this.serverName = res.response.info.name
+            this.botManager.sendNameUpdate(this.botId, this.serverName)
         })
-    }
-
-
-    setServerName() {
-        this.rustplus.getInfo((res) => {
-            if (res.response.info) {
-                this.serverName = res.response.info.name
-                this.botManager.sendNameUpdate(this.botId, this.serverName)
-            }
-        });
     }
     
     toggleHDeviceDirect(args) {
