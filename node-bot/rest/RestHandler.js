@@ -138,7 +138,7 @@ class RestHandler {
                 "Content-Type": "application/json",
                 "Authorization": 'Bearer ' + this.token 
             },
-            body: JSON.stringify(NameObj)
+            body: JSON.stringify(this.NameObj)
             
         }).then(res => {
             if (!res.ok) {
