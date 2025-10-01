@@ -370,8 +370,7 @@ class RustPlusBot {
 
     mapEvents() {
         this.rustplus.getMap((message) => {
-            this.mapinfo = message.response.map
-            console.log(this.mapinfo)
+            this.map = message.response.map
         })
 
         this.mapInterval = setInterval(() => {
