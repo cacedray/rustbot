@@ -124,18 +124,13 @@ class RestHandler {
         if (!this.token) {
             return;
         }
-        
-        NameObj = {
-            serverName
-        }
 
-        fetch(url + "/bots/updateName?botId=" + botId, {
+        fetch(url + "/bots/updateName?botId=" + botId, +"&newName=" + serverName, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
                 "Authorization": 'Bearer ' + this.token 
-            },
-            body: JSON.stringify(this.NameObj)
+            }
             
         }).then(res => {
             if (!res.ok) {
