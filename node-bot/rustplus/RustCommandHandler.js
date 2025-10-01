@@ -47,6 +47,12 @@ class RustCommandHandler{
             },
             "!cargo": (args) => {
                 this.rustBot.cargoInfo(args)
+            },
+            "!small": (args) => {
+                this.rustBot.smallInfo(args)
+            },
+            "!large": (args) => {
+                this.rustBot.largeInfo(args)
             }
         };
 

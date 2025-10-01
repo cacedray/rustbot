@@ -202,7 +202,7 @@ class RustPlusBot {
                 this.sendTeamMessage("Patrol helicopter is currently in " + this.mapCoords(this.heliMarker))
             } else {
                 let minutes = Math.floor(((Date.now() - this.lastHeli) / 1000) / 60)
-                this.sendTeamMessage("Last heli spawned " + minutes + "minutes ago.")
+                this.sendTeamMessage("Last heli spawned " + minutes + " minutes ago.")
             }
         }
     }
@@ -215,8 +215,26 @@ class RustPlusBot {
                 this.sendTeamMessage("Cargo is currently in " + this.mapCoords(this.cargoMarker))
             } else {
                 let minutes = Math.floor(((Date.now() - this.lastCargo) / 1000) / 60)
-                this.sendTeamMessage("Last Cargo spawned " + minutes + "minutes ago.")
+                this.sendTeamMessage("Last Cargo spawned " + minutes + " minutes ago.")
             }
+        }
+    }
+
+    largeInfo() {
+        if (this.lastLarge) {
+            let minutes = Math.floor(((Date.now() - this.lastLarge) / 1000) / 60)
+            this.sendTeamMessage("Last Large called " + minutes + " minutes ago.")
+        } else {
+            this.sendTeamMessage("Large hasnt been called yet")
+        }
+    }
+
+    smallInfo() {
+        if (this.lastSmall) {
+            let minutes = Math.floor(((Date.now() - this.lastSmall) / 1000) / 60)
+            this.sendTeamMessage("Last Small called " + minutes + " minutes ago.")
+        } else {
+            this.sendTeamMessage("Small hasnt been called yet")
         }
     }
 
@@ -250,12 +268,14 @@ class RustPlusBot {
         
         if (this.isRigCH4(large, marker)) {
             this.sendTeamMessage("Large rig getting called.")
+            this.lastLarge = Date.now()
         }
 
         const small = this.map.monuments.find(m => m.token === "oil_rig_small");
 
         if (this.isRigCH4(small, marker)) {
             this.sendTeamMessage("Small rig getting called.")
+            this.lastSmall = Date.now()
         }
     }
 
