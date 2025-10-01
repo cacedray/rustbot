@@ -120,7 +120,7 @@ class RestHandler {
         })
     }
 
-    sendNameUpdate(botId, serverName) {
+    sendNameUpdate(botId, newName) {
         if (!this.token) {
             return;
         }
