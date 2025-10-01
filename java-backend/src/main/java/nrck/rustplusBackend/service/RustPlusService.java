@@ -247,6 +247,7 @@ public class RustPlusService {
     }
 
     public ResponseEntity<?> updateServerName(Authentication authentication, String botId, String serverName) {
+        System.out.println("Updating server name");
         return botRepository.findById(botId).map(bot -> {
             bot.updateServername(serverName);
             botRepository.save(bot);
