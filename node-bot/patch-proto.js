@@ -25,7 +25,7 @@ lines[339] = lines[339].replace("required", "")
 lines[340] = lines[340].replace("required", "")
 
 let newcontent = lines.join('\n')
-newcontent.replaceAll("required", "")
+newcontent = newcontent.replaceAll("required", "")
 
 fs.writeFileSync(filePath, newcontent, 'utf-8');
 console.log('Patch applied successfully');
