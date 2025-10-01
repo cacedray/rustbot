@@ -2,6 +2,7 @@ package nrck.rustplusBackend.controller;
 
 import nrck.rustplusBackend.model.RustDevice;
 import nrck.rustplusBackend.model.RustPlusBot;
+import nrck.rustplusBackend.model.ServerNameRequest;
 import nrck.rustplusBackend.model.UserListResponse;
 import nrck.rustplusBackend.service.RustPlusService;
 import org.springframework.http.ResponseEntity;
@@ -64,8 +65,8 @@ public class BotController {
     }
 
     @PostMapping("/updateName")
-    public ResponseEntity<?> updateName(Authentication authentication, @RequestParam String botId, @RequestParam String newName) {
-        return rustplusService.updateServerName(authentication, botId, newName);
+    public ResponseEntity<?> updateName(Authentication authentication, @RequestParam String botId, @RequestBody ServerNameRequest rq) {
+        return rustplusService.updateServerName(authentication, botId, rq.getServername());
     }
 
     @PostMapping("/addUser")
