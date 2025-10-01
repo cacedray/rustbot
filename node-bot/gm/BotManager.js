@@ -78,6 +78,10 @@ class BotManager {
         const botIds = Object.keys(this.runningServers).filter(id => this.runningServers[id] !== null);
         return botIds;
     }
+
+    sendNameUpdate(botId, newName) {
+        this.rest.sendNameUpdate(botId, newName)
+    }
 }
 
 module.exports = BotManager

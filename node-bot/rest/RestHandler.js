@@ -119,6 +119,35 @@ class RestHandler {
             console.log(err.message)
         })
     }
+
+    sendNameUpdate(botId, serverName) {
+        if (!this.token) {
+            return;
+        }
+        
+        NameObj = {
+            serverName
+        }
+
+        fetch(url + "/bots/updateName?botId=" + botId, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": 'Bearer ' + this.token 
+            },
+            body: JSON.stringify(this.NameObj)
+            
+        }).then(res => {
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+            return res.text();
+        }).then(data => {
+            return data
+        }).catch(err => {
+            console.log(err.message)
+        })
+    }
 }
 
 module.exports = RestHandler;
