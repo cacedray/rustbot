@@ -31,8 +31,7 @@ class RustPlusBot {
         //this.serverTracker = new ServerTracker(this)
         this.RustCommandHandler = new RustCommandHandler(this.rustplus, this)
         this.rustplus.connect()
-        this.rustplus.on("connected", (msg) => {
-            console.log(msg)
+        this.rustplus.on("connected", () => {
             this.rustplus.sendTeamMessage('Rustbot started!');
             this.startUp()
         })
@@ -197,10 +196,30 @@ class RustPlusBot {
         }
     }
 
+    cargoInfo() {
+        if (!this.lastCargo) {
+            this.sendTeamMessage("Cargo hasnt been seen yet.")
+        } else {
+            if (this.cargoMarker) {
+                this.sendTeamMessage("Cargo is currently in " + this.mapCoords(this.cargoMarker))
+            } else {
+                let minutes = Math.floor(((Date.now() - this.lastCargo) / 1000) / 60)
+                this.sendTeamMessage("Last Cargo spawned " + minutes + "minutes ago.")
+            }
+        }
+    }
+
     heliDownCheck(markers) {
         if (this.heliMarker && !markers.has(this.heliMarker.id)) {
             this.sendTeamMessage("Patrol Helicopter down in " + this.mapCoords(this.heliMarker))
             this.heliMarker = null
+        }
+    }
+
+    cargoLeftCheck(markers) {
+        if (this.cargoMarker && !this.markers.has(this.cargoMarker.id)) {
+            this.sendTeamMessage("Cargo left.")
+            this.cargoMarker = null
         }
     }
 
@@ -217,6 +236,7 @@ class RustPlusBot {
 
             this.playerDiedCheck()
             for (let marker of message.response.mapMarkers.markers) {
+                console.log(marker)
                 if (!this.markers.has(marker.id)) {
                     if (marker.type === 3) {
                         this.rustplus.sendTeamMessage("New Vendy placed in " + this.mapCoords(marker))
@@ -225,10 +245,17 @@ class RustPlusBot {
                         this.sendTeamMessage("Heli spawned in " + this.mapCoords(marker))
                         this.lastHeli = Date.now();
                     }
+                    if (marker.type === 5) {
+                        this.sendTeamMessage("Cargo spawned in " + this.mapCoords(marker))
+                        this.lastCargo = Date.now();
+                    }
                 }
 
                 if (marker.type === 8) {
                     this.heliMarker = marker
+                }
+                if (marker.type === 5) {
+                    this.cargoMarker = marker
                 }
             }
 
@@ -238,6 +265,7 @@ class RustPlusBot {
             }
 
             this.heliDownCheck(this.markers)
+            this.cargoLeftCheck(this.markers)
         })
     }
 

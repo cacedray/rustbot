@@ -45,6 +45,9 @@ class RustCommandHandler{
             "!adddevice": (args) => {
                 this.rustBot.addDevice(args)
             },
+            "cargo": (args) => {
+                this.rustBot.cargoInfo(args)
+            }
         };
 
         commands[baseCommand]?.(args.join(" "));
