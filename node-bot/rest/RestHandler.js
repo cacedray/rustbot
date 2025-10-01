@@ -125,7 +125,7 @@ class RestHandler {
             return;
         }
 
-        NameObj = {
+        this.NameObj = {
             servername
         }
 
