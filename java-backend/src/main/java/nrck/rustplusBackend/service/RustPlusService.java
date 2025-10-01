@@ -120,7 +120,7 @@ public class RustPlusService {
     public ResponseEntity<String> deleteBot(Authentication auth, String botId) {
         return isBotOwner(auth, botId).map(bot -> {
             //TODO: Send stop to js side if running
-            //TODO: SEND WS UPDATE
+            webSocketUpdate();
             botRepository.deleteById(botId);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
@@ -158,20 +158,7 @@ public class RustPlusService {
     public ResponseEntity<?> getAll(Authentication authentication) {
         UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
         List<BotStatus> bots = new ArrayList<>();
-        final List<String> runningBots = new ArrayList<>();
-        try {
-            //TODO: FIX THIS
-            List<String> runRes = restTemplate.exchange(
-                    "http://localhost:2266/bots/running",
-                    HttpMethod.GET,
-                    null,
-                    new ParameterizedTypeReference<List<String>>() {}
-            ).getBody();
-            assert runRes != null;
-            runningBots.addAll(runRes);
-        } catch (Exception e) {
-            System.err.println("Get all running bots failed");
-        }
+        final List<String> runningBots = getRunning();
 
         userRepository.findByUsername(usrDetails.getUsername()).ifPresent(user -> {
             user.getSharedBots().forEach(botId -> {
@@ -225,11 +212,46 @@ public class RustPlusService {
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    //Update All
+    private void webSocketUpdate() {
+        final List<String> runningBots = getRunning();
+        rustPlusEventHandler.getAllConnectedUsers().forEach(user -> {
+            System.out.println(user);
+            final List<BotStatus> bots = new ArrayList<>();
+            userRepository.findById(user).ifPresent(userObj -> {
+                userObj.getSharedBots().forEach(botId -> {
+                    botRepository.findById(botId).ifPresent(bot -> {
+                        bots.add(new BotStatus(bot, runningBots.contains(bot.getId())));
+                    });
+                });
+            });
+            rustPlusEventHandler.sendStatusUpdateToUser(user, bots);
+
+        });
+    }
+
+    private List<String> getRunning() {
+        final List<String> runningBots = new ArrayList<>();
+        try {
+            List<String> runRes = restTemplate.exchange(
+                    "http://localhost:2266/bots/running",
+                    HttpMethod.GET,
+                    null,
+                    new ParameterizedTypeReference<List<String>>() {}
+            ).getBody();
+            assert runRes != null;
+            runningBots.addAll(runRes);
+        } catch (Exception e) {
+            System.err.println("Get all running bots failed");
+        }
+        return runningBots;
+    }
+
     public ResponseEntity<?> updateServerName(Authentication authentication, String botId, String serverName) {
         return botRepository.findById(botId).map(bot -> {
             bot.updateServername(serverName);
             botRepository.save(bot);
-            //TODO: SEND WS UPDATE
+            webSocketUpdate();
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.notFound().build());
     }
