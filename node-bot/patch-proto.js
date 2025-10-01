@@ -24,5 +24,8 @@ lines[338] = lines[338].replace("required", "")
 lines[339] = lines[339].replace("required", "")
 lines[340] = lines[340].replace("required", "")
 
-fs.writeFileSync(filePath, lines.join('\n'), 'utf-8');
+let newcontent = lines.join('\n')
+newcontent.replaceAll("required", "")
+
+fs.writeFileSync(filePath, newcontent, 'utf-8');
 console.log('Patch applied successfully');
