@@ -74,6 +74,7 @@ class RustPlusBot {
 
     setServerInfo() {
         this.rustplus.getInfo((res) => {
+            console.log(res.response)
             this.serverInfo = res.response.info
             this.serverName = res.response.info.name
             this.botManager.sendNameUpdate(this.botId, this.serverName)
