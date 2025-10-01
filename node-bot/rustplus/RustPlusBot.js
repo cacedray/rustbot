@@ -205,6 +205,11 @@ class RustPlusBot {
             if (this.heliMarker) {
                 this.sendTeamMessage("Patrol helicopter is currently in " + this.mapCoords(this.heliMarker))
             } else {
+                if (this.heliLeft) {
+                    let minutes = Math.floor(((Date.now() - this.heliLeft) / 1000) / 60)
+                    this.sendTeamMessage("Last Heli left " + minutes + " minutes ago.")
+                    return
+                }
                 let minutes = Math.floor(((Date.now() - this.lastHeli) / 1000) / 60)
                 this.sendTeamMessage("Last heli spawned " + minutes + " minutes ago.")
             }
@@ -218,7 +223,7 @@ class RustPlusBot {
             if (this.cargoMarker) {
                 this.sendTeamMessage("Cargo is currently in " + this.mapCoords(this.cargoMarker))
             } else {
-                if (this.cargoLeft != null) {
+                if (this.cargoLeft) {
                     let minutes = Math.floor(((Date.now() - this.cargoLeft) / 1000) / 60)
                     this.sendTeamMessage("Last Cargo left " + minutes + " minutes ago.")
                     return
@@ -250,6 +255,7 @@ class RustPlusBot {
     heliDownCheck(markers) {
         if (this.heliMarker && !markers.has(this.heliMarker.id)) {
             this.sendTeamMessage("Patrol Helicopter down in " + this.mapCoords(this.heliMarker))
+            this.heliLeft = Date.now()
             this.heliMarker = null
         }
     }
@@ -308,6 +314,7 @@ class RustPlusBot {
                     }
                     if (marker.type === 8) {
                         this.sendTeamMessage("Heli spawned in " + this.mapCoords(marker))
+                        this.heliLeft = null
                         this.lastHeli = Date.now();
                     }
                     if (marker.type === 5) {
