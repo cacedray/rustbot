@@ -68,6 +68,10 @@ class RustPlusBot {
             this.rustplus = new RustPlus(this.server, this.port, this.playerId, this.playerToken)
             this.RustCommandHandler = new RustCommandHandler(this.rustplus, this)
             this.rustplus.connect()
+            this.rustplus.on("connected", () => {
+            this.rustplus.sendTeamMessage('Rustbot started!');
+            this.startUp()
+        })
             this.startConnectionChecker()
         }
     }
