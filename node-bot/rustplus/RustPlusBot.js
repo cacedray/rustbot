@@ -218,6 +218,11 @@ class RustPlusBot {
             if (this.cargoMarker) {
                 this.sendTeamMessage("Cargo is currently in " + this.mapCoords(this.cargoMarker))
             } else {
+                if (this.cargoLeft) {
+                    let minutes = Math.floor(((Date.now() - this.cargoLeft) / 1000) / 60)
+                    this.sendTeamMessage("Last Cargo left " + minutes + " minutes ago.")
+                    return
+                }
                 let minutes = Math.floor(((Date.now() - this.lastCargo) / 1000) / 60)
                 this.sendTeamMessage("Last Cargo spawned " + minutes + " minutes ago.")
             }
@@ -252,6 +257,7 @@ class RustPlusBot {
     cargoLeftCheck(markers) {
         if (this.cargoMarker && !this.markers.has(this.cargoMarker.id)) {
             this.sendTeamMessage("Cargo left.")
+            this.cargoLeft = Date.now()
             this.cargoMarker = null
         }
     }
@@ -306,6 +312,7 @@ class RustPlusBot {
                     }
                     if (marker.type === 5) {
                         this.sendTeamMessage("Cargo spawned in " + this.mapCoords(marker))
+                        this.cargoLeft = null
                         this.lastCargo = Date.now();
                     }
                     if (marker.type === 4) {
