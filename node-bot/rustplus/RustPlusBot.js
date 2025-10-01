@@ -224,6 +224,10 @@ class RustPlusBot {
         }
     }
 
+    checkOilCall(marker) {
+
+    }
+
     refreshMapMarkers() {
         if (this.run === 0) {
             this.run = 1
@@ -237,11 +241,6 @@ class RustPlusBot {
 
             this.playerDiedCheck()
             for (let marker of message.response.mapMarkers.markers) {
-                
-                if (marker.type === 0) {
-                    console.log(marker)
-                }
-
                 if (!this.markers.has(marker.id)) {
                     if (marker.type === 3) {
                         this.rustplus.sendTeamMessage("New Vendy placed in " + this.mapCoords(marker))
@@ -253,6 +252,9 @@ class RustPlusBot {
                     if (marker.type === 5) {
                         this.sendTeamMessage("Cargo spawned in " + this.mapCoords(marker))
                         this.lastCargo = Date.now();
+                    }
+                    if (marker.type === 4) {
+                        this.checkOilCall(marker)
                     }
                 }
 
@@ -346,6 +348,11 @@ class RustPlusBot {
     }
 
     mapEvents() {
+        this.rustplus.getMap((message) => {
+            this.mapinfo = message.response.map
+            console.log(this.mapinfo)
+        })
+
         this.mapInterval = setInterval(() => {
             this.refreshMapMarkers();
         }, 1000)
