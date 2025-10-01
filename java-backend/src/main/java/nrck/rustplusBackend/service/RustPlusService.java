@@ -120,6 +120,7 @@ public class RustPlusService {
     public ResponseEntity<String> deleteBot(Authentication auth, String botId) {
         return isBotOwner(auth, botId).map(bot -> {
             //TODO: Send stop to js side if running
+            //TODO: SEND WS UPDATE
             botRepository.deleteById(botId);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
@@ -222,5 +223,14 @@ public class RustPlusService {
         return botRepository.findById(botId)
                 .map(bot -> ResponseEntity.ok(bot.getDevices()))
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    public ResponseEntity<?> updateServerName(Authentication authentication, String botId, String serverName) {
+        return botRepository.findById(botId).map(bot -> {
+            bot.updateServername(serverName);
+            botRepository.save(bot);
+            //TODO: SEND WS UPDATE
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.notFound().build());
     }
 }

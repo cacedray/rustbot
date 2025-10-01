@@ -63,6 +63,11 @@ public class BotController {
         return rustplusService.getDevices(authentication, botId);
     }
 
+    @PostMapping("/updateName")
+    public ResponseEntity<?> updateName(Authentication authentication, @RequestParam String botId, @RequestParam String newName) {
+        return rustplusService.updateServerName(authentication, botId, newName);
+    }
+
     @PostMapping("/addUser")
     public ResponseEntity<?> addUserToBot(
             Authentication authentication,

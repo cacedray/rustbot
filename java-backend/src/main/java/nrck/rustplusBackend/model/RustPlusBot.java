@@ -55,4 +55,8 @@ public class RustPlusBot {
         }
         devices.put(device.deviceId, device.deviceName);
     }
+
+    public void updateServername(String serverName) {
+        this.name = serverName;
+    }
 }
