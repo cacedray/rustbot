@@ -155,7 +155,8 @@ class RustPlusBot {
         this.rustplus.getMapMarkers((message) => {
             if (message.response.mapMarkers != null) {
                 for (let marker of message.response.mapMarkers.markers) {
-                    if (marker.type != 8) {
+                    //So cargo and heli stil trigger if rust bot started while already out
+                    if (marker.type != 8 && marker.type != 5) {
                         this.markers.add(marker.id);
                     }
                 }
@@ -236,7 +237,11 @@ class RustPlusBot {
 
             this.playerDiedCheck()
             for (let marker of message.response.mapMarkers.markers) {
-                console.log(marker)
+                
+                if (marker.type === 0) {
+                    console.log(marker)
+                }
+
                 if (!this.markers.has(marker.id)) {
                     if (marker.type === 3) {
                         this.rustplus.sendTeamMessage("New Vendy placed in " + this.mapCoords(marker))
