@@ -120,19 +120,25 @@ class RestHandler {
         })
     }
 
-    sendNameUpdate(botId, newName) {
+    sendNameUpdate(botId, servername) {
         if (!this.token) {
             return;
         }
 
+        NameObj = {
+            servername
+        }
+
+
         console.log("servername update !")
 
-        fetch(url + "/bots/updateName?botId=" + botId +"&newName=" + newName, {
+        fetch(url + "/bots/updateName?botId=" + botId, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
                 "Authorization": 'Bearer ' + this.token 
-            }
+            },
+            body: JSON.stringify(NameObj)
             
         }).then(res => {
             if (!res.ok) {
