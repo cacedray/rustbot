@@ -275,7 +275,7 @@ class RustPlusBot {
         const dy = rig.y - marker.y;
         const distance = Math.sqrt(dx * dx + dy * dy);
 
-        return distance <= 350;
+        return distance <= 600;
     }
 
     //TODO: REMEMBER CALLTIME
