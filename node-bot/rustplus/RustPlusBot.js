@@ -143,7 +143,7 @@ class RustPlusBot {
             this.rustplus.getEntityInfo(id, (message) => {
                 this.isOn = (message.response.entityInfo.payload.value != null)
                 this.rustplus.setEntityValue(id, !this.isOn, (res) => {
-                    this.sendTeamMessage(parts[0] + " is now turned " + (this.isOn ? "on" : "off"));
+                    this.sendTeamMessage(parts[0] + " is now turned " + (this.isOn ? "off" : "on"));
                 })
             })
         })
