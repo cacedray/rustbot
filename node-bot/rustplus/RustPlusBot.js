@@ -136,12 +136,14 @@ class RustPlusBot {
         
         this.botManager.getDeviceId(this.botId, parts[0]).then(id => {
             if (!id) {
+                this.sendTeamMessage("Device not found!")
                 return
             }
 
             this.rustplus.getEntityInfo(id, (message) => {
                 this.isOn = (message.response.entityInfo.payload.value != null)
                 this.rustplus.setEntityValue(id, !this.isOn, (res) => {
+                    this.sendTeamMessage(parts[0], + " is now turned " + !this.isOn)
                 })
             })
         })
