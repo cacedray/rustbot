@@ -64,6 +64,7 @@ class RustPlusBot {
     keepConAlive() {
         if (!this.rustplus.websocket || !this.rustplus.isConnected()) {
             clearInterval(this.mapInterval)
+            console.log(this.rustplus.websocket.readyState)
             this.rustplus = new RustPlus(this.server, this.port, this.playerId, this.playerToken)
             this.RustCommandHandler = new RustCommandHandler(this.rustplus, this)
             try {
@@ -73,10 +74,9 @@ class RustPlusBot {
             }
 
             this.rustplus.on("connected", () => {
-            this.rustplus.sendTeamMessage('Rustbot started!');
+                this.rustplus.sendTeamMessage('Rustbot started!');
                 this.startUp()
-        })
-            this.startConnectionChecker()
+            })
         }
     }
 
