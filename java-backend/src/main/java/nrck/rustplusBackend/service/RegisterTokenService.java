@@ -40,13 +40,13 @@ public class RegisterTokenService {
         // only take first 5 bytes of signature (short, but still secure for this use)
         String sig = Base64.getUrlEncoder().withoutPadding().encodeToString(sigBytes).substring(0, 8);
 
-        return nonce + "-" + expiry + "-" + sig;
+        return nonce + "/" + expiry + "/" + sig;
     }
 
     public boolean validateToken(String token) throws Exception {
         if (registerTokenRepository.existsByToken(token)) return false;
 
-        String[] parts = token.split("-");
+        String[] parts = token.split("/");
         if (parts.length != 3) return false;
 
         String nonce = parts[0];
