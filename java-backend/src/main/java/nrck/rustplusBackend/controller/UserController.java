@@ -25,5 +25,10 @@ public class UserController {
         return ResponseEntity.ok(userService.addAuthorities(authentication, authority));
     }
 
+    @GetMapping("/testToken")
+    public ResponseEntity<String> testToken(Authentication authentication, @RequestParam String token) {
+        return ResponseEntity.ok(userService.testToken(token));
+    }
+
 
 }

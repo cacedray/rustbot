@@ -46,4 +46,11 @@ public class UserService {
         return "Forbidden";
     }
 
+    public String testToken(String token) {
+        try {
+            return registerTokenService.validateToken(token) + "";
+        } catch (Exception e)  {
+            throw new RuntimeException(e);
+        }
+    }
 }
