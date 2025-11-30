@@ -76,11 +76,11 @@ public class RustPlusService {
     }
 
     //TODO: Trigger Websocket event for the added user if he has an active session
-    public ResponseEntity<String> addUserToBot(Authentication auth, String botId, String userId) {
+    public ResponseEntity<String> addUserToBot(Authentication auth, String botId, String username) {
         UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
         return isBotOwner(auth, botId)
-                .map(bot -> userRepository.findById(usrDetails.usrId()).map(user -> {
-                    bot.addAllowedUser(userId);
+                .map(bot -> userRepository.findByUsername(username).map(user -> {
+                    bot.addAllowedUser(user.getId());
                     botRepository.save(bot);
                     user.addSharedBot(botId);
                     userRepository.save(user);
@@ -90,11 +90,11 @@ public class RustPlusService {
     }
 
     //TODO: Trigger Websocket event for the added user if he has an active session
-    public ResponseEntity<String> removeUserFromBot(Authentication auth, String botId, String userId) {
+    public ResponseEntity<String> removeUserFromBot(Authentication auth, String botId, String username) {
         UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
         return isBotOwner(auth, botId)
-                .map(bot -> userRepository.findById(usrDetails.usrId()).map(user -> {
-            bot.removeAllowedUser(userId);
+                .map(bot -> userRepository.findByUsername(username).map(user -> {
+            bot.removeAllowedUser(user.getId());
             botRepository.save(bot);
             user.removeSharedBot(botId);
             userRepository.save(user);
@@ -143,13 +143,14 @@ public class RustPlusService {
     public void handleBotUpdate(List<String> updates) {
         rustPlusEventHandler.getAllConnectedUsers().forEach(username -> {
             userRepository.findByUsername(username).ifPresent(user -> {
-                List<BotStatus> bots = new ArrayList<>();
+                List<BotData> bots = new ArrayList<>();
                 user.getSharedBots().forEach(botId -> {
                     botRepository.findById(botId).ifPresent(bot -> {
-                        bots.add(new BotStatus(bot, updates.contains(botId)));
+                        List<String> addedUserNames = getAddedUsers(bot);
+                        bots.add(new BotData(bot, addedUserNames ,updates.contains(botId)));
                     });
-                    rustPlusEventHandler.sendStatusUpdateToUser(username, bots);
                 });
+                rustPlusEventHandler.sendStatusUpdateToUser(username, bots);
             });
         });
 
@@ -170,12 +171,21 @@ public class RustPlusService {
         return ResponseEntity.ok(bots);
     }
 
+    private List<String> getAddedUsers(RustPlusBot rustPlusBot) {
+        List<String> addedUserNames = new ArrayList<>();
+        rustPlusBot.getAllowedUsers().forEach(userId -> {
+            userRepository.findById(userId).ifPresent(user -> {addedUserNames.add(user.getUsername());});
+        });
+        return addedUserNames;
+    }
+
     public ResponseEntity<LoginResponse> loginResponse(String jwt, String username) {
-        List<BotStatus> bots = new ArrayList<>();
+        List<BotData> bots = new ArrayList<>();
         userRepository.findByUsername(username).ifPresent(user -> {
             user.getSharedBots().forEach(botId -> {
                 botRepository.findById(botId).ifPresent(bot -> {
-                    bots.add(new BotStatus(bot, false));
+                    List<String> addedUserNames = getAddedUsers(bot);
+                    bots.add(new BotData(bot, addedUserNames ,false));
                 });
             });
         });
@@ -216,11 +226,12 @@ public class RustPlusService {
     private void webSocketUpdate() {
         final List<String> runningBots = getRunning();
         rustPlusEventHandler.getAllConnectedUsers().forEach(user -> {
-            final List<BotStatus> bots = new ArrayList<>();
+            final List<BotData> bots = new ArrayList<>();
             userRepository.findByUsername(user).ifPresent(userObj -> {
                 userObj.getSharedBots().forEach(botId -> {
                     botRepository.findById(botId).ifPresent(bot -> {
-                        bots.add(new BotStatus(bot, runningBots.contains(bot.getId())));
+                        List<String> addedUserNames = getAddedUsers(bot);
+                        bots.add(new BotData(bot, addedUserNames, runningBots.contains(bot.getId())));
                     });
                 });
             });

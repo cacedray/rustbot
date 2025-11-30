@@ -1,6 +1,7 @@
 package nrck.rustplusBackend;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import nrck.rustplusBackend.model.BotData;
 import nrck.rustplusBackend.model.BotStatus;
 import nrck.rustplusBackend.model.ClientConnectedEvent;
 import nrck.rustplusBackend.service.RustPlusService;
@@ -55,7 +56,7 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
         return new ArrayList<>(sessions.keySet());
     }
 
-    public void sendStatusUpdateToUser(String user, List<BotStatus> bots) {
+    public void sendStatusUpdateToUser(String user, List<BotData> bots) {
         WebSocketSession session = sessions.get(user);
         if (session != null && session.isOpen()) {
             try {

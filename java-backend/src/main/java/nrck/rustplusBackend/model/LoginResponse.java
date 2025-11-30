@@ -12,6 +12,6 @@ public class LoginResponse {
 
     String token;
     String username;
-    List<BotStatus> bots;
+    List<BotData> bots;
 
 }

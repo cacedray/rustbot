@@ -73,18 +73,18 @@ public class BotController {
     public ResponseEntity<?> addUserToBot(
             Authentication authentication,
             @RequestParam String botId,
-            @RequestParam String userId
+            @RequestParam String username
     ) {
-        return rustplusService.addUserToBot(authentication, botId, userId);
+        return rustplusService.addUserToBot(authentication, botId, username);
     }
 
     @PostMapping("removeUser")
     public ResponseEntity<?> deleteUserFromBot(
             Authentication authentication,
             @RequestParam String botId,
-            @RequestParam String userId
+            @RequestParam String username
     ) {
-        return rustplusService.removeUserFromBot(authentication, botId, userId);
+        return rustplusService.removeUserFromBot(authentication, botId, username);
     }
 
 }
