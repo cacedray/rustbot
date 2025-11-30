@@ -4,11 +4,13 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import ProtectedRoute from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
+import { BotsProvider } from './context/BotsContext';
 import './App.css'
 
 const App: React.FC = () => {
   return (
     <AuthProvider>
+      <BotsProvider>
       <Router>
         <Routes>
           <Route path="/" element={<Navigate to="/login" replace />} />
@@ -23,6 +25,7 @@ const App: React.FC = () => {
           />
         </Routes>
       </Router>
+      </BotsProvider>
     </AuthProvider>
   );
 };

@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, { useState } from 'react';
 import './ToggleSwitch.css';
 
 interface ToggleSwitchProps {
@@ -17,7 +17,7 @@ const ToggleSwitch: React.FC<ToggleSwitchProps> = ({ isOn, onToggle, debounceTim
     setTimeout(() => setIsLocked(false), debounceTime);
   };
 
-  
+
   return (
     <div
       className={`toggle-switch ${isOn ? 'on' : 'off'}`}

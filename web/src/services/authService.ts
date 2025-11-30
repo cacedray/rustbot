@@ -1,7 +1,9 @@
+import { LoginApiResult } from "../types";
+
 const BASE_URL = "http://home.example.net:8080/auth";
 const ME_URL = "http://home.example.net:8080/bots/me";
 
-export const loginApi = async (username: string, password: string) => {
+export const loginApi = async (username: string, password: string): Promise<LoginApiResult | null> => {
   try {
     const res = await fetch(`${BASE_URL}/login`, {
       method: "POST",
@@ -31,9 +33,9 @@ export const registerApi = async (username: string, password: string, oneTimeTok
 
     if (!res.ok) {
       return null;
-    } 
+    }
 
-    const data = await res.status;
+    const data = await res.json();
     return data;
   } catch (err) {
     console.error("Register failed:", err);
@@ -41,14 +43,14 @@ export const registerApi = async (username: string, password: string, oneTimeTok
   }
 };
 
-export const getUser = async (token: string): Promise<string | null> =>{
+export const getUser = async (token: string): Promise<string | null> => {
 
   try {
     const res = await fetch(ME_URL, {
       method: "GET",
       headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
       },
     });
     if (!res.ok) {
@@ -58,7 +60,7 @@ export const getUser = async (token: string): Promise<string | null> =>{
     const match = text.match(/Username=(.*?),/);
     return match ? match[1] : null;
   }
-  catch (err){
+  catch (err) {
     console.error("Token check failed:", err)
     return null
   }

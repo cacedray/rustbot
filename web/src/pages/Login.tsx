@@ -6,13 +6,24 @@ import rustLogo from '../assets/rust.jpg';
 const Login: React.FC = () => {
   const [isRegister, setIsRegister] = useState(false);
   const [loading, setLoading] = useState(false);
+
   const [userName, setUserName] = useState('');
   const [password, setPassword] = useState('');
   const [verifyPassword, setVerifyPassword] = useState('');
   const [authCode, setAuthCode] = useState('');
-  const [error, setError] = useState('');
+  const [errorMessage, setError] = useState('');
+
   const { isAuthenticated, login, register } = useAuth();
   const navigate = useNavigate();
+
+  const doLogin = async () => {
+    const loginResult = await login(userName, password);
+    if (loginResult.success) {
+      navigate('/dashboard', { replace: true });
+    } else {
+      setError(loginResult.error);
+    }
+  }
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -24,29 +35,22 @@ const Login: React.FC = () => {
     e.preventDefault();
     setLoading(true);
     if (isRegister) {
-      if (verifyPassword !== password){
+      if (verifyPassword !== password) {
         setError("Passwords dont match")
         setLoading(false);
         return
       }
-      const success = await register(userName, password, authCode);
-      if (success) {
-        const loginSuccess = await login(userName, password)
-        setLoading(false);
 
-        if (loginSuccess === "success") navigate('/dashboard', { replace: true });
-        else setError("Auto Log in failed. You are registered now!")
+      const result = await register(userName, password, authCode);
+      if (result.success) {
+        await doLogin();
+      } else {
+        setError(result.error);
       }
-      else{
-        setLoading(false);
-        setError("Invalid registration");
-      } 
-    }else {
-      const success = await login(userName, password);
       setLoading(false);
-      if (success === "success") navigate('/dashboard', { replace: true });
-      else if (success === "pw") setError('Wrong Password');
-      else setError('API failed to Log in');
+    } else {
+      await doLogin();
+      setLoading(false);
     }
   };
 
@@ -93,7 +97,7 @@ const Login: React.FC = () => {
           </>
         )}
         <button type="submit" disabled={loading}>{isRegister ? "Register" : "Log in"}</button>
-        {error && <p style={{ color: 'red' }}>{error}</p>}
+        {errorMessage && <p style={{ color: 'red' }}>{errorMessage}</p>}
       </form>
       <p className='login-register-switch'>
         {isRegister ? "Already got an Acc?" : "Dont have an Acc?"}

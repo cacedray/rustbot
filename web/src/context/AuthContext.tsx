@@ -1,12 +1,20 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { loginApi, registerApi, getUser } from "../services/authService";
-import { closeWebSocket } from "../services/botservices";
+import { closeWebSocket } from "../backendConnection/websocket";
+import { BotData, TOKEN } from "../types";
+
+type AuthResult = {
+  success: boolean;
+  error: string;
+};
 
 interface AuthContextType {
   isAuthenticated: boolean;
-  token: string | null;
-  login: (userName: string, password: string) => Promise<string>;
-  register: (userName: string, password: string, authCode: string) => Promise<boolean>;
+  token: TOKEN;
+  user: string | null;
+  getBotsFromLogin: () => BotData[];
+  login: (userName: string, password: string) => Promise<AuthResult>;
+  register: (userName: string, password: string, authCode: string) => Promise<AuthResult>;
   logout: () => void;
 }
 
@@ -14,26 +22,36 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isAuthenticated, setAuthenticated] = useState(false);
-  const [token, setToken] = useState<string | null>(null);
+  const [token, setToken] = useState<TOKEN>(null);
+  const [user, setUser] = useState<string | null>(null);
+  const [loginBots, setLoginBots] = useState<BotData[]>([]);
 
-  const login = async (userName: string, password: string) => {
-    const data = await loginApi(userName, password);
-    if (data) {
-      setToken(data.token);
+
+  const login = async (userName: string, password: string): Promise<AuthResult> => {
+    const logResult = await loginApi(userName, password);
+    if (logResult) {
+      setLoginBots(logResult.bots);
+      setUser(userName);
+      setToken(logResult.token as TOKEN);
       setAuthenticated(true);
-      localStorage.setItem("authToken", data.token);
+      localStorage.setItem("authToken", logResult.token);
       localStorage.setItem("userName", userName);
-      return "success";
+
+      return { success: true, error: "" };
+    } else if (logResult === null) {
+      return { success: false, error: "api" };
+    } else {
+      return { success: false, error: "pw" };
     }
-    if (data === null){
-      return "api"
-    }
-    return "pw";
   };
 
   const register = async (userName: string, password: string, authCode: string) => {
-    const data = await registerApi(userName, password, authCode);
-    return data === 200;
+    const regResult = await registerApi(userName, password, authCode);
+    if (regResult) {
+      return { success: true, error: "" };
+    } else {
+      return { success: false, error: "Registration Error" };
+    }
   };
 
   const logout = () => {
@@ -44,26 +62,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     closeWebSocket();
   };
 
+  const getBotsFromLogin = (): BotData[] => {
+    return loginBots;
+  }
+
   useEffect(() => {
-    const saved = localStorage.getItem("authToken");
-    if (!saved) {
+    const savedToken = localStorage.getItem("authToken");
+    const savedUsername = localStorage.getItem("userName");
+    if (!savedUsername && !savedToken) {
       logout()
       return;
     }
 
-    getUser(saved).then((username) => {
-      if (username) {
-        setToken(saved);
-        localStorage.setItem("userName", username);
-        setAuthenticated(true);
-      } else {
-        logout();
-      }
-    });
+    setAuthenticated(true);
+    setUser(savedUsername);
+    setToken(savedToken as TOKEN);
+    
   }, []);
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, token, login, register, logout }}>
+    <AuthContext.Provider value={{ isAuthenticated, token, user, getBotsFromLogin, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );
