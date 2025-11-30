@@ -7,6 +7,7 @@ import nrck.rustplusBackend.model.*;
 import nrck.rustplusBackend.repo.BotRepository;
 import nrck.rustplusBackend.repo.UserRepository;
 import org.bson.types.ObjectId;
+import org.springframework.context.event.EventListener;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -239,6 +240,12 @@ public class RustPlusService {
 
         });
     }
+
+    @EventListener
+    public void handleClientConnected(ClientConnectedEvent event) {
+        this.webSocketUpdate();
+    }
+
 
     private List<String> getRunning() {
         final List<String> runningBots = new ArrayList<>();
