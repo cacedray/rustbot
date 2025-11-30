@@ -1,4 +1,4 @@
-import { useState, useEffect, createContext, useContext } from 'react';
+import { useState, createContext, useContext } from 'react';
 import { BotFormData, BotData, TOKEN } from '../types';
 import {
   addBot as addBotService,
@@ -7,9 +7,6 @@ import {
   removeUser as removeUserService,
   addUser as addUserService
 } from '../services/botservices';
-
-
-const API_URL = 'http://home.example.net:8080/bots';
 
 type BotsContextType = {
   bots: BotData[];
@@ -41,7 +38,9 @@ export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [error, setError] = useState<string | null>(null);
 
   const addBot = async (bot: BotFormData, token: TOKEN) => {
-    addBotService(bot, token);
+    setLoading(true);
+    if (!await addBotService(bot, token))setError("Failed to add bot");
+    setLoading(false);
   };
 
   const removeBot = async (id: string, token: TOKEN) => {

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { loginApi, registerApi, getUser } from "../services/authService";
+import { loginApi, registerApi } from "../services/authService";
 import { closeWebSocket } from "../backendConnection/websocket";
 import { BotData, TOKEN } from "../types";
 

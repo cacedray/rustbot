@@ -60,7 +60,7 @@ const BotSettings: React.FC<BotSettingsProps> = ({ }) => {
         break;
       case "user":
         if (deleteTarget.user) {
-          //removeUser(deleteTarget.user);
+          removeUser(settingsState.botId, deleteTarget.user, token);
         }
         break;
       case "dc":
