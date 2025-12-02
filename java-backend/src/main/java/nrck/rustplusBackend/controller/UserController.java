@@ -36,7 +36,7 @@ public class UserController {
         return userService.uploadCredentials(authentication, credentials);
     }
 
-    @PostMapping("fcmListen")
+    @PostMapping("/fcmListen")
     public ResponseEntity<String> startFCMListener(Authentication authentication) {
         return userService.startFCMListener(authentication);
     }
