@@ -108,11 +108,10 @@ class RestHandler {
             serverIp,
             serverPort,
             steam,
-            token,
-            userId
+            token
         }
 
-        fetch(url + "/bots/newFromFCM", {
+        fetch(url + "/bots/newFromFCM?userId=" + userId, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
