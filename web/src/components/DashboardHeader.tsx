@@ -1,4 +1,5 @@
 import ToggleSwitch from "./ToggleSwitch";
+import UserSettings from "./UserSettings";
 import rustLogo from '../assets/rust.jpg';
 
 interface HeaderProps {
@@ -22,6 +23,7 @@ const Header: React.FC<HeaderProps> = ({ user, isBotSystemOn, handleLogOut }) =>
             <ToggleSwitch isOn={isBotSystemOn} onToggle={handleToggleSystem} />
             <div className='user-controll'>
                 <h2>{user}</h2>
+                <UserSettings/>
                 <button id='logout' onClick={() => handleLogOut()}>Logout</button>
             </div>
         </div>

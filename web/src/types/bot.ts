@@ -11,19 +11,19 @@ export interface BotFormData {
 }
 
 export interface BotData {
-    botId: string;
+  botId: string;
+  serverName: string;
+  serverIp: string;
+  serverPort: string;
+  ownerName: string;
+  addedUsers: string[];
+  running: boolean;
+  dc?: {
     serverName: string;
-    serverIp: string;
-    serverPort: string;
-    ownerName: string;
-    addedUsers: string[];
-    running: boolean;
-    dc?: {
-        serverName: string;
-        connected: boolean;
-        channelID?: string;
-        serverIP?: string;
-    }
+    connected: boolean;
+    channelID?: string;
+    serverIP?: string;
+  }
 }
 
 export type LoginApiResult = {
@@ -33,3 +33,24 @@ export type LoginApiResult = {
 };
 
 export type TOKEN = string | null;
+
+export interface gcm {
+  androidId: string;
+  securityToken: string;
+}
+
+export interface fcm {
+  token: string;
+}
+
+export interface fcm_credentials {
+  gcm: gcm;
+  fcm: fcm;
+}
+
+export interface FCMCred {
+  fcm_credentials: fcm_credentials;
+  expo_push_token: string;
+  rustplus_auth_token: string;
+
+}

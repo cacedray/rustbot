@@ -1,4 +1,4 @@
-import {  BotFormData, TOKEN } from "../types";
+import { BotFormData, TOKEN } from "../types";
 
 const apiURL = "http://home.example.net:8080"
 
@@ -16,6 +16,25 @@ export const addBot = async (botData: BotFormData, token: TOKEN): Promise<boolea
     return res.ok;
   } catch (err) {
     console.error("Add bot failed:", err);
+    return false;
+  }
+};
+
+export const uploadJson = async (jsonData: string, token: TOKEN): Promise<boolean> => {
+  try {
+    console.log("Uploading JSON data:", jsonData);
+    const res = await fetch(`${apiURL}/user/upCred`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token || ""}`,
+      },
+      body: jsonData,
+    });
+    console.log("Upload response:", res);
+    return res.ok;
+  } catch (err) {
+    console.error("Upload JSON failed:", err);
     return false;
   }
 };

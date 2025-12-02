@@ -1,11 +1,12 @@
 import { useState, createContext, useContext } from 'react';
-import { BotFormData, BotData, TOKEN } from '../types';
+import { BotFormData, BotData, TOKEN, FCMCred } from '../types';
 import {
   addBot as addBotService,
   deleteBot as deleteBotService,
   toggleBot as toggleBotService,
   removeUser as removeUserService,
-  addUser as addUserService
+  addUser as addUserService,
+  uploadJson as uploadJsonService
 } from '../services/botservices';
 
 type BotsContextType = {
@@ -22,6 +23,7 @@ type BotsContextType = {
   removeUser: (botId: string, username: string, token: TOKEN) => Promise<void>;
   addUser: (botId: string, username: string, token: TOKEN) => Promise<void>;
   setSystemStatus: React.Dispatch<React.SetStateAction<boolean>>;
+  uploadJson: (jsonData: string, token: TOKEN) => Promise<void>;
 };
 
 
@@ -59,10 +61,14 @@ export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children
     addUserService(botId, username, token);
   };
 
+  const uploadJson = async (jsonData: string, token: TOKEN) => {
+    uploadJsonService(jsonData, token);
+  }
+
   return (
     <BotsContext.Provider value={{
       bots, loading, settingsState, error, systemStatus,
-      setSettingsState, addBot, removeBot, toggleBot, setBots, removeUser, addUser, setSystemStatus
+      setSettingsState, addBot, removeBot, toggleBot, setBots, removeUser, addUser, setSystemStatus, uploadJson
     }}>
       {children}
     </BotsContext.Provider>
