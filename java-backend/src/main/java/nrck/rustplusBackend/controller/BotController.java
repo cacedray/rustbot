@@ -34,6 +34,11 @@ public class BotController {
         return rustplusService.createNewBot(authentication, bot);
     }
 
+    @PostMapping("/newFromFCM")
+    public ResponseEntity<?> newFromFCM(Authentication authentication, @RequestBody RustPlusBot bot, @RequestParam String userId) {
+        return rustplusService.createNewBot(authentication, bot, userId);
+    }
+
     @PostMapping("/start")
     public ResponseEntity<?> startBot(Authentication authentication, @RequestParam String botId) {
         return rustplusService.startBot(authentication, botId);

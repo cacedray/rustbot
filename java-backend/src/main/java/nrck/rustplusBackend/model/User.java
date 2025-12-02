@@ -1,5 +1,6 @@
 package nrck.rustplusBackend.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.data.annotation.Id;
@@ -15,7 +16,8 @@ import java.util.List;
 public class User {
     @Id
     public String id;
-
+    @JsonIgnore
+    public String credId;
     public String username;
     public String password;
     public String steamId;

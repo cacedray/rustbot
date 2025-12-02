@@ -1,23 +1,39 @@
 package nrck.rustplusBackend.service;
 
 import nrck.rustplusBackend.AuthUtils;
+import nrck.rustplusBackend.UsrDetails;
+import nrck.rustplusBackend.model.FCMCredentials;
+import nrck.rustplusBackend.model.RustPlusCredentials;
 import nrck.rustplusBackend.model.User;
+import nrck.rustplusBackend.repo.RustPlusCredentialsRepository;
 import nrck.rustplusBackend.repo.UserRepository;
+import org.bson.types.ObjectId;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
 
 import java.util.Optional;
 
 @Service
 public class UserService {
 
+    private final RestTemplate restTemplate;
+    //TODO: Change to localhost on deploy
+    //TODO: Make URL ENV VARIABLES
+    private final String URL = "http://localhost:2266/user";
+
     private final RegisterTokenService registerTokenService;
     private final UserRepository userRepository;
+    private final RustPlusCredentialsRepository rustPlusCredentialsRepository;
 
-    public UserService(RegisterTokenService registerTokenService, UserRepository userRepository) {
+    public UserService(RestTemplate restTemplate, RegisterTokenService registerTokenService, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository) {
+        this.restTemplate = restTemplate;
         this.registerTokenService = registerTokenService;
         this.userRepository = userRepository;
+        this.rustPlusCredentialsRepository = rustPlusCredentialsRepository;
     }
 
     public String generateRegistrationToken(Authentication authentication) {
@@ -52,5 +68,29 @@ public class UserService {
         } catch (Exception e)  {
             throw new RuntimeException(e);
         }
+    }
+
+    public ResponseEntity<String> uploadCredentials(Authentication authentication, RustPlusCredentials credentials) {
+        UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
+        String credId = new ObjectId().toString();
+        credentials.setId(credId);
+        rustPlusCredentialsRepository.save(credentials);
+        return userRepository.findById(usrDetails.usrId()).map(user -> {
+            user.setCredId(credId);
+            userRepository.save(user);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
+
+    public ResponseEntity<String> startFCMListener(Authentication authentication) {
+        UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
+
+        return userRepository.findById(usrDetails.usrId()).map(user -> {
+            return rustPlusCredentialsRepository.findById(user.getCredId()).map(credentials -> {
+                FCMCredentials fcm = new FCMCredentials(credentials, user.getId());
+                restTemplate.postForObject(URL + "/fcmListen", fcm, String.class);
+                return ResponseEntity.ok("success");
+            }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
     }
 }

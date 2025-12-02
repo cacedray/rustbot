@@ -63,6 +63,36 @@ public class RustPlusService {
         }).orElse(ResponseEntity.notFound().build());
     }
 
+    /**
+     * For Autoparing only callable by Server user
+     *
+     * @param auth auth
+     * @param bot bot
+     * @param userId userId of the user who created the bot
+     * @return just succes or not
+     */
+    public ResponseEntity<?> createNewBot(Authentication auth, RustPlusBot bot, String userId) {
+        UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
+        if (!usrDetails.getUsername().equals("server")) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+
+        return userRepository.findById(userId).map(user -> {
+            bot.setAllowedUsers(new ArrayList<>());
+            bot.setOwnerId(user.getId());
+            bot.setOwnerName(user.getUsername());
+            bot.setId(new ObjectId().toString());
+            user.addSharedBot(bot.getId());
+            botRepository.save(bot);
+            userRepository.save(user);
+
+            restTemplate.postForObject(URL + "/start", bot, String.class);
+
+            setServerName(bot.getId());
+
+            return ResponseEntity.ok().build();
+
+        }).orElse(ResponseEntity.notFound().build());
+    }
+
 
     public void setServerName(String botId) {
         try {
