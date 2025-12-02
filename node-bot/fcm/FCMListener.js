@@ -29,8 +29,8 @@ class FCMListener {
     }
 
     autoPairServer(data, userId) {
-        if (data?.appdata["gcm.notification.android_channel_id"] === "paring") {
-            const body = JSON.parse(data?.appdata["body"])
+        if (data?.appData["gcm.notification.android_channel_id"] === "paring") {
+            const body = JSON.parse(data.appData["body"])
             const serverIp = body.ip;
             const serverPort = body.port;
             const steam = body.playerId;
