@@ -29,9 +29,13 @@ class FCMListener {
     }
 
     autoPairServer(data, userId) {
-        if (data?.appData["gcm.notification.android_channel_id"] === "pairing") {
+        const appDataMap = Object.fromEntries(
+            data.appData.map(item => [item.key, item.value])
+        );
+
+        if (appDataMap["gcm.notification.android_channel_id"] === "pairing") {
             console.log("Auto pairing Rust server from FCM message...");
-            const body = JSON.parse(data.appData["body"])
+            const body = JSON.parse(appDataMap["body"])
             const serverIp = body.ip;
             const serverPort = body.port;
             const steam = body.playerId;
