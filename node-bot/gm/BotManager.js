@@ -21,6 +21,10 @@ class BotManager {
         this.rest = rest
     }
 
+    setFCMListener(fcm) {
+        this.fcm = fcm
+    }
+
     addDevice(botId, deviceId, deviceName) {
         this.rest.addDevice(botId, deviceName, deviceId)
     }
@@ -81,6 +85,14 @@ class BotManager {
 
     sendNameUpdate(botId, newName) {
         this.rest.sendNameUpdate(botId, newName)
+    }
+
+    fcmListen(androidId, securityToken, userId) {
+        this.fcm.startListener(androidId, securityToken, userId)
+    }
+
+    addBotFromFCM(serverIp, serverPort, steam, token, userId) {
+        this.rest.addBotFromFCM(serverIp, serverPort, steam, token, userId)
     }
 }
 

@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 
 const addServerRoute = require('./routes/bots')
+const addUserRoute = require('./routes/user')
 const port = 2266;
 const username = "server";
 const password = "REDACTED_PASSWORD";
@@ -29,6 +30,7 @@ class RestHandler {
 
     createRoutes() {
         this.app.use('/bots', addServerRoute(this.botManager))
+        this.app.use('/user', addUserRoute(this.botManager))
     }
 
     startListen(port) {
@@ -96,6 +98,41 @@ class RestHandler {
             console.log(err.message)
         })
     }
+
+    addBotFromFCM(serverIp, serverPort, steam, token, userId) {
+        if (!this.token) {
+            return;
+        } 
+
+        this.bot = {
+            serverIp,
+            serverPort,
+            steam,
+            token,
+            userId
+        }
+
+        fetch(url + "/bots/newFromFCM", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": 'Bearer ' + this.token 
+            },
+            body: JSON.stringify(this.bot)
+            
+        }).then(res => {
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+            return res.text();
+        }).then(data => {
+            return data
+        }).catch(err => {
+            console.log(err.message)
+        })
+    
+    }
+
 
     getDevices(botId) {
         if (!this.token) {

@@ -1,3 +1,4 @@
+const FCMListener = require('./fcm/FCMListener.js')
 const BotManager = require('./gm/BotManager.js')
 const CLIHandler = require('./gm/CLIHandler.js')
 const RestHandler = require('./rest/RestHandler.js')
@@ -22,6 +23,8 @@ var rest = new RestHandler(botManager)
  * Start WebSocket
  */
 var wss = new StatusSocket(botManager)
+
+var fcm = new FCMListener(botManager)
 
 process.on("unhandledRejection", (reason, promise) => {
   console.error(
