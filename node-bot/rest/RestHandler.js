@@ -99,14 +99,14 @@ class RestHandler {
         })
     }
 
-    addBotFromFCM(serverIp, serverPort, steam, token, userId) {
+    addBotFromFCM(ip, port, steam, token, userId) {
         if (!this.token) {
             return;
         } 
 
         this.bot = {
-            serverIp,
-            serverPort,
+            ip,
+            port,
             steam,
             token
         }
