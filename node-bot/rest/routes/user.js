@@ -12,6 +12,7 @@ module.exports = function (botManager) {
       res.json({ state: status });
     } catch (err) {
       res.status(500).json({ error: "couldnt start FCMListener" });
+      console.log(err);
     }
   });
 
