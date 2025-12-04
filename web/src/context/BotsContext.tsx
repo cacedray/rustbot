@@ -6,8 +6,12 @@ import {
   toggleBot as toggleBotService,
   removeUser as removeUserService,
   addUser as addUserService,
-  uploadJson as uploadJsonService
+  uploadJson as uploadJsonService,
+  savedJson as savedJsonService,
+  startListen as startListenService,
+  getFcmState as getFcmStateService
 } from '../services/botservices';
+import { get } from 'http';
 
 type BotsContextType = {
   bots: BotData[];
@@ -24,6 +28,9 @@ type BotsContextType = {
   addUser: (botId: string, username: string, token: TOKEN) => Promise<void>;
   setSystemStatus: React.Dispatch<React.SetStateAction<boolean>>;
   uploadJson: (jsonData: string, token: TOKEN) => Promise<void>;
+  savedJson: (token: TOKEN) => Promise<string>;
+  startListen: (token: TOKEN) => Promise<boolean>;
+  getFcmState: (token: TOKEN) => Promise<boolean>;
 };
 
 
@@ -65,10 +72,22 @@ export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children
     uploadJsonService(jsonData, token);
   }
 
+  const savedJson = async (token: TOKEN) => {
+    return savedJsonService(token);
+  };
+
+  const startListen = async (token: TOKEN) => {
+    return startListenService(token);
+  }
+
+  const getFcmState = async (token: TOKEN) => {
+    return getFcmStateService(token);
+  }
+
   return (
     <BotsContext.Provider value={{
       bots, loading, settingsState, error, systemStatus,
-      setSettingsState, addBot, removeBot, toggleBot, setBots, removeUser, addUser, setSystemStatus, uploadJson
+      setSettingsState, addBot, removeBot, toggleBot, setBots, removeUser, addUser, setSystemStatus, uploadJson, savedJson, startListen, getFcmState
     }}>
       {children}
     </BotsContext.Provider>
