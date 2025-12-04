@@ -33,14 +33,14 @@ class BotManager {
     getDeviceId(botId, devicename) {
         return this.rest.getDevices(botId).then(devices => {
 
-        const entry = Object.entries(devices).find(([id, name]) => name === devicename);
+            const entry = Object.entries(devices).find(([id, name]) => name === devicename);
 
-        if (!entry) {
-            throw new Error(`Device "${devicename}" not found`);
-        }
+            if (!entry) {
+                throw new Error(`Device "${devicename}" not found`);
+            }
 
-        const [deviceId] = entry;
-        return deviceId;
+            const [deviceId] = entry;
+            return deviceId;
         });
     }
 
@@ -88,15 +88,15 @@ class BotManager {
         this.rest.sendNameUpdate(botId, newName)
     }
 
-    fcmListen(androidId, securityToken, userId) {
+    async fcmListen(androidId, securityToken, userId) {
         if (this.fcmConnections[userId]) {
-            console.log("pre delte" + this.fcmConnections[userId])
             this.fcmConnections[userId].destroy();
-            this.fcmConnections[userId] = null
+            delete this.fcmConnections[userId];
             return false;
         }
-        this.fcmConnections[userId] = this.fcm.startListener(androidId, securityToken, userId)
-        console.log("after add" + this.fcmConnections[userId])
+
+        const client = await this.fcm.startListener(androidId, securityToken, userId);
+        this.fcmConnections[userId] = client;
         return true;
     }
 
