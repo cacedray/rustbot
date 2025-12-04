@@ -20,8 +20,8 @@ module.exports = function (botManager) {
 
     if (!userId) { return res.status(400).json({ error: 'Incomplete Json/Bot data' }); }
     try {
-      const state = botManager.getFCMState(userId);
-      res.json({ fcmState: state });
+      const state = botManager.getFCMState(userId) ? "on" : "off";
+      res.json({ state: state });
     } catch (err) {
       res.status(500).json({ error: "couldnt get FCM State" });
     }

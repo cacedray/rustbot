@@ -90,7 +90,8 @@ class BotManager {
 
     fcmListen(androidId, securityToken, userId) {
         if (this.fcmConnections[userId]) {
-            this.fcmConnections[userId].disconnect();
+            this.fcmConnections[userId].destroy();
+            this.fcmConnections[userId] = null
             return false;
         }
         this.fcmConnections[userId] = this.fcm.startListener(androidId, securityToken, userId)
