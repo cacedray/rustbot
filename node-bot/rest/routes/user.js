@@ -7,8 +7,8 @@ module.exports = function (botManager) {
     const { androidId, securityToken, userId } = req.body;
     if (!androidId || !securityToken) { return res.status(400).json({ error: 'Incomplete Json/Bot data' }); }
     try {
+      const state = botManager.fcmListen(androidId, securityToken, userId)
       const status = state ? "on" : "off";
-      state = botManager.fcmListen(androidId, securityToken, userId)
       res.json({ state: status });
     } catch (err) {
       res.status(500).json({ error: "couldnt start FCMListener" });
