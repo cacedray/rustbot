@@ -88,8 +88,8 @@ public class UserService {
         return userRepository.findById(usrDetails.usrId()).map(user -> {
             return rustPlusCredentialsRepository.findById(user.getCredId()).map(credentials -> {
                 FCMCredentials fcm = new FCMCredentials(credentials, user.getId());
-                restTemplate.postForObject(URL + "/fcmListen", fcm, String.class);
-                return ResponseEntity.ok("success");
+                String res = restTemplate.postForObject(URL + "/fcmListen", fcm, String.class);
+                return ResponseEntity.ok(res);
             }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
     }
@@ -101,5 +101,12 @@ public class UserService {
                         rustPlusCredentialsRepository.findById(user.getCredId()).map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build()))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
+
+    public ResponseEntity<String> getFCMListeningState(Authentication authentication) {
+        UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
+
+        String res = restTemplate.getForObject(URL + "/getFCMState?botId=" + usrDetails.getId(), String.class);
+        return ResponseEntity.ok(res);
     }
 }
