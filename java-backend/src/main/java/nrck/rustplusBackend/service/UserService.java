@@ -93,4 +93,13 @@ public class UserService {
             }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
     }
+
+    public ResponseEntity<RustPlusCredentials> getFcmCred(Authentication authentication) {
+        UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
+
+        return userRepository.findById(usrDetails.usrId()).map(user ->
+                        rustPlusCredentialsRepository.findById(user.getCredId()).map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build()))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
 }

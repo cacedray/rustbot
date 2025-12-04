@@ -36,6 +36,11 @@ public class UserController {
         return userService.uploadCredentials(authentication, credentials);
     }
 
+    @GetMapping("/getCred")
+    public ResponseEntity<RustPlusCredentials> getRustPlusCred(Authentication authentication) {
+        return userService.getFcmCred(authentication);
+    }
+
     @GetMapping("/fcmListen")
     public ResponseEntity<String> startFCMListener(Authentication authentication) {
         return userService.startFCMListener(authentication);
