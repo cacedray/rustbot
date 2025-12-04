@@ -5,12 +5,25 @@ module.exports = function (botManager) {
 
   router.post('/fcmListen', (req, res) => {
     const { androidId, securityToken, userId } = req.body;
-    if (!androidId || !securityToken ) {return res.status(400).json({ error: 'Incomplete Json/Bot data' });}
+    if (!androidId || !securityToken) { return res.status(400).json({ error: 'Incomplete Json/Bot data' }); }
     try {
-      botManager.fcmListen(androidId, securityToken, userId)
-      res.json({ success: true });
+      const status = state ? "on" : "off";
+      state = botManager.fcmListen(androidId, securityToken, userId)
+      res.json({ state: status });
     } catch (err) {
       res.status(500).json({ error: "couldnt start FCMListener" });
+    }
+  });
+
+  router.get('/getFCMState', (req, res) => {
+    const { userId } = req.query;
+
+    if (!userId) { return res.status(400).json({ error: 'Incomplete Json/Bot data' }); }
+    try {
+      const state = botManager.getFCMState(userId);
+      res.json({ fcmState: state });
+    } catch (err) {
+      res.status(500).json({ error: "couldnt get FCM State" });
     }
   });
 

@@ -26,6 +26,7 @@ class FCMListener {
         });
 
         await client.connect();
+        return client;
     }
 
     autoPairServer(data, userId) {

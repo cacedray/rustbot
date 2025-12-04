@@ -9,6 +9,7 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBit
 class BotManager {
 
     runningServers = {}
+    fcmConnections = {}
 
     constructor() {
     }
@@ -88,11 +89,23 @@ class BotManager {
     }
 
     fcmListen(androidId, securityToken, userId) {
-        this.fcm.startListener(androidId, securityToken, userId)
+        if (this.fcmConnections[userId]) {
+            this.fcmConnections[userId].disconnect();
+            return false;
+        }
+        this.fcmConnections[userId] = this.fcm.startListener(androidId, securityToken, userId)
+        return true;
     }
 
     addBotFromFCM(serverIp, serverPort, steam, token, userId) {
         this.rest.addBotFromFCM(serverIp, serverPort, steam, token, userId)
+    }
+
+    getFCMState(userId) {
+        if (this.fcmConnections[userId]) {
+            return true
+        }
+        return false
     }
 }
 
