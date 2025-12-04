@@ -106,7 +106,7 @@ public class UserService {
     public ResponseEntity<String> getFCMListeningState(Authentication authentication) {
         UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
 
-        String res = restTemplate.getForObject(URL + "/getFCMState?botId=" + usrDetails.getId(), String.class);
+        String res = restTemplate.getForObject(URL + "/getFCMState?userId=" + usrDetails.getId(), String.class);
         return ResponseEntity.ok(res);
     }
 }
