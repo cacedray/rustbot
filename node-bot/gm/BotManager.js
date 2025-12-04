@@ -90,11 +90,13 @@ class BotManager {
 
     fcmListen(androidId, securityToken, userId) {
         if (this.fcmConnections[userId]) {
+            console.log("pre delte" + this.fcmConnections[userId])
             this.fcmConnections[userId].destroy();
             this.fcmConnections[userId] = null
             return false;
         }
         this.fcmConnections[userId] = this.fcm.startListener(androidId, securityToken, userId)
+        console.log("after add" + this.fcmConnections[userId])
         return true;
     }
 
