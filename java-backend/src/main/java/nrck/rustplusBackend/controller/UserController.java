@@ -41,7 +41,7 @@ public class UserController {
         return userService.getFcmCred(authentication);
     }
 
-    @PostMapping("/fcmListen")
+    @GetMapping("/fcmListen")
     public ResponseEntity<String> startFCMListener(Authentication authentication) {
         return userService.startFCMListener(authentication);
     }
