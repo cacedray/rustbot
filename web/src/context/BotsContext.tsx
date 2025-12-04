@@ -1,5 +1,5 @@
 import { useState, createContext, useContext } from 'react';
-import { BotFormData, BotData, TOKEN, FCMCred } from '../types';
+import { BotFormData, BotData, TOKEN } from '../types';
 import {
   addBot as addBotService,
   deleteBot as deleteBotService,
@@ -11,7 +11,6 @@ import {
   startListen as startListenService,
   getFcmState as getFcmStateService
 } from '../services/botservices';
-import { get } from 'http';
 
 type BotsContextType = {
   bots: BotData[];

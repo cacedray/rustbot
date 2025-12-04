@@ -1,5 +1,4 @@
-import { FC } from "react";
-import { BotFormData, FCMCred, TOKEN } from "../types";
+import { BotFormData, TOKEN } from "../types";
 
 const apiURL = "http://home.example.net:8080"
 
