@@ -3,11 +3,11 @@ const express = require('express');
 module.exports = function (botManager) {
   const router = express.Router();
 
-  router.post('/fcmListen', (req, res) => {
+  router.post('/fcmListen', async (req, res) => {
     const { androidId, securityToken, userId } = req.body;
     if (!androidId || !securityToken) { return res.status(400).json({ error: 'Incomplete Json/Bot data' }); }
     try {
-      const state = botManager.fcmListen(androidId, securityToken, userId)
+      const state = await botManager.fcmListen(androidId, securityToken, userId)
       const status = state ? "on" : "off";
       res.json({ state: status });
     } catch (err) {
