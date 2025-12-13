@@ -3,10 +3,11 @@ const cors = require('cors');
 
 const addServerRoute = require('./routes/bots')
 const addUserRoute = require('./routes/user')
-const port = 2266;
-const username = "server";
-const password = "REDACTED_PASSWORD";
-const url = "http://localhost:8080"
+
+const username = process.env.BACKEND_USERNAME;
+const password = process.env.BACKEND_PASSWORD;
+const url = process.env.BACKEND_URL;
+const port = process.env.APPLICATION_PORT;
 
 class RestHandler {    
 
