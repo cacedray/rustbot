@@ -4,6 +4,6 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   server: {
-    allowedHosts: ['home.example.net'],
+    allowedHosts: [process.env.SERVER_DNS || 'none'],
   },
 })
