@@ -3,7 +3,7 @@ const WS = require('ws')
 class StatusSocket {
 
     constructor(botManager) {
-        this.wss = new WS.Server({ port: 7090 })
+        this.wss = new WS.Server({ port: process.env.STATUS_SOCKET_PORT });
         this.botManager = botManager;
         this.botManager.setWss(this)
         this.setup()
