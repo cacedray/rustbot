@@ -24,6 +24,6 @@ jobs:
       - name: Build and push Docker image
         uses: docker/build-push-action@v3.0.0
         with:
-          tags: ghcr.io/cacedray/rustPlusBackend:latest
+          tags: ghcr.io/cacedray/rustplusbackend:latest
           push: true
           context: .
