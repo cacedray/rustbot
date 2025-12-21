@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 @ClientEndpoint
 public class BotSocketConnection {
 
-    private static final String WS_URI = "ws://localhost:7090/ws"; // change to your websocket endpoint
+    private final BackendConfig.BotConfig botConfig;
     private Session userSession;
     private WebSocketContainer container;
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -24,8 +24,9 @@ public class BotSocketConnection {
     private boolean connecting = false;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public BotSocketConnection(RustPlusService rustplusService) {
+    public BotSocketConnection(RustPlusService rustplusService, BackendConfig.BotConfig botConfig) {
         this.rustplusService = rustplusService;
+        this.botConfig = botConfig;
     }
 
     @PostConstruct
@@ -41,7 +42,7 @@ public class BotSocketConnection {
         scheduler.execute(() -> {
             try {
                 container = ContainerProvider.getWebSocketContainer();
-                container.connectToServer(this, new URI(WS_URI));
+                container.connectToServer(this, new URI(this.botConfig.WS_URL()));
             } catch (Exception e) {
                 scheduleReconnect();
             } finally {
