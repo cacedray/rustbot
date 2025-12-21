@@ -17,7 +17,7 @@ jobs:
         with:
           username: ${{ secrets.GHCR_USERNAME }}
           password: ${{ secrets.GHCR_TOKEN }}
-          refistry: ghcr.io
+          registry: ghcr.io
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v4
