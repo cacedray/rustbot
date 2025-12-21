@@ -1,6 +1,6 @@
 import { BotData } from "../types";
 
-const wsURL = process.env.SERVER_DNS + "/" + process.env.BACKEND_PORT + "/ws";
+const wsURL = "ws://home.example.net:8080/ws"
 
 let socket: WebSocket | null = null;
 let reconnectInterval: NodeJS.Timeout | null = null;

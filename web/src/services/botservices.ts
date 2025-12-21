@@ -1,6 +1,6 @@
 import { BotFormData, TOKEN } from "../types";
 
-const apiURL = process.env.SERVER_DNS + "/" + process.env.BACKEND_PORT
+const apiURL = "http://home.example.net:8080"
 
 interface FCMSTATUS {
   state: "on" | "off";
