@@ -66,10 +66,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return loginBots;
   }
 
+  const isTokenExpired = (token: string): boolean => {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]));
+    if (!payload.exp) return true;
+    return payload.exp * 1000 < Date.now();
+  } catch {
+    return true;
+  }
+};
+
   useEffect(() => {
     const savedToken = localStorage.getItem("authToken");
     const savedUsername = localStorage.getItem("userName");
-    if (!savedUsername && !savedToken) {
+    if (!savedUsername || !savedToken || isTokenExpired(savedToken)) {
       logout()
       return;
     }
