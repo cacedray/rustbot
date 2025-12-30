@@ -1,6 +1,6 @@
 import { BotFormData, TOKEN } from "../types";
 
-const apiURL = "http://home.example.net:8080"
+const apiURL = "/api";
 
 interface FCMSTATUS {
   state: "on" | "off";

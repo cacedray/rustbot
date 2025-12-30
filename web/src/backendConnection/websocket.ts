@@ -1,6 +1,6 @@
 import { BotData } from "../types";
 
-const wsURL = "ws://home.example.net:8080/ws"
+const wsURL = "/ws/ws"
 
 let socket: WebSocket | null = null;
 let reconnectInterval: NodeJS.Timeout | null = null;

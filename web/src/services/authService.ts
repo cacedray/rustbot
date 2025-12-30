@@ -1,7 +1,7 @@
 import { LoginApiResult } from "../types";
 
 const BASE_URL = "/api/auth";
-const ME_URL = "http://home.example.net:8080/bots/me";
+const ME_URL = "/api/bots/me";
 
 export const loginApi = async (username: string, password: string): Promise<LoginApiResult | null> => {
   try {
