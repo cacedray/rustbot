@@ -80,6 +80,9 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest request) {
+        System.out.println("ARE WE GETTING HERE?");
+        System.out.println(request.getUsername());
+        System.out.println(request.getPassword());
         UserDetails user = userDetailsService.loadUserByUsername(request.getUsername());
 
         if (passwordEncoder.matches(request.getPassword(), user.getPassword())) {
