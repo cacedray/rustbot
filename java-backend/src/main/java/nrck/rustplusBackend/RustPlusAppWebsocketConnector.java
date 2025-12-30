@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 @Component
 @ClientEndpoint
-public class BotSocketConnection {
+public class RustPlusAppWebsocketConnector {
 
     private final BackendConfig.BotConfig botConfig;
     private Session userSession;
@@ -24,7 +24,7 @@ public class BotSocketConnection {
     private boolean connecting = false;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public BotSocketConnection(RustPlusService rustplusService, BackendConfig.BotConfig botConfig) {
+    public RustPlusAppWebsocketConnector(RustPlusService rustplusService, BackendConfig.BotConfig botConfig) {
         this.rustplusService = rustplusService;
         this.botConfig = botConfig;
     }
@@ -35,8 +35,8 @@ public class BotSocketConnection {
     }
 
     private void connect() {
-        System.out.println("WEBSOCKET: Connecting...");
-        if (connecting) return; // avoid multiple concurrent reconnect attempts
+        System.out.println("RPA Connector: Connecting...");
+        if (connecting) return;
         connecting = true;
 
         scheduler.execute(() -> {
@@ -57,6 +57,7 @@ public class BotSocketConnection {
 
     @OnOpen
     public void onOpen(Session session) {
+        System.out.println("RPA Connector: Connected!");
         this.userSession = session;
     }
 
@@ -87,8 +88,6 @@ public class BotSocketConnection {
     public void sendMessage(String message) {
         if (userSession != null && userSession.isOpen()) {
             userSession.getAsyncRemote().sendText(message);
-        } else {
-            //MAYBE WE HANDLE THIS IN FUTURE
         }
     }
 }

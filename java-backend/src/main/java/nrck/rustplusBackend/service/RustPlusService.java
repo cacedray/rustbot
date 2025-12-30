@@ -1,6 +1,6 @@
 package nrck.rustplusBackend.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import nrck.rustplusBackend.BackendConfig;
 import nrck.rustplusBackend.RustPlusEventHandler;
 import nrck.rustplusBackend.UsrDetails;
 import nrck.rustplusBackend.model.*;
@@ -24,16 +24,14 @@ import java.util.Optional;
 @Service
 public class RustPlusService {
 
+    private final BackendConfig.BotConfig botConfig;
     private final RestTemplate restTemplate;
-    //TODO: Change to localhost on deploy
-    //TODO: Make URL ENV VARIABLES
-    private final String URL = "http://localhost:2266/bots";
-
     private final BotRepository botRepository;
     private final UserRepository userRepository;
     private final RustPlusEventHandler rustPlusEventHandler;
 
-    public RustPlusService(RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler) {
+    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler) {
+        this.botConfig = botConfig;
         this.restTemplate = restTemplate;
         this.botRepository = botRepository;
         this.userRepository = userRepository;
@@ -54,7 +52,7 @@ public class RustPlusService {
             botRepository.save(bot);
             userRepository.save(user);
 
-            restTemplate.postForObject(URL + "/start", bot, String.class);
+            restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
             //TODO: HERE ANTOHER WEBSOCKET EVENT INCASE THE ONE TRIGGRED BY BOT IS QUICKER (GLAUBE DUMM)
 
             setServerName(bot.getId());
@@ -84,7 +82,7 @@ public class RustPlusService {
             botRepository.save(bot);
             userRepository.save(user);
 
-            restTemplate.postForObject(URL + "/start", bot, String.class);
+            restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
 
             setServerName(bot.getId());
 
@@ -97,7 +95,7 @@ public class RustPlusService {
     public void setServerName(String botId) {
         try {
             Thread.sleep(2000);
-            String serverName = Objects.requireNonNull(restTemplate.getForObject(URL + "/name?botId=" + botId, String.class)).replaceAll("^\"|\"$", "");
+            String serverName = Objects.requireNonNull(restTemplate.getForObject(botConfig.REST_URL() + "/bots" + "/name?botId=" + botId, String.class)).replaceAll("^\"|\"$", "");
             System.out.println(serverName);
             botRepository.findById(botId).ifPresent(b -> {b.setName(serverName);botRepository.save(b);});
 
@@ -136,14 +134,14 @@ public class RustPlusService {
 
     public ResponseEntity<?> startBot(Authentication auth, String botId) {
         return hasBotAccessNew(auth, botId).map(bot -> {
-            String response = restTemplate.postForObject(URL + "/start", bot, String.class);
+            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
             return ResponseEntity.ok(response);
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     public ResponseEntity<?> stopBot(Authentication auth, String botId) {
         return hasBotAccessNew(auth, botId).map(bot -> {
-            String response = restTemplate.postForObject(URL + "/stop?botId=" + bot.getId(),"", String.class);
+            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/stop?botId=" + bot.getId(),"", String.class);
             return ResponseEntity.ok(response);
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -281,7 +279,7 @@ public class RustPlusService {
         final List<String> runningBots = new ArrayList<>();
         try {
             List<String> runRes = restTemplate.exchange(
-                    "http://localhost:2266/bots/running",
+                    botConfig.REST_URL() + "/bots/running",
                     HttpMethod.GET,
                     null,
                     new ParameterizedTypeReference<List<String>>() {}

@@ -1,6 +1,7 @@
 package nrck.rustplusBackend.service;
 
 import nrck.rustplusBackend.AuthUtils;
+import nrck.rustplusBackend.BackendConfig;
 import nrck.rustplusBackend.UsrDetails;
 import nrck.rustplusBackend.model.FCMCredentials;
 import nrck.rustplusBackend.model.RustPlusCredentials;
@@ -20,16 +21,14 @@ import java.util.Optional;
 @Service
 public class UserService {
 
+    private final BackendConfig.BotConfig botConfig;
     private final RestTemplate restTemplate;
-    //TODO: Change to localhost on deploy
-    //TODO: Make URL ENV VARIABLES
-    private final String URL = "http://localhost:2266/user";
-
     private final RegisterTokenService registerTokenService;
     private final UserRepository userRepository;
     private final RustPlusCredentialsRepository rustPlusCredentialsRepository;
 
-    public UserService(RestTemplate restTemplate, RegisterTokenService registerTokenService, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository) {
+    public UserService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, RegisterTokenService registerTokenService, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository) {
+        this.botConfig = botConfig;
         this.restTemplate = restTemplate;
         this.registerTokenService = registerTokenService;
         this.userRepository = userRepository;
@@ -88,7 +87,7 @@ public class UserService {
         return userRepository.findById(usrDetails.usrId()).map(user -> {
             return rustPlusCredentialsRepository.findById(user.getCredId()).map(credentials -> {
                 FCMCredentials fcm = new FCMCredentials(credentials, user.getId());
-                String res = restTemplate.postForObject(URL + "/fcmListen", fcm, String.class);
+                String res = restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen", fcm, String.class);
                 return ResponseEntity.ok(res);
             }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
@@ -106,7 +105,7 @@ public class UserService {
     public ResponseEntity<String> getFCMListeningState(Authentication authentication) {
         UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
 
-        String res = restTemplate.getForObject(URL + "/getFCMState?userId=" + usrDetails.getId(), String.class);
+        String res = restTemplate.getForObject(botConfig.REST_URL() + "/user" + "/getFCMState?userId=" + usrDetails.getId(), String.class);
         return ResponseEntity.ok(res);
     }
 }

@@ -1,6 +1,5 @@
 package nrck.rustplusBackend.controller;
 
-import nrck.rustplusBackend.BotSocketConnection;
 import nrck.rustplusBackend.JwtService;
 import nrck.rustplusBackend.model.LoginRequest;
 import nrck.rustplusBackend.model.LoginResponse;
