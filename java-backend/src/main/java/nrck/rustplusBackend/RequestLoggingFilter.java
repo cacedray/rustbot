@@ -21,9 +21,9 @@ public class RequestLoggingFilter implements jakarta.servlet.Filter {
 
         HttpServletRequest httpRequest = (HttpServletRequest) request;
 
-        System.out.println("Incoming request: " + httpRequest.getMethod() + " " + httpRequest.getRequestURI());
+        /*System.out.println("Incoming request: " + httpRequest.getMethod() + " " + httpRequest.getRequestURI());
         httpRequest.getHeaderNames().asIterator()
-                .forEachRemaining(header -> System.out.println(header + ": " + httpRequest.getHeader(header)));
+                .forEachRemaining(header -> System.out.println(header + ": " + httpRequest.getHeader(header)));*/
 
         chain.doFilter(request, response);
     }
