@@ -12,20 +12,20 @@ const port = process.env.APPLICATION_PORT;
 class RestHandler {    
 
     token
+    tokenRefreshInterval = process.env.TOKEN_REFRESH_INTERVAL_HOURS ? parseInt(process.env.TOKEN_REFRESH_INTERVAL_HOURS) * 60 * 60 * 1000 : 23 * 60 * 60 * 1000; // default 23 hours
+    tokenRefreshTimer = null;
 
     constructor(botManager) {
         this.botManager = botManager
         this.app = express()
-        
         //TODO: CHANGE TO LOCALHOST WHEN DEPLOY
-        this.app.use(cors({
-          origin: '*',
-        }));
-
+        this.app.use(cors({ origin: '*', }));
         this.app.use(express.json())
         this.createRoutes()
         this.startListen(port)
-        this.connectBackend()
+        this.connectBackend().then(() => {
+            this.startTokenRefreshTimer();
+        });
         this.botManager.setRest(this);
     }
 
@@ -42,7 +42,10 @@ class RestHandler {
 
     connectBackend() {
         return new Promise(resolve => {
-            this.attemptLogin(resolve);
+            this.attemptLogin(token => {
+                resolve(token);
+                this.startTokenRefreshTimer();
+            });
         });
     }
 
@@ -64,9 +67,26 @@ class RestHandler {
                 throw new Error("No token in response");
             }
         }).catch(err => {
-        console.warn("⚠️ Backend not available, retrying in 5s...", err.message);
-        setTimeout(() => this.attemptLogin(resolve), 5000);
+            console.warn("⚠️ Backend not available, retrying in 5s...", err.message);
+            setTimeout(() => this.attemptLogin(resolve), 5000);
         })
+    }
+
+    startTokenRefreshTimer() {
+        if (this.tokenRefreshTimer) {
+            clearTimeout(this.tokenRefreshTimer);
+        }
+        this.tokenRefreshTimer = setTimeout(() => {
+            this.refreshToken();
+        }, this.tokenRefreshInterval);
+    }
+
+    refreshToken() {
+        this.attemptLogin(token => {
+            this.token = token;
+            console.log("JWT token refreshed.");
+            this.startTokenRefreshTimer();
+        });
     }
 
 
