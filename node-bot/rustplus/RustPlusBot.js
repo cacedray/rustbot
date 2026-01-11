@@ -370,21 +370,11 @@ class RustPlusBot {
 		return item ? item.itemId : null;
 	}
 
-	getItemNameById(itemId) {
-		const item = this.allItems.find((obj) => obj.itemId === itemId).itemName;
-		return item ? item.itemName : null;
-	}
-
 	getPaymentId(payment) {
 		const item = this.paymentItems.find(
 			(obj) => obj.name.toLowerCase() === payment.toLowerCase()
 		);
 		return item ? item.itemId : null;
-	}
-
-	getPaymentNameById(itemId) {
-		const item = this.paymentItems.find((obj) => obj.itemId === itemId).name;
-		return item ? item.name : null;
 	}
 
 	handlePlayerDeath(player) {
@@ -419,7 +409,7 @@ class RustPlusBot {
 
 		const payment = parts[0];
 		const paymentId = this.getPaymentId(payment);
-		var itemId;
+		var itemId, itemName;
 
 		if (!paymentId) {
 			//CASE FOR DIREKT ITEM LOOKUP
@@ -427,7 +417,7 @@ class RustPlusBot {
 			itemId = this.getItemIdbyName(itemString);
 		} else {
 			//ITEM LOOKUP WITH PAYMENT METHOD
-			const itemName = parts.slice(1).join(" ");
+			itemName = parts.slice(1).join(" ");
 			itemId = this.getItemIdbyName(itemName);
 		}
 
@@ -440,14 +430,20 @@ class RustPlusBot {
 			const allMapMarkers = message.response.mapMarkers.markers;
 
 			if (paymentId) {
-				this.specificItemLookup(itemId, paymentId, allMapMarkers);
+				this.specificItemLookup(
+					itemId,
+					paymentId,
+					allMapMarkers,
+					payment,
+					itemName
+				);
 			} else {
-				this.direktItemLookup(itemId, allMapMarkers);
+				this.direktItemLookup(itemId, allMapMarkers, itemName);
 			}
 		});
 	}
 
-	specificItemLookup(itemId, paymentId, markers) {
+	specificItemLookup(itemId, paymentId, markers, payment, itemName) {
 		const sellingShops = [];
 
 		for (let marker of markers) {
@@ -469,19 +465,37 @@ class RustPlusBot {
 
 		for (let order of sellingShops.slice(0, 4)) {
 			this.sendTeamMessage(
-				this.getItemNameById(itemId) +
+				itemName +
 					" selling for " +
 					order[0].costPerItem +
 					" " +
-					this.getPaymentNameById(paymentId) +
+					payment +
 					" in " +
 					this.mapCoords(order[1])
 			);
 		}
 	}
 
-	direktItemLookup(itemId, markers) {
+	direktItemLookup(itemId, markers, itemName) {
 		const sellingShops = [];
+
+		for (let marker of markers) {
+			if (marker.type === 3) {
+				if (marker.sellOrders) {
+					for (let order of marker.sellOrders) {
+						if (order.itemId == itemId && order.amountInStock > 0) {
+							sellingShops.push([order, marker]);
+						}
+					}
+				}
+			}
+		}
+
+		for (let order of sellingShops.slice(0, 6)) {
+			this.sendTeamMessage(
+				itemName + " selling in " + this.mapCoords(order[1])
+			);
+		}
 	}
 
 	mapEvents() {
