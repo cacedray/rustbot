@@ -413,8 +413,8 @@ class RustPlusBot {
 
 		if (!paymentId) {
 			//CASE FOR DIREKT ITEM LOOKUP
-			const itemString = parts.join(" ");
-			itemId = this.getItemIdbyName(itemString);
+			itemName = parts.join(" ");
+			itemId = this.getItemIdbyName(itemName);
 		} else {
 			//ITEM LOOKUP WITH PAYMENT METHOD
 			itemName = parts.slice(1).join(" ");
