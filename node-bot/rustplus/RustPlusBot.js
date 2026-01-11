@@ -419,7 +419,7 @@ class RustPlusBot {
 
 		const payment = parts[0];
 		const paymentId = this.getPaymentId(payment);
-		const itemId = null;
+		var itemId;
 
 		if (!paymentId) {
 			//CASE FOR DIREKT ITEM LOOKUP
