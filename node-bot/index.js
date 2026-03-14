@@ -5,7 +5,7 @@ const RestHandler = require("./rest/RestHandler.js");
 const StatusSocket = require("./wss/StatusSocket.js");
 
 const { Client, GatewayIntentBits } = require("discord.js");
-const DiscordBot = require("./DiscordBot");
+const DiscordBot = require("./discord/DiscordBot.js");
 
 /**
  * Starts the bot
