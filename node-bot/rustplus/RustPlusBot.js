@@ -10,6 +10,8 @@ const paymentPath = "./paymentIds.json";
 class RustPlusBot {
 	serverName = "undefined";
 	mapInterval;
+	connectionInterval;
+	connectionTimeout;
 	lastHeli = 0;
 	heliMarker;
 	serverInfo;
@@ -50,11 +52,25 @@ class RustPlusBot {
 		this.startConnectionChecker();
 	}
 
-	startConnectionChecker() {
-		clearInterval(this.connectionInterval);
-		this.connectionInterval = null;
+	cleanupRustplusInstance() {
+		if (this.rustplus) {
+			this.rustplus.removeAllListeners();
+			this.rustplus.disconnect();
+		}
+	}
 
-		setTimeout(() => {
+	startConnectionChecker() {
+		if (this.connectionInterval) {
+			clearInterval(this.connectionInterval);
+			this.connectionInterval = null;
+		}
+
+		if (this.connectionTimeout) {
+			clearTimeout(this.connectionTimeout);
+			this.connectionTimeout = null;
+		}
+
+		this.connectionTimeout = setTimeout(() => {
 			this.connectionInterval = setInterval(() => {
 				this.keepConAlive();
 			}, 5000);
@@ -62,9 +78,21 @@ class RustPlusBot {
 	}
 
 	keepConAlive() {
-		if (!this.rustplus.websocket || !this.rustplus.isConnected()) {
+		if (
+			!this.rustplus ||
+			!this.rustplus.websocket ||
+			!this.rustplus.isConnected()
+		) {
+			if (this.rustplus && this.rustplus.websocket) {
+				console.log(this.rustplus.websocket.readyState);
+			} else {
+				console.log("rustplus websocket not initialized or already closed");
+			}
+
 			clearInterval(this.mapInterval);
-			console.log(this.rustplus.websocket.readyState);
+
+			this.cleanupRustplusInstance();
+
 			this.rustplus = new RustPlus(
 				this.server,
 				this.port,
@@ -160,8 +188,22 @@ class RustPlusBot {
 	}
 
 	stop() {
-		clearInterval(this.mapInterval);
-		this.rustplus.disconnect();
+		if (this.mapInterval) {
+			clearInterval(this.mapInterval);
+			this.mapInterval = null;
+		}
+
+		if (this.connectionInterval) {
+			clearInterval(this.connectionInterval);
+			this.connectionInterval = null;
+		}
+
+		if (this.connectionTimeout) {
+			clearTimeout(this.connectionTimeout);
+			this.connectionTimeout = null;
+		}
+
+		this.cleanupRustplusInstance();
 	}
 
 	handleTeamCommands() {
