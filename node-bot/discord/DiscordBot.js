@@ -11,8 +11,7 @@ class DiscordBot {
 		this.client.login(this.token);
 		this.client.on("ready", () => {
 			console.log("Discord bot has started.");
-			this.checkForChannel();
-			this.botCommands = new DiscordBotCommands(this.client, this.channel);
+			this.botCommands = new DiscordBotCommands(this.client);
 			this.listenToMessages();
 		});
 	}
@@ -50,10 +49,7 @@ class DiscordBot {
 
 			const args = message.content.slice(1).trim().split(/ +/);
 
-			const handler = this.botCommands.map().get(args[0]);
-			if (handler) {
-				handler.execute(args);
-			}
+			this.botCommands.execute(args, message);
 		});
 	}
 }
