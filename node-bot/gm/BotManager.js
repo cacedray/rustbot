@@ -10,6 +10,7 @@ class BotManager {
 
     runningServers = {}
     fcmConnections = {}
+    discordConnections = {}
 
     constructor() {
     }
@@ -109,6 +110,18 @@ class BotManager {
             return true
         }
         return false
+    }
+
+    setDiscordConnection(userId, guildId, channelId) {
+        this.discordConnections[userId] = { guildId, channelId };
+    }
+
+    getDiscordConnection(userId) {
+        return this.discordConnections[userId] || null;
+    }
+
+    removeDiscordConnection(userId) {
+        delete this.discordConnections[userId];
     }
 }
 

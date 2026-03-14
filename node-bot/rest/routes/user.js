@@ -28,5 +28,64 @@ module.exports = function (botManager) {
     }
   });
 
+  // Discord connection management
+
+  // Add or update a Discord connection for a user
+  // Expects: { userId, guildId, channelId } in body
+  router.post('/discord/connect', (req, res) => {
+    const { userId, guildId, channelId } = req.body;
+
+    if (!userId || !guildId || !channelId) {
+      return res.status(400).json({ error: 'userId, guildId and channelId are required' });
+    }
+
+    try {
+      botManager.setDiscordConnection(userId, guildId, channelId);
+      res.json({ success: true });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'couldnt set Discord connection' });
+    }
+  });
+
+  // Get the Discord connection for a user
+  // Expects: ?userId=...
+  router.get('/discord/connection', (req, res) => {
+    const { userId } = req.query;
+
+    if (!userId) {
+      return res.status(400).json({ error: 'userId required' });
+    }
+
+    try {
+      const connection = botManager.getDiscordConnection(userId);
+      if (!connection) {
+        return res.status(404).json({ error: 'No Discord connection for user' });
+      }
+      res.json(connection);
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'couldnt get Discord connection' });
+    }
+  });
+
+  // Remove a Discord connection for a user
+  // Expects: { userId } in body
+  router.post('/discord/disconnect', (req, res) => {
+    const { userId } = req.body;
+
+    if (!userId) {
+      return res.status(400).json({ error: 'userId required' });
+    }
+
+    try {
+      botManager.removeDiscordConnection(userId);
+      res.json({ success: true });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'couldnt remove Discord connection' });
+    }
+  });
+
   return router;
 };
