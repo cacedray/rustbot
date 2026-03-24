@@ -23,6 +23,7 @@ public class RustPlusBot {
     String port;
     String steam;
     String token;
+    String discordChannelId;
 
     @JsonIgnore
     List<String> allowedUsers;

@@ -79,6 +79,11 @@ public class BotController {
         return rustplusService.getIdByServerIpAndUserId(serverIp, userId);
     }
 
+    @PostMapping("/addDiscordChannel")
+    public ResponseEntity<String> addDiscordChannel(Authentication authentication, @RequestParam String botId, @RequestParam String discordChannelId) {
+        return rustplusService.addDiscordChannel(botId, discordChannelId);
+    }
+
     @PostMapping("/addUser")
     public ResponseEntity<?> addUserToBot(
             Authentication authentication,

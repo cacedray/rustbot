@@ -313,4 +313,12 @@ public class RustPlusService {
             return ResponseEntity.ok(botId);
         }).orElseGet(() -> ResponseEntity.notFound().build());
     }
+
+    public ResponseEntity<String> addDiscordChannel(String botId, String discordChannelId) {
+        return botRepository.findById(botId).map(bot -> {
+            bot.setDiscordChannelId(discordChannelId);
+            botRepository.save(bot);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.notFound().build());
+    }
 }
