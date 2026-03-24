@@ -264,7 +264,7 @@ class RestHandler {
 		return fetch(
 			url +
 				"/discord/getIdByName?serverName=" +
-				serverName +
+				encodeURIComponent(serverName) +
 				"&discordId=" +
 				discordId,
 			{
