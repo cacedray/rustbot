@@ -1,128 +1,162 @@
-const RustPlusBot = require('../rustplus/RustPlusBot.js')
-const DiscordBot = require('../discord/DiscordBot.js')
-const { Client, GatewayIntentBits } = require('discord.js');
+const RustPlusBot = require("../rustplus/RustPlusBot.js");
+const DiscordBot = require("../discord/DiscordBot.js");
+const { Client, GatewayIntentBits } = require("discord.js");
 
-
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
-
+const client = new Client({
+	intents: [
+		GatewayIntentBits.Guilds,
+		GatewayIntentBits.GuildMessages,
+		GatewayIntentBits.MessageContent,
+	],
+});
 
 class BotManager {
+	runningServers = {};
+	fcmConnections = {};
+	discordConnections = {};
 
-    runningServers = {}
-    fcmConnections = {}
-    discordConnections = {}
+	constructor() {}
 
-    constructor() {
-    }
+	setWss(wss) {
+		this.wss = wss;
+	}
 
-    setWss(wss) {
-        this.wss = wss
-    }
+	setDiscord(discord) {
+		this.discord = discord;
+	}
 
-    setRest(rest) {
-        this.rest = rest
-    }
+	setRest(rest) {
+		this.rest = rest;
+	}
 
-    setFCMListener(fcm) {
-        this.fcm = fcm
-    }
+	setFCMListener(fcm) {
+		this.fcm = fcm;
+	}
 
-    addDevice(botId, deviceId, deviceName) {
-        this.rest.addDevice(botId, deviceName, deviceId)
-    }
+	addDevice(botId, deviceId, deviceName) {
+		this.rest.addDevice(botId, deviceName, deviceId);
+	}
 
-    getDeviceId(botId, devicename) {
-        return this.rest.getDevices(botId).then(devices => {
+	getDeviceId(botId, devicename) {
+		return this.rest.getDevices(botId).then((devices) => {
+			const entry = Object.entries(devices).find(
+				([id, name]) => name === devicename,
+			);
 
-            const entry = Object.entries(devices).find(([id, name]) => name === devicename);
+			if (!entry) {
+				throw new Error(`Device "${devicename}" not found`);
+			}
 
-            if (!entry) {
-                throw new Error(`Device "${devicename}" not found`);
-            }
+			const [deviceId] = entry;
+			return deviceId;
+		});
+	}
 
-            const [deviceId] = entry;
-            return deviceId;
-        });
-    }
+	getCurrentStatus() {
+		return this.getStatus();
+	}
 
-    getCurrentStatus() {
-        return this.getStatus()
-    }
+	sendStatusUpdate() {
+		this.wss.sendStatusUpdate(this.getStatus());
+	}
 
-    sendStatusUpdate() {
-        this.wss.sendStatusUpdate(this.getStatus())
-    }
+	startServer(botId, serverIp, serverPort, steam, token) {
+		this.runningServers[botId] = new RustPlusBot(
+			botId,
+			serverIp,
+			serverPort,
+			steam,
+			token,
+			this,
+		);
+		this.sendStatusUpdate();
+	}
 
-    startServer(botId, serverIp, serverPort, steam, token) {
-        this.runningServers[botId] = new RustPlusBot(botId, serverIp, serverPort, steam, token, this)
-        this.sendStatusUpdate()
-    }
+	initServer(botId, serverIp, serverPort, steam, token) {
+		this.runningServers[botId] = new RustPlusBot(
+			botId,
+			serverIp,
+			serverPort,
+			steam,
+			token,
+			this,
+		);
+		this.sendStatusUpdate();
+		return this.runningServers[botId].getServerName();
+	}
 
-    initServer(botId, serverIp, serverPort, steam, token) {
-        this.runningServers[botId] = new RustPlusBot(botId, serverIp, serverPort, steam, token, this)
-        this.sendStatusUpdate()
-        return this.runningServers[botId].getServerName()
-    }
+	stopServer(botId) {
+		if (this.runningServers[botId]) {
+			this.runningServers[botId].stop();
+			this.runningServers[botId] = null;
+			this.sendStatusUpdate();
+		} else {
+			console.log("Tried stopping unknowen bot: " + botId);
+		}
+	}
 
+	getServerName(botId) {
+		console.log(this.runningServers[botId].serverName);
+		return this.runningServers[botId].serverName;
+	}
 
-    stopServer(botId) {
-        if (this.runningServers[botId]) {
-            this.runningServers[botId].stop();
-            this.runningServers[botId] = null
-            this.sendStatusUpdate()
-        } else {
-            console.log("Tried stopping unknowen bot: " + botId)
-        }
-    }
+	getStatus() {
+		const botIds = Object.keys(this.runningServers).filter(
+			(id) => this.runningServers[id] !== null,
+		);
+		return botIds;
+	}
 
-    getServerName(botId) {
-        console.log(this.runningServers[botId].serverName)
-        return this.runningServers[botId].serverName
-    }
+	sendNameUpdate(botId, newName) {
+		this.rest.sendNameUpdate(botId, newName);
+	}
 
-    getStatus() {
-        const botIds = Object.keys(this.runningServers).filter(id => this.runningServers[id] !== null);
-        return botIds;
-    }
+	async fcmListen(androidId, securityToken, userId) {
+		if (this.fcmConnections[userId]) {
+			this.fcmConnections[userId].destroy();
+			delete this.fcmConnections[userId];
+			return false;
+		}
 
-    sendNameUpdate(botId, newName) {
-        this.rest.sendNameUpdate(botId, newName)
-    }
+		const client = await this.fcm.startListener(
+			androidId,
+			securityToken,
+			userId,
+		);
+		this.fcmConnections[userId] = client;
+		return true;
+	}
 
-    async fcmListen(androidId, securityToken, userId) {
-        if (this.fcmConnections[userId]) {
-            this.fcmConnections[userId].destroy();
-            delete this.fcmConnections[userId];
-            return false;
-        }
+	addBotFromFCM(serverIp, serverPort, steam, token, userId) {
+		this.rest.addBotFromFCM(serverIp, serverPort, steam, token, userId);
+	}
 
-        const client = await this.fcm.startListener(androidId, securityToken, userId);
-        this.fcmConnections[userId] = client;
-        return true;
-    }
+	getFCMState(userId) {
+		if (this.fcmConnections[userId]) {
+			return true;
+		}
+		return false;
+	}
 
-    addBotFromFCM(serverIp, serverPort, steam, token, userId) {
-        this.rest.addBotFromFCM(serverIp, serverPort, steam, token, userId)
-    }
+	setDiscordConnection(userId, guildId, channelId) {
+		this.discordConnections[userId] = { guildId, channelId };
+	}
 
-    getFCMState(userId) {
-        if (this.fcmConnections[userId]) {
-            return true
-        }
-        return false
-    }
+	getDiscordConnection(userId) {
+		return this.discordConnections[userId] || null;
+	}
 
-    setDiscordConnection(userId, guildId, channelId) {
-        this.discordConnections[userId] = { guildId, channelId };
-    }
+	removeDiscordConnection(userId) {
+		delete this.discordConnections[userId];
+	}
 
-    getDiscordConnection(userId) {
-        return this.discordConnections[userId] || null;
-    }
+	bindChannelToBot(botId, channelId) {
+		this.runningServers[botId].setDiscordChannel(channelId);
+	}
 
-    removeDiscordConnection(userId) {
-        delete this.discordConnections[userId];
-    }
+	sendMessageToBoundChannels(channelId, message) {
+		this.discord.sendMessageToBoundChannel(channelId, message);
+	}
 }
 
-module.exports = BotManager
+module.exports = BotManager;

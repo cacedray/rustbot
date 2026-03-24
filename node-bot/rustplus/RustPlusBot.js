@@ -97,7 +97,7 @@ class RustPlusBot {
 				this.server,
 				this.port,
 				this.playerId,
-				this.playerToken
+				this.playerToken,
 			);
 			this.RustCommandHandler = new RustCommandHandler(this.rustplus, this);
 			try {
@@ -111,6 +111,10 @@ class RustPlusBot {
 				this.startUp();
 			});
 		}
+	}
+
+	setDiscordChannel(channelId) {
+		this.discordChannel = channelId;
 	}
 
 	setTeamInfo() {
@@ -155,7 +159,7 @@ class RustPlusBot {
 		const parts = args.split(/\s+/);
 		if (parts.length <= 1) {
 			this.sendTeamMessage(
-				'Wrong syntax! Use !addDevice "devicename" "deviceid"'
+				'Wrong syntax! Use !addDevice "devicename" "deviceid"',
 			);
 			return;
 		}
@@ -179,7 +183,7 @@ class RustPlusBot {
 				this.isOn = message.response.entityInfo.payload.value != null;
 				this.rustplus.setEntityValue(id, !this.isOn, (res) => {
 					this.sendTeamMessage(
-						parts[0] + " is now turned " + (this.isOn ? "off" : "on")
+						parts[0] + " is now turned " + (this.isOn ? "off" : "on"),
 					);
 				});
 			});
@@ -216,6 +220,7 @@ class RustPlusBot {
 
 	sendTeamMessage(message) {
 		this.rustplus.sendTeamMessage(message);
+		this.botManager.sendMessageToBoundChannels(this.channelId, message);
 	}
 
 	initMapMarkers() {
@@ -257,7 +262,8 @@ class RustPlusBot {
 		} else {
 			if (this.heliMarker) {
 				this.sendTeamMessage(
-					"Patrol helicopter is currently in " + this.mapCoords(this.heliMarker)
+					"Patrol helicopter is currently in " +
+						this.mapCoords(this.heliMarker),
 				);
 			} else {
 				if (this.heliLeft) {
@@ -277,7 +283,7 @@ class RustPlusBot {
 		} else {
 			if (this.cargoMarker) {
 				this.sendTeamMessage(
-					"Cargo is currently in " + this.mapCoords(this.cargoMarker)
+					"Cargo is currently in " + this.mapCoords(this.cargoMarker),
 				);
 			} else {
 				if (this.cargoLeft) {
@@ -312,7 +318,7 @@ class RustPlusBot {
 	heliDownCheck(markers) {
 		if (this.heliMarker && !markers.has(this.heliMarker.id)) {
 			this.sendTeamMessage(
-				"Patrol Helicopter down in " + this.mapCoords(this.heliMarker)
+				"Patrol Helicopter down in " + this.mapCoords(this.heliMarker),
 			);
 			this.heliLeft = Date.now();
 			this.heliMarker = null;
@@ -369,7 +375,7 @@ class RustPlusBot {
 				if (!this.markers.has(marker.id)) {
 					if (marker.type === 3) {
 						this.rustplus.sendTeamMessage(
-							"New Vendy placed in " + this.mapCoords(marker)
+							"New Vendy placed in " + this.mapCoords(marker),
 						);
 					}
 					if (marker.type === 8) {
@@ -407,14 +413,14 @@ class RustPlusBot {
 
 	getItemIdbyName(itemName) {
 		const item = this.allItems.find(
-			(obj) => obj.itemName.toLowerCase() === itemName.toLowerCase()
+			(obj) => obj.itemName.toLowerCase() === itemName.toLowerCase(),
 		);
 		return item ? item.itemId : null;
 	}
 
 	getPaymentId(payment) {
 		const item = this.paymentItems.find(
-			(obj) => obj.name.toLowerCase() === payment.toLowerCase()
+			(obj) => obj.name.toLowerCase() === payment.toLowerCase(),
 		);
 		return item ? item.itemId : null;
 	}
@@ -430,7 +436,7 @@ class RustPlusBot {
 					if (
 						!member.isAlive &&
 						this.teamInfo.members.some(
-							(m) => m.steamId.equals(member.steamId) && m.isAlive
+							(m) => m.steamId.equals(member.steamId) && m.isAlive,
 						)
 					) {
 						this.handlePlayerDeath(member);
@@ -477,7 +483,7 @@ class RustPlusBot {
 					paymentId,
 					allMapMarkers,
 					payment,
-					itemName
+					itemName,
 				);
 			} else {
 				this.direktItemLookup(itemId, allMapMarkers, itemName);
@@ -513,7 +519,7 @@ class RustPlusBot {
 					" " +
 					payment +
 					" in " +
-					this.mapCoords(order[1])
+					this.mapCoords(order[1]),
 			);
 		}
 	}
@@ -535,7 +541,7 @@ class RustPlusBot {
 
 		for (let order of sellingShops.slice(0, 6)) {
 			this.sendTeamMessage(
-				itemName + " selling in " + this.mapCoords(order[1])
+				itemName + " selling in " + this.mapCoords(order[1]),
 			);
 		}
 	}

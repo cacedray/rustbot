@@ -72,7 +72,7 @@ class DiscordBotCommands {
 				const backendResponse =
 					typeof botId === "string" ? botId : JSON.stringify(botId);
 				this.sendMessage(`Channel being bound to ${backendResponse}`, message);
-				//HERE BOTMANAGER CONN TO BOT ITSELF
+				this.botManager.bindChannelToBot(botId, message.channelId);
 			})
 			.catch((err) => {
 				console.log("bind failed:", err);

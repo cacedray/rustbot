@@ -7,6 +7,7 @@ class DiscordBot {
 		this.token = token;
 		this.botManager = botManager;
 		this.rest = this.botManager.rest;
+		this.botManager.setDiscord(this);
 	}
 
 	startup() {
@@ -55,6 +56,17 @@ class DiscordBot {
 
 			this.botCommands.execute(args, message);
 		});
+	}
+
+	sendMessageToBoundChannel(channelId, message) {
+		this.client.channels
+			.fetch(channelId)
+			.then((channel) => {
+				channel.send(message);
+			})
+			.catch((err) => {
+				console.log("Error sending message to bound channel:", err);
+			});
 	}
 }
 
