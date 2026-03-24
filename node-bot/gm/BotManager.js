@@ -60,7 +60,7 @@ class BotManager {
 		this.wss.sendStatusUpdate(this.getStatus());
 	}
 
-	startServer(botId, serverIp, serverPort, steam, token) {
+	startServer(botId, serverIp, serverPort, steam, token, discordChannelId) {
 		this.runningServers[botId] = new RustPlusBot(
 			botId,
 			serverIp,
@@ -68,6 +68,7 @@ class BotManager {
 			steam,
 			token,
 			this,
+			discordChannelId,
 		);
 		this.sendStatusUpdate();
 	}
@@ -80,6 +81,7 @@ class BotManager {
 			steam,
 			token,
 			this,
+			"",
 		);
 		this.sendStatusUpdate();
 		return this.runningServers[botId].getServerName();
@@ -151,6 +153,7 @@ class BotManager {
 	}
 
 	bindChannelToBot(botId, channelId) {
+		this.rest.bindChannelToBot(botId, channelId);
 		this.runningServers[botId].setDiscordChannel(channelId);
 	}
 

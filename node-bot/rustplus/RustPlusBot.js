@@ -21,13 +21,22 @@ class RustPlusBot {
 	size = 0;
 	teamInfo;
 
-	constructor(botId, server, port, playerId, playerToken, botManager) {
+	constructor(
+		botId,
+		server,
+		port,
+		playerId,
+		playerToken,
+		botManager,
+		discordChannelId,
+	) {
 		this.botId = botId;
 		this.server = server;
 		this.port = port;
 		this.playerId = playerId;
 		this.playerToken = playerToken;
 		this.botManager = botManager;
+		this.discordChannel = discordChannelId;
 		this.rustplus = new RustPlus(server, port, playerId, playerToken);
 
 		//this.serverTracker = new ServerTracker(this)

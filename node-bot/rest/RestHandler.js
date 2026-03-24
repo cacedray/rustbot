@@ -331,6 +331,40 @@ class RestHandler {
 				throw err;
 			});
 	}
+
+	bindChannelToBot(botId, channelId) {
+		if (!this.token) {
+			return Promise.reject(new Error("No backend token available"));
+		}
+
+		return fetch(
+			url +
+				"/bots/addDiscordChannel?botId=" +
+				botId +
+				"&discordChannelId=" +
+				channelId,
+			{
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer " + this.token,
+				},
+			},
+		)
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return res.text();
+			})
+			.then((data) => {
+				return data;
+			})
+			.catch((err) => {
+				console.log(err);
+				throw err;
+			});
+	}
 }
 
 module.exports = RestHandler;
