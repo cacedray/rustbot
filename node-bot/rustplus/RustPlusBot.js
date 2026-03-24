@@ -220,7 +220,7 @@ class RustPlusBot {
 
 	sendTeamMessage(message) {
 		this.rustplus.sendTeamMessage(message);
-		this.botManager.sendMessageToBoundChannels(this.channelId, message);
+		this.botManager.sendMessageToBoundChannels(this.discordChannel, message);
 	}
 
 	initMapMarkers() {
