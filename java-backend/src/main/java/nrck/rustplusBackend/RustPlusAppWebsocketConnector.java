@@ -5,6 +5,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.websocket.*;
 import nrck.rustplusBackend.service.CacheService;
 import nrck.rustplusBackend.service.RustPlusService;
+import nrck.rustplusBackend.service.UserService;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -24,10 +25,12 @@ public class RustPlusAppWebsocketConnector {
     private final RustPlusService rustplusService;
     private boolean connecting = false;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final UserService userService;
 
-    public RustPlusAppWebsocketConnector(RustPlusService rustplusService, BackendConfig.BotConfig botConfig) {
+    public RustPlusAppWebsocketConnector(RustPlusService rustplusService, BackendConfig.BotConfig botConfig, UserService userService) {
         this.rustplusService = rustplusService;
         this.botConfig = botConfig;
+        this.userService = userService;
     }
 
     @PostConstruct
@@ -60,6 +63,7 @@ public class RustPlusAppWebsocketConnector {
     public void onOpen(Session session) {
         System.out.println("RPA Connector: Connected!");
         rustplusService.getRunningBots().forEach(rustplusService::startBot);
+        userService.getFCMUser().forEach(userService::startFCMListener);
         this.userSession = session;
     }
 

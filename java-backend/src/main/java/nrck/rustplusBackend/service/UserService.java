@@ -16,6 +16,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -26,13 +27,15 @@ public class UserService {
     private final RegisterTokenService registerTokenService;
     private final UserRepository userRepository;
     private final RustPlusCredentialsRepository rustPlusCredentialsRepository;
+    private final CacheService cacheService;
 
-    public UserService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, RegisterTokenService registerTokenService, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository) {
+    public UserService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, RegisterTokenService registerTokenService, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository, CacheService cacheService) {
         this.botConfig = botConfig;
         this.restTemplate = restTemplate;
         this.registerTokenService = registerTokenService;
         this.userRepository = userRepository;
         this.rustPlusCredentialsRepository = rustPlusCredentialsRepository;
+        this.cacheService = cacheService;
     }
 
     public String generateRegistrationToken(Authentication authentication) {
@@ -88,9 +91,19 @@ public class UserService {
             return rustPlusCredentialsRepository.findById(user.getCredId()).map(credentials -> {
                 FCMCredentials fcm = new FCMCredentials(credentials, user.getId());
                 String res = restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen", fcm, String.class);
+                cacheService.addFcmUser(user.getId());
                 return ResponseEntity.ok(res);
             }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
+
+    public void startFCMListener(String userId) {
+        userRepository.findById(userId).ifPresent(user -> {
+            rustPlusCredentialsRepository.findById(user.getCredId()).ifPresent(credentials -> {
+                FCMCredentials fcm = new FCMCredentials(credentials, userId);
+                String res = restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen", fcm, String.class);
+            });
+        });
     }
 
     public ResponseEntity<RustPlusCredentials> getFcmCred(Authentication authentication) {
@@ -107,5 +120,9 @@ public class UserService {
 
         String res = restTemplate.getForObject(botConfig.REST_URL() + "/user" + "/getFCMState?userId=" + usrDetails.getId(), String.class);
         return ResponseEntity.ok(res);
+    }
+
+    public List<String> getFCMUser() {
+        return cacheService.getRunningFcmUsers();
     }
 }
