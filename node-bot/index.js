@@ -37,7 +37,7 @@ const client = new Client({
 	],
 });
 
-const bot = new DiscordBot(client, process.env.DISCORD_TOKEN);
+const bot = new DiscordBot(client, process.env.DISCORD_TOKEN, botManager);
 
 bot.startup();
 

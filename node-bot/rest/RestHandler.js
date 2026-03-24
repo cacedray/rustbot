@@ -1,210 +1,255 @@
-const express = require('express');
-const cors = require('cors');
+const express = require("express");
+const cors = require("cors");
 
-const addServerRoute = require('./routes/bots')
-const addUserRoute = require('./routes/user')
+const addServerRoute = require("./routes/bots");
+const addUserRoute = require("./routes/user");
 
 const username = process.env.BACKEND_USERNAME;
 const password = process.env.BACKEND_PASSWORD;
 const url = process.env.BACKEND_URL;
 const port = process.env.APPLICATION_PORT;
 
-class RestHandler {    
+class RestHandler {
+	token;
+	tokenRefreshInterval = process.env.TOKEN_REFRESH_INTERVAL_HOURS
+		? parseInt(process.env.TOKEN_REFRESH_INTERVAL_HOURS) * 60 * 60 * 1000
+		: 23 * 60 * 60 * 1000; // default 23 hours
+	tokenRefreshTimer = null;
 
-    token
-    tokenRefreshInterval = process.env.TOKEN_REFRESH_INTERVAL_HOURS ? parseInt(process.env.TOKEN_REFRESH_INTERVAL_HOURS) * 60 * 60 * 1000 : 23 * 60 * 60 * 1000; // default 23 hours
-    tokenRefreshTimer = null;
+	constructor(botManager) {
+		this.botManager = botManager;
+		this.app = express();
+		//TODO: CHANGE TO LOCALHOST WHEN DEPLOY
+		this.app.use(cors({ origin: "*" }));
+		this.app.use(express.json());
+		this.createRoutes();
+		this.startListen(port);
+		this.connectBackend().then(() => {
+			this.startTokenRefreshTimer();
+		});
+		this.botManager.setRest(this);
+	}
 
-    constructor(botManager) {
-        this.botManager = botManager
-        this.app = express()
-        //TODO: CHANGE TO LOCALHOST WHEN DEPLOY
-        this.app.use(cors({ origin: '*', }));
-        this.app.use(express.json())
-        this.createRoutes()
-        this.startListen(port)
-        this.connectBackend().then(() => {
-            this.startTokenRefreshTimer();
-        });
-        this.botManager.setRest(this);
-    }
+	createRoutes() {
+		this.app.use("/bots", addServerRoute(this.botManager));
+		this.app.use("/user", addUserRoute(this.botManager));
+	}
 
-    createRoutes() {
-        this.app.use('/bots', addServerRoute(this.botManager))
-        this.app.use('/user', addUserRoute(this.botManager))
-    }
+	startListen(port) {
+		this.app.listen(port, () => {
+			console.log(`Botmanger Api active at Port ${port}`);
+		});
+	}
 
-    startListen(port) {
-        this.app.listen(port, () => {
-            console.log(`Botmanger Api active at Port ${port}`);
-        })
-    }
+	connectBackend() {
+		return new Promise((resolve) => {
+			this.attemptLogin((token) => {
+				resolve(token);
+				this.startTokenRefreshTimer();
+			});
+		});
+	}
 
-    connectBackend() {
-        return new Promise(resolve => {
-            this.attemptLogin(token => {
-                resolve(token);
-                this.startTokenRefreshTimer();
-            });
-        });
-    }
+	attemptLogin(resolve) {
+		fetch(url + "/auth/login", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ username, password }),
+		})
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return res.json();
+			})
+			.then((data) => {
+				if (data && data.token) {
+					this.token = data.token;
+					resolve(this.token);
+				} else {
+					throw new Error("No token in response");
+				}
+			})
+			.catch((err) => {
+				console.warn(
+					"⚠️ Backend not available, retrying in 5s...",
+					err.message,
+				);
+				setTimeout(() => this.attemptLogin(resolve), 5000);
+			});
+	}
 
-    attemptLogin(resolve) {
-        fetch(url + "/auth/login", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username, password })
-        }).then(res => {
-            if (!res.ok) {
-                throw new Error(`HTTP ${res.status}`);
-            }
-            return res.json();
-        }).then(data => {
-            if (data && data.token) {
-                this.token = data.token;
-                resolve(this.token);
-            } else {
-                throw new Error("No token in response");
-            }
-        }).catch(err => {
-            console.warn("⚠️ Backend not available, retrying in 5s...", err.message);
-            setTimeout(() => this.attemptLogin(resolve), 5000);
-        })
-    }
+	startTokenRefreshTimer() {
+		if (this.tokenRefreshTimer) {
+			clearTimeout(this.tokenRefreshTimer);
+		}
+		this.tokenRefreshTimer = setTimeout(() => {
+			this.refreshToken();
+		}, this.tokenRefreshInterval);
+	}
 
-    startTokenRefreshTimer() {
-        if (this.tokenRefreshTimer) {
-            clearTimeout(this.tokenRefreshTimer);
-        }
-        this.tokenRefreshTimer = setTimeout(() => {
-            this.refreshToken();
-        }, this.tokenRefreshInterval);
-    }
+	refreshToken() {
+		this.attemptLogin((token) => {
+			this.token = token;
+			console.log("JWT token refreshed.");
+			this.startTokenRefreshTimer();
+		});
+	}
 
-    refreshToken() {
-        this.attemptLogin(token => {
-            this.token = token;
-            console.log("JWT token refreshed.");
-            this.startTokenRefreshTimer();
-        });
-    }
+	addDevice(botId, deviceId, deviceName) {
+		if (!this.token) {
+			return;
+		}
 
+		this.RustDevice = {
+			deviceId,
+			deviceName,
+		};
 
-    addDevice(botId, deviceId, deviceName) {
-        if (!this.token) {
-            return;
-        } 
+		fetch(url + "/bots/addDevice?botId=" + botId, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: "Bearer " + this.token,
+			},
+			body: JSON.stringify(this.RustDevice),
+		})
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return res.text();
+			})
+			.then((data) => {
+				return data;
+			})
+			.catch((err) => {
+				console.log(err.message);
+			});
+	}
 
-        this.RustDevice = {
-            deviceId,
-            deviceName
-        }
+	addBotFromFCM(ip, port, steam, token, userId) {
+		if (!this.token) {
+			return;
+		}
 
-        fetch(url + "/bots/addDevice?botId=" + botId, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": 'Bearer ' + this.token 
-            },
-            body: JSON.stringify(this.RustDevice)
-            
-        }).then(res => {
-            if (!res.ok) {
-                throw new Error(`HTTP ${res.status}`);
-            }
-            return res.text();
-        }).then(data => {
-            return data
-        }).catch(err => {
-            console.log(err.message)
-        })
-    }
+		this.bot = {
+			ip,
+			port,
+			steam,
+			token,
+		};
 
-    addBotFromFCM(ip, port, steam, token, userId) {
-        if (!this.token) {
-            return;
-        } 
+		fetch(url + "/bots/newFromFCM?userId=" + userId, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: "Bearer " + this.token,
+			},
+			body: JSON.stringify(this.bot),
+		})
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return res.text();
+			})
+			.then((data) => {
+				return data;
+			})
+			.catch((err) => {
+				console.log(err.message);
+			});
+	}
 
-        this.bot = {
-            ip,
-            port,
-            steam,
-            token
-        }
+	getDevices(botId) {
+		if (!this.token) {
+			return;
+		}
 
-        fetch(url + "/bots/newFromFCM?userId=" + userId, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": 'Bearer ' + this.token 
-            },
-            body: JSON.stringify(this.bot)
-            
-        }).then(res => {
-            if (!res.ok) {
-                throw new Error(`HTTP ${res.status}`);
-            }
-            return res.text();
-        }).then(data => {
-            return data
-        }).catch(err => {
-            console.log(err.message)
-        })
-    
-    }
+		return fetch(url + "/bots/getDevices?botId=" + botId, {
+			method: "GET",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: "Bearer " + this.token,
+			},
+		})
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return res.json();
+			})
+			.then((data) => {
+				return data;
+			})
+			.catch((err) => {
+				console.log(err.message);
+			});
+	}
 
+	sendNameUpdate(botId, servername) {
+		if (!this.token) {
+			return;
+		}
 
-    getDevices(botId) {
-        if (!this.token) {
-            return;
-        }
-        
-        return fetch(url + "/bots/getDevices?botId=" + botId, {
-            method: "GET",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": 'Bearer ' + this.token 
-            }
-        }).then(res => {
-            if (!res.ok) {
-                throw new Error(`HTTP ${res.status}`);
-            }
-            return res.json();
-        }).then(data => {
-            return data
-        }).catch(err => {
-            console.log(err.message)
-        })
-    }
+		this.NameObj = {
+			servername,
+		};
 
-    sendNameUpdate(botId, servername) {
-        if (!this.token) {
-            return;
-        }
+		fetch(url + "/bots/updateName?botId=" + botId, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: "Bearer " + this.token,
+			},
+			body: JSON.stringify(this.NameObj),
+		})
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return res.text();
+			})
+			.then((data) => {
+				return data;
+			})
+			.catch((err) => {
+				console.log(err);
+			});
+	}
 
-        this.NameObj = {
-            servername
-        }
+	pairAccount(discordId, username) {
+		if (!this.token) {
+			return;
+		}
 
-        fetch(url + "/bots/updateName?botId=" + botId, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": 'Bearer ' + this.token 
-            },
-            body: JSON.stringify(this.NameObj)
-            
-        }).then(res => {
-            if (!res.ok) {
-                throw new Error(`HTTP ${res.status}`);
-            }
-            return res.text();
-        }).then(data => {
-            return data
-        }).catch(err => {
-            console.log(err)
-        })
-    }
+		this.discordPair = {
+			discordId,
+			username,
+		};
+
+		fetch(url + "/discord/pairAccount", {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: "Bearer " + this.token,
+			},
+			body: JSON.stringify(this.discordPair),
+		})
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return res.text();
+			})
+			.then((data) => {
+				return data;
+			})
+			.catch((err) => {
+				console.log(err);
+			});
+	}
 }
 
 module.exports = RestHandler;

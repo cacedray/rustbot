@@ -2,16 +2,18 @@ require("dotenv").config();
 const DiscordBotCommands = require("./commands/DiscordBotCommands.js");
 
 class DiscordBot {
-	constructor(client, token) {
+	constructor(client, token, botManager) {
 		this.client = client;
 		this.token = token;
+		this.botManager = botManager;
+		this.rest = this.botManager.rest;
 	}
 
 	startup() {
 		this.client.login(this.token);
 		this.client.on("ready", () => {
 			console.log("Discord bot has started.");
-			this.botCommands = new DiscordBotCommands(this.client);
+			this.botCommands = new DiscordBotCommands(this.client, this.botManager);
 			this.listenToMessages();
 		});
 	}

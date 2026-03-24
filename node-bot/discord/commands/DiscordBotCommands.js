@@ -1,6 +1,7 @@
 class DiscordBotCommands {
-	constructor(client) {
+	constructor(client, botManager) {
 		this.client = client;
+		this.botManager = botManager;
 	}
 
 	execute(args, message) {
@@ -11,13 +12,17 @@ class DiscordBotCommands {
 
 	handleCommand(args, message) {
 		const command = args[0];
+		const subcommand = args[1];
 
 		switch (command) {
-			case "bot":
-				this.newBot(args);
+			case "pairAccount":
+				this.pairAccount(message, subcommand);
 				break;
 			case "test":
 				this.test(message);
+				break;
+			case "bind":
+				this.bind(message);
 				break;
 			default:
 				break;
@@ -38,6 +43,24 @@ class DiscordBotCommands {
 				console.log("Error sending message:", err);
 			});
 	}
+
+	pairAccount(message, username) {
+		this.botManager.rest
+			.pairAccount(message.author.id, username)
+			.then((data) => {});
+	}
 }
+
+/*
+	Discord !connect "discordConnectToken" for now querrying user name and adding token gen after
+
+	Backend: saves the discord user in the ConnectedUser (maybe the GuildID too, if needed to know the discord server)
+
+	Discord: !bind "ServerName or ServerIP"
+	Backend: finds the fitting botID (Maybe active Discord sessions list needed for app restarts)
+
+
+
+*/
 
 module.exports = DiscordBotCommands;
