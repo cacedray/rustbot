@@ -1,7 +1,8 @@
 class RustCommandHandler {
-	constructor(rustplus, rustBot) {
+	constructor(rustplus, rustBot, botManager) {
 		this.rustBot = rustBot;
 		this.rustplus = rustplus;
+		this.botManager = botManager;
 	}
 
 	handleTeamMessage(message, discordChannel) {
