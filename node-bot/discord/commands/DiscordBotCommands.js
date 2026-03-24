@@ -22,7 +22,8 @@ class DiscordBotCommands {
 				this.test(message);
 				break;
 			case "bind":
-				this.bind(message, subcommand);
+				const servername = message.content.slice("!bind ".length).trim();
+				this.bind(message, servername);
 				break;
 			default:
 				break;
