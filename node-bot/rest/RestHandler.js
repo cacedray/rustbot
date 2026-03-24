@@ -293,6 +293,44 @@ class RestHandler {
 				throw err;
 			});
 	}
+
+	getBotIdbyServerIpAndUserId(bodyJson, userId) {
+		if (!this.token) {
+			return Promise.reject(new Error("No backend token available"));
+		}
+
+		return fetch(
+			url +
+				"/bots/getIdByServerAndUserId?serverIp=" +
+				encodeURIComponent(bodyJson.ip) +
+				"&userId=" +
+				userId,
+			{
+				method: "GET",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer " + this.token,
+				},
+			},
+		)
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				const contentType = res.headers.get("content-type") || "";
+				if (contentType.includes("application/json")) {
+					return res.json();
+				}
+				return res.text();
+			})
+			.then((data) => {
+				return data;
+			})
+			.catch((err) => {
+				console.log(err);
+				throw err;
+			});
+	}
 }
 
 module.exports = RestHandler;

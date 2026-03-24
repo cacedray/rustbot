@@ -157,6 +157,15 @@ class BotManager {
 	sendMessageToBoundChannels(channelId, message) {
 		this.discord.sendMessageToBoundChannel(channelId, message);
 	}
+
+	sendAlarm(message, bodyJson, userId) {
+		this.rest.getBotIdbyServerIpAndUserId(bodyJson, userId).then((botId) => {
+			const backendResponse =
+				typeof botId === "string" ? botId : JSON.stringify(botId);
+			console.log(`Sending alarm to ${backendResponse}`);
+			this.runningServers[botId].sendTeamMessage("Raid Alert: " + message);
+		});
+	}
 }
 
 module.exports = BotManager;

@@ -29,15 +29,30 @@ class FCMListener {
 		return client;
 	}
 
-	handeFCMEvents(data, userId) {}
-
-	autoPairServer(data, userId) {
+	handeFCMEvents(data, userId) {
 		const appDataMap = Object.fromEntries(
 			data.appData.map((item) => [item.key, item.value]),
 		);
 
-		if (appDataMap["gcm.notification.android_channel_id"] === "pairing") {
-			console.log("Auto pairing Rust server from FCM message...");
+		switch (appDataMap["gcm.notification.android_channel_id"]) {
+			case "pairing":
+				this.autoPairServer(data, userId, appDataMap);
+				break;
+			case "alarm":
+				this.handleAlarmNotification(data, userId, appDataMap);
+				break;
+			default:
+				break;
+		}
+	}
+
+	autoPairServer(data, userId, appDataMap) {
+		if (
+			appDataMap["title"] === "Smart Alarm" ||
+			appDataMap["title"] === "Smart Switch"
+		) {
+			return;
+		} else {
 			const body = JSON.parse(appDataMap["body"]);
 			const serverIp = body.ip;
 			const serverPort = body.port;
@@ -45,6 +60,12 @@ class FCMListener {
 			const token = body.playerToken;
 			this.botmanager.addBotFromFCM(serverIp, serverPort, steam, token, userId);
 		}
+	}
+
+	handleAlarmNotification(data, userId, appDataMap) {
+		const bodyJson = JSON.parse(appDataMap["body"]);
+
+		this.botmanager.sendAlarm(appDataMap["message"], bodyJson, userId);
 	}
 }
 
