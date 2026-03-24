@@ -47,7 +47,21 @@ class DiscordBotCommands {
 	pairAccount(message, username) {
 		this.botManager.rest
 			.pairAccount(message.author.id, username)
-			.then((data) => {});
+			.then((data) => {
+				const backendResponse =
+					typeof data === "string" ? data : JSON.stringify(data);
+				this.sendMessage(
+					`Account linked successfully: ${backendResponse}`,
+					message,
+				);
+			})
+			.catch((err) => {
+				console.log("pairAccount failed:", err);
+				this.sendMessage(
+					"Could not link account. Please try again in a moment.",
+					message,
+				);
+			});
 	}
 }
 

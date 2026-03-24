@@ -221,7 +221,7 @@ class RestHandler {
 
 	pairAccount(discordId, username) {
 		if (!this.token) {
-			return;
+			return Promise.reject(new Error("No backend token available"));
 		}
 
 		this.discordPair = {
@@ -229,7 +229,7 @@ class RestHandler {
 			username,
 		};
 
-		fetch(url + "/discord/pairAccount", {
+		return fetch(url + "/discord/pairAccount", {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
@@ -241,6 +241,10 @@ class RestHandler {
 				if (!res.ok) {
 					throw new Error(`HTTP ${res.status}`);
 				}
+				const contentType = res.headers.get("content-type") || "";
+				if (contentType.includes("application/json")) {
+					return res.json();
+				}
 				return res.text();
 			})
 			.then((data) => {
@@ -248,6 +252,7 @@ class RestHandler {
 			})
 			.catch((err) => {
 				console.log(err);
+				throw err;
 			});
 	}
 }
