@@ -1,18 +1,27 @@
 package nrck.rustplusBackend.controller;
 
-import org.springframework.http.HttpStatus;
+import nrck.rustplusBackend.model.DiscordPair;
+import nrck.rustplusBackend.service.DiscordService;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/discord")
 public class DiscordController {
 
-    @PostMapping("/")
-    public ResponseEntity<String> discord() {
-        return ResponseEntity.status(HttpStatus.CREATED).build();
+    private final DiscordService discordService;
+
+    public DiscordController(DiscordService discordService) {
+        this.discordService = discordService;
     }
 
+    @PostMapping("/pairAccount")
+    public ResponseEntity<String> pairAccount(@RequestBody DiscordPair discordPair) {
+        return discordService.pairAccount(discordPair.getUsername(), discordPair.getDiscordId());
+    }
+
+    @GetMapping
+    public ResponseEntity<String> getBotIdByName(String serverName, String discordId) {
+        return discordService.getBotIdByName(serverName, discordId);
+    }
 }

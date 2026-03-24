@@ -21,6 +21,7 @@ public class User {
     public String username;
     public String password;
     public String steamId;
+    public String discordId;
 
     public List<String> sharedBots;
     public List<GrantedAuthority> grantedAuthorities;
