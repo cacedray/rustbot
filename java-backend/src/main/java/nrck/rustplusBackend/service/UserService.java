@@ -91,7 +91,11 @@ public class UserService {
             return rustPlusCredentialsRepository.findById(user.getCredId()).map(credentials -> {
                 FCMCredentials fcm = new FCMCredentials(credentials, user.getId());
                 String res = restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen", fcm, String.class);
-                cacheService.addFcmUser(user.getId());
+                if (res.contains("on")) {
+                    cacheService.addFcmUser(user.getId());
+                } else if (res.contains("off")) {
+                    cacheService.removeFcmUser(user.getId());
+                }
                 return ResponseEntity.ok(res);
             }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
