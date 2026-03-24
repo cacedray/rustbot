@@ -300,4 +300,17 @@ public class RustPlusService {
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.notFound().build());
     }
+
+    public ResponseEntity<?> getIdByServerIpAndUserId(String serverIp, String userId) {
+        return userRepository.findById(userId).map(user -> {
+            String botId = user.getSharedBots().stream()
+                    .map(botRepository::findById)
+                    .flatMap(Optional::stream)
+                    .filter(bot -> bot.getIp().equals(serverIp))
+                    .map(RustPlusBot::getId)
+                    .findFirst()
+                    .orElse(null);
+            return ResponseEntity.ok(botId);
+        }).orElseGet(() -> ResponseEntity.notFound().build());
+    }
 }

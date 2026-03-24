@@ -74,6 +74,11 @@ public class BotController {
         return rustplusService.updateServerName(authentication, botId, rq.getServername());
     }
 
+    @GetMapping("/getIdByServerAndUserId")
+    public ResponseEntity<?> getIdByServerIpAndUserId(Authentication authentication, @RequestParam String serverIp, @RequestParam String userId) {
+        return rustplusService.getIdByServerIpAndUserId(serverIp, userId);
+    }
+
     @PostMapping("/addUser")
     public ResponseEntity<?> addUserToBot(
             Authentication authentication,
