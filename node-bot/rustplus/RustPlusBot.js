@@ -213,14 +213,13 @@ class RustPlusBot {
 	handleTeamCommands() {
 		this.rustplus.on("message", (message) => {
 			if (message.broadcast && message.broadcast.teamMessage) {
-				this.RustCommandHandler.handleTeamMessage(message);
+				this.RustCommandHandler.handleTeamMessage(message, this.discordChannel);
 			}
 		});
 	}
 
 	sendTeamMessage(message) {
 		this.rustplus.sendTeamMessage(message);
-		this.botManager.sendMessageToBoundChannels(this.discordChannel, message);
 	}
 
 	initMapMarkers() {

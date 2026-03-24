@@ -47,11 +47,11 @@ class FCMListener {
 	}
 
 	autoPairServer(data, userId, appDataMap) {
-		if (
-			appDataMap["title"] === "Smart Alarm" ||
-			appDataMap["title"] === "Smart Switch"
-		) {
+		if (appDataMap["title"] === "Smart Alarm") {
 			return;
+		} else if (appDataMap["title"] === "Smart Switch") {
+			const bodyJson = JSON.parse(appDataMap["body"]);
+			this.botmanager.sendSwitchInfo(bodyJson, userId);
 		} else {
 			const body = JSON.parse(appDataMap["body"]);
 			const serverIp = body.ip;
