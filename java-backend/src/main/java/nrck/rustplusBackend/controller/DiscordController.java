@@ -20,7 +20,7 @@ public class DiscordController {
         return discordService.pairAccount(discordPair.getUsername(), discordPair.getDiscordId());
     }
 
-    @GetMapping
+    @GetMapping("/getIdByName")
     public ResponseEntity<String> getBotIdByName(@RequestParam String serverName, @RequestParam String discordId) {
         return discordService.getBotIdByName(serverName, discordId);
     }
