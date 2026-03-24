@@ -41,7 +41,7 @@ const bot = new DiscordBot(client, process.env.DISCORD_TOKEN, botManager);
 
 bot.startup();
 
-/*process.on("unhandledRejection", (reason, promise) => {
+process.on("unhandledRejection", (reason, promise) => {
 	console.error(
 		"Unhandled Rejection at:",
 		typeof promise,
@@ -52,4 +52,4 @@ bot.startup();
 
 process.on("uncaughtException", (err) => {
 	console.error("Uncaught Exception thrown:", err);
-});*/
+});
