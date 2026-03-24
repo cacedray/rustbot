@@ -3,6 +3,7 @@ package nrck.rustplusBackend;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.websocket.*;
+import nrck.rustplusBackend.service.CacheService;
 import nrck.rustplusBackend.service.RustPlusService;
 import org.springframework.stereotype.Component;
 
@@ -58,6 +59,7 @@ public class RustPlusAppWebsocketConnector {
     @OnOpen
     public void onOpen(Session session) {
         System.out.println("RPA Connector: Connected!");
+        rustplusService.getRunningBots().forEach(rustplusService::startBot);
         this.userSession = session;
     }
 

@@ -29,13 +29,15 @@ public class RustPlusService {
     private final BotRepository botRepository;
     private final UserRepository userRepository;
     private final RustPlusEventHandler rustPlusEventHandler;
+    private final CacheService cacheService;
 
-    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler) {
+    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService) {
         this.botConfig = botConfig;
         this.restTemplate = restTemplate;
         this.botRepository = botRepository;
         this.userRepository = userRepository;
         this.rustPlusEventHandler = rustPlusEventHandler;
+        this.cacheService = cacheService;
     }
 
     public ResponseEntity<?> createNewBot(Authentication auth, RustPlusBot bot) {
@@ -135,13 +137,22 @@ public class RustPlusService {
     public ResponseEntity<?> startBot(Authentication auth, String botId) {
         return hasBotAccessNew(auth, botId).map(bot -> {
             String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
+            cacheService.addRunningBot(botId);
             return ResponseEntity.ok(response);
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    //For starting cached bots on bot manager restart
+    public void startBot(String botId) {
+        botRepository.findById(botId).ifPresent(bot -> {
+            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
+        });
     }
 
     public ResponseEntity<?> stopBot(Authentication auth, String botId) {
         return hasBotAccessNew(auth, botId).map(bot -> {
             String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/stop?botId=" + bot.getId(),"", String.class);
+            cacheService.removeBot(botId);
             return ResponseEntity.ok(response);
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -320,5 +331,9 @@ public class RustPlusService {
             botRepository.save(bot);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    public List<String> getRunningBots() {
+        return cacheService.getRunningBots();
     }
 }
