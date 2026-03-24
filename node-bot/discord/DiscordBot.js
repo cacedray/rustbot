@@ -45,8 +45,10 @@ class DiscordBot {
 
 	listenToMessages() {
 		this.client.on("messageCreate", (message) => {
+			console.log("Message received:", message.content);
 			if (!message.content.startsWith("!") || message.author.bot) return;
 
+			console.log("Processing command:", message.content);
 			const args = message.content.slice(1).trim().split(/ +/);
 
 			this.botCommands.execute(args, message);

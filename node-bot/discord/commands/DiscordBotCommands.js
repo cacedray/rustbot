@@ -4,13 +4,13 @@ class DiscordBotCommands {
 	}
 
 	execute(args, message) {
-		if (args.length > 1) {
+		if (args.length >= 1) {
 			this.handleCommand(args, message);
 		}
 	}
 
 	handleCommand(args, message) {
-		const command = args[1];
+		const command = args[0];
 
 		switch (command) {
 			case "bot":
@@ -24,13 +24,19 @@ class DiscordBotCommands {
 		}
 	}
 
-	test() {
+	test(message) {
 		this.sendMessage("RustPlusBot now connected!", message);
 	}
 
 	sendMessage(content, message) {
 		const channel = this.client.channels.fetch(message.channelId);
-		channel.send(content);
+		channel
+			.then((ch) => {
+				ch.send(content);
+			})
+			.catch((err) => {
+				console.log("Error sending message:", err);
+			});
 	}
 }
 
