@@ -7,6 +7,7 @@ class RustCommandHandler {
 
 	handleTeamMessage(message, discordChannel) {
 		let commandMessage = message.broadcast.teamMessage.message.message;
+		console.log("Received team message:", message.broadcast.teamMessage);
 		if (discordChannel) {
 			this.botManager.sendMessageToBoundChannels(
 				discordChannel,
