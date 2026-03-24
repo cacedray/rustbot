@@ -21,7 +21,7 @@ public class DiscordController {
     }
 
     @GetMapping
-    public ResponseEntity<String> getBotIdByName(String serverName, String discordId) {
+    public ResponseEntity<String> getBotIdByName(@RequestParam String serverName, @RequestParam String discordId) {
         return discordService.getBotIdByName(serverName, discordId);
     }
 }
