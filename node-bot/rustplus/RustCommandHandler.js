@@ -6,11 +6,13 @@ class RustCommandHandler {
 	}
 
 	handleTeamMessage(message, discordChannel) {
-		if (discordChannel) {
-			this.botManager.sendMessageToBoundChannels(discordChannel, message);
-		}
-
 		let commandMessage = message.broadcast.teamMessage.message.message;
+		if (discordChannel) {
+			this.botManager.sendMessageToBoundChannels(
+				discordChannel,
+				commandMessage,
+			);
+		}
 		const parts = commandMessage.split(/\s+/);
 
 		const baseCommand = parts[0].toLowerCase();
