@@ -22,7 +22,7 @@ class DiscordBotCommands {
 				this.test(message);
 				break;
 			case "bind":
-				this.bind(message);
+				this.bind(message, subcommand);
 				break;
 			default:
 				break;
@@ -59,6 +59,24 @@ class DiscordBotCommands {
 				console.log("pairAccount failed:", err);
 				this.sendMessage(
 					"Could not link account. Please try again in a moment.",
+					message,
+				);
+			});
+	}
+
+	bind(message, servername) {
+		this.botManager.rest
+			.getBotIdByServerNameAndDiscordId(servername, message.author.id)
+			.then((botId) => {
+				const backendResponse =
+					typeof botId === "string" ? botId : JSON.stringify(botId);
+				this.sendMessage(`Channel being bound to ${backendResponse}`, message);
+				//HERE BOTMANAGER CONN TO BOT ITSELF
+			})
+			.catch((err) => {
+				console.log("bind failed:", err);
+				this.sendMessage(
+					"Could not bind to server. Please try again in a moment.",
 					message,
 				);
 			});
