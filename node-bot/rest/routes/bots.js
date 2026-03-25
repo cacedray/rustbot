@@ -17,7 +17,6 @@ module.exports = function (botManager) {
 	});
 
 	router.post("/start", (req, res) => {
-		console.log("BOT START REQUEST");
 		const { id, ip, port, steam, token, discordChannelId } = req.body;
 		if (!id || !ip || !port || !steam || !token) {
 			return res.status(400).json({ error: "Incomplete Json/Bot data" });

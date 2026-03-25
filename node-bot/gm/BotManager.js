@@ -70,6 +70,7 @@ class BotManager {
 			this,
 			discordChannelId,
 		);
+		console.log("started bot");
 		this.sendStatusUpdate();
 	}
 
