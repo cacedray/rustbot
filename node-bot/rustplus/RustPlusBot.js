@@ -39,7 +39,6 @@ class RustPlusBot {
 		this.discordChannel = discordChannelId;
 		this.rustplus = new RustPlus(server, port, playerId, playerToken);
 
-		//this.serverTracker = new ServerTracker(this)
 		this.RustCommandHandler = new RustCommandHandler(
 			this.rustplus,
 			this,

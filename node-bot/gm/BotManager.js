@@ -70,7 +70,6 @@ class BotManager {
 			this,
 			discordChannelId,
 		);
-		console.log("started bot");
 		this.sendStatusUpdate();
 	}
 
@@ -99,7 +98,6 @@ class BotManager {
 	}
 
 	getServerName(botId) {
-		console.log(this.runningServers[botId].serverName);
 		return this.runningServers[botId].serverName;
 	}
 
@@ -166,7 +164,6 @@ class BotManager {
 		this.rest.getBotIdbyServerIpAndUserId(bodyJson, userId).then((botId) => {
 			const backendResponse =
 				typeof botId === "string" ? botId : JSON.stringify(botId);
-			console.log(`Sending alarm to ${backendResponse}`);
 			this.runningServers[botId].sendTeamMessage("Raid Alert: " + message);
 		});
 	}
@@ -175,7 +172,6 @@ class BotManager {
 		this.rest.getBotIdbyServerIpAndUserId(bodyJson, userId).then((botId) => {
 			const backendResponse =
 				typeof botId === "string" ? botId : JSON.stringify(botId);
-			console.log(`Sending switch info to ${backendResponse}`);
 			this.runningServers[botId].sendTeamMessage(
 				`Smart Switch Pairing with id: ${bodyJson.entityId}`,
 			);

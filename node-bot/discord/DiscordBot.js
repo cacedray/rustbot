@@ -13,37 +13,9 @@ class DiscordBot {
 	startup() {
 		this.client.login(this.token);
 		this.client.on("ready", () => {
-			console.log("Discord bot has started.");
 			this.botCommands = new DiscordBotCommands(this.client, this.botManager);
 			this.listenToMessages();
 		});
-	}
-
-	checkForChannel() {
-		const channelName = "rustplusbot";
-		const guild = this.client.guilds.cache.first();
-
-		this.channel = guild.channels.cache.find(
-			(ch) =>
-				ch.name.toLowerCase() === channelName.toLowerCase() && ch.type === 0,
-		);
-
-		if (this.channel === undefined) {
-			this.createChannel(guild, channelName);
-		}
-	}
-
-	createChannel(guild, channelName) {
-		try {
-			this.channel = guild.channels.create({
-				name: channelName,
-				type: 0,
-				reason: "The bots channels wasnt created yet",
-			});
-			console.log("Bot channel created.");
-		} catch {
-			console.log("Error creating bot channel!");
-		}
 	}
 
 	listenToMessages() {

@@ -10,10 +10,6 @@ class FCMListener {
 		const client = new PushReceiverClient(androidId, securityToken, []);
 
 		client.on("ON_DATA_RECEIVED", (data) => {
-			const timestamp = new Date().toLocaleString();
-			console.log("\x1b[32m%s\x1b[0m", `[${timestamp}] Notification Received`);
-			console.log(data);
-			//this.autoPairServer(data, userId);
 			this.handeFCMEvents(data, userId);
 		});
 
@@ -36,17 +32,17 @@ class FCMListener {
 
 		switch (appDataMap["gcm.notification.android_channel_id"]) {
 			case "pairing":
-				this.autoPairServer(data, userId, appDataMap);
+				this.pairingAction(userId, appDataMap);
 				break;
 			case "alarm":
-				this.handleAlarmNotification(data, userId, appDataMap);
+				this.handleAlarmNotification(userId, appDataMap);
 				break;
 			default:
 				break;
 		}
 	}
 
-	autoPairServer(data, userId, appDataMap) {
+	pairingAction(userId, appDataMap) {
 		if (appDataMap["title"] === "Smart Alarm") {
 			return;
 		} else if (appDataMap["title"] === "Smart Switch") {
@@ -54,17 +50,18 @@ class FCMListener {
 			this.botmanager.sendSwitchInfo(bodyJson, userId);
 		} else {
 			const body = JSON.parse(appDataMap["body"]);
-			const serverIp = body.ip;
-			const serverPort = body.port;
-			const steam = body.playerId;
-			const token = body.playerToken;
-			this.botmanager.addBotFromFCM(serverIp, serverPort, steam, token, userId);
+			this.botmanager.addBotFromFCM(
+				body.ip,
+				body.port,
+				body.playerId,
+				body.playerToken,
+				userId,
+			);
 		}
 	}
 
-	handleAlarmNotification(data, userId, appDataMap) {
+	handleAlarmNotification(userId, appDataMap) {
 		const bodyJson = JSON.parse(appDataMap["body"]);
-
 		this.botmanager.sendAlarm(appDataMap["message"], bodyJson, userId);
 	}
 }
