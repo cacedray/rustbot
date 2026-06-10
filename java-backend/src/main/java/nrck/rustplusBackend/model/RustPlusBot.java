@@ -1,0 +1,63 @@
+package nrck.rustplusBackend.model;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+
+@Getter @Setter
+@AllArgsConstructor
+@Document(collection = "rustplusbots")
+public class RustPlusBot {
+
+    @Id
+    String id;
+    String name;
+    String ip;
+    String port;
+    String steam;
+    String token;
+    String discordChannelId;
+
+    @JsonIgnore
+    List<String> allowedUsers;
+    @JsonIgnore
+    String ownerId;
+    @JsonIgnore
+    String ownerName;
+    @JsonIgnore
+    HashMap<String, String> devices;
+
+    public void addAllowedUser(String allowedUser) {
+        this.allowedUsers.add(allowedUser);
+    }
+
+    public void removeAllowedUser(String allowedUser) {
+        this.allowedUsers.remove(allowedUser);
+    }
+
+    public boolean hasAccess(String usrId) {
+        return allowedUsers.contains(usrId) || ownerId.equals(usrId);
+    }
+
+    public boolean isBotOwner(String usrId) {
+        return usrId.equals(ownerId);
+    }
+
+    public void addDevice(RustDevice device) {
+        if (devices == null) {
+            devices = new HashMap<>();
+        }
+        devices.put(device.deviceId, device.deviceName);
+    }
+
+    public void updateServername(String serverName) {
+        this.name = serverName;
+    }
+}

@@ -1,0 +1,105 @@
+package nrck.rustplusBackend.controller;
+
+import nrck.rustplusBackend.model.RustDevice;
+import nrck.rustplusBackend.model.RustPlusBot;
+import nrck.rustplusBackend.model.ServerNameRequest;
+import nrck.rustplusBackend.model.UserListResponse;
+import nrck.rustplusBackend.service.RustPlusService;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/bots")
+public class BotController {
+
+    private final RustPlusService rustplusService;
+
+    public BotController(RustPlusService rustplusService) {
+        this.rustplusService = rustplusService;
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<?> me(Authentication authentication) {
+        return ResponseEntity.ok("" + authentication.getPrincipal());
+    }
+
+    @GetMapping("/getAll")
+    public ResponseEntity<?> all(Authentication authentication) {
+        return rustplusService.getAll(authentication);
+    }
+
+    @PostMapping("/new")
+    public ResponseEntity<?> newBot(Authentication authentication, @RequestBody RustPlusBot bot) {
+        return rustplusService.createNewBot(authentication, bot);
+    }
+
+    @PostMapping("/newFromFCM")
+    public ResponseEntity<?> newFromFCM(Authentication authentication, @RequestBody RustPlusBot bot, @RequestParam String userId) {
+        return rustplusService.createNewBot(authentication, bot, userId);
+    }
+
+    @PostMapping("/start")
+    public ResponseEntity<?> startBot(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.startBot(authentication, botId);
+    }
+
+    @PostMapping("/stop")
+    public ResponseEntity<?> stopBot(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.stopBot(authentication, botId);
+    }
+
+    @PostMapping("/delete")
+    public ResponseEntity<?> deleteBot(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.deleteBot(authentication, botId);
+    }
+
+    @GetMapping("/user")
+    public ResponseEntity<UserListResponse> getUser(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.getUserIdsForBot(authentication, botId);
+    }
+
+    @PostMapping("/addDevice")
+    public ResponseEntity<?> addDevice(Authentication authentication, @RequestParam String botId, @RequestBody RustDevice device) {
+        return rustplusService.addDevice(authentication, botId, device);
+    }
+
+    @GetMapping("/getDevices")
+    public ResponseEntity<?> getDevices(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.getDevices(authentication, botId);
+    }
+
+    @PostMapping("/updateName")
+    public ResponseEntity<?> updateName(Authentication authentication, @RequestParam String botId, @RequestBody ServerNameRequest rq) {
+        return rustplusService.updateServerName(authentication, botId, rq.getServername());
+    }
+
+    @GetMapping("/getIdByServerAndUserId")
+    public ResponseEntity<?> getIdByServerIpAndUserId(Authentication authentication, @RequestParam String serverIp, @RequestParam String userId) {
+        return rustplusService.getIdByServerIpAndUserId(serverIp, userId);
+    }
+
+    @PostMapping("/addDiscordChannel")
+    public ResponseEntity<String> addDiscordChannel(Authentication authentication, @RequestParam String botId, @RequestParam String discordChannelId) {
+        return rustplusService.addDiscordChannel(botId, discordChannelId);
+    }
+
+    @PostMapping("/addUser")
+    public ResponseEntity<?> addUserToBot(
+            Authentication authentication,
+            @RequestParam String botId,
+            @RequestParam String username
+    ) {
+        return rustplusService.addUserToBot(authentication, botId, username);
+    }
+
+    @PostMapping("removeUser")
+    public ResponseEntity<?> deleteUserFromBot(
+            Authentication authentication,
+            @RequestParam String botId,
+            @RequestParam String username
+    ) {
+        return rustplusService.removeUserFromBot(authentication, botId, username);
+    }
+
+}

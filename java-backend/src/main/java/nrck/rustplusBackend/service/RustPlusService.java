@@ -1,0 +1,339 @@
+package nrck.rustplusBackend.service;
+
+import nrck.rustplusBackend.BackendConfig;
+import nrck.rustplusBackend.RustPlusEventHandler;
+import nrck.rustplusBackend.UsrDetails;
+import nrck.rustplusBackend.model.*;
+import nrck.rustplusBackend.repo.BotRepository;
+import nrck.rustplusBackend.repo.UserRepository;
+import org.bson.types.ObjectId;
+import org.springframework.context.event.EventListener;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+@Service
+public class RustPlusService {
+
+    private final BackendConfig.BotConfig botConfig;
+    private final RestTemplate restTemplate;
+    private final BotRepository botRepository;
+    private final UserRepository userRepository;
+    private final RustPlusEventHandler rustPlusEventHandler;
+    private final CacheService cacheService;
+
+    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService) {
+        this.botConfig = botConfig;
+        this.restTemplate = restTemplate;
+        this.botRepository = botRepository;
+        this.userRepository = userRepository;
+        this.rustPlusEventHandler = rustPlusEventHandler;
+        this.cacheService = cacheService;
+    }
+
+    public ResponseEntity<?> createNewBot(Authentication auth, RustPlusBot bot) {
+        UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
+        //TODO: Maybe check if bot is correct syntax
+
+        bot.setAllowedUsers(new ArrayList<>());
+        bot.setOwnerId(usrDetails.usrId());
+        bot.setOwnerName(usrDetails.getUsername());
+        bot.setId(new ObjectId().toString());
+
+        return userRepository.findById(usrDetails.usrId()).map(user -> {
+            user.addSharedBot(bot.getId());
+            botRepository.save(bot);
+            userRepository.save(user);
+
+            restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
+            //TODO: HERE ANTOHER WEBSOCKET EVENT INCASE THE ONE TRIGGRED BY BOT IS QUICKER (GLAUBE DUMM)
+
+            setServerName(bot.getId());
+
+            return ResponseEntity.ok().build();
+        }).orElse(ResponseEntity.notFound().build());
+    }
+
+    /**
+     * For Autoparing only callable by Server user
+     *
+     * @param auth auth
+     * @param bot bot
+     * @param userId userId of the user who created the bot
+     * @return just succes or not
+     */
+    public ResponseEntity<?> createNewBot(Authentication auth, RustPlusBot bot, String userId) {
+        UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
+        if (!usrDetails.getUsername().equals("server")) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+
+        return userRepository.findById(userId).map(user -> {
+            bot.setAllowedUsers(new ArrayList<>());
+            bot.setOwnerId(user.getId());
+            bot.setOwnerName(user.getUsername());
+            bot.setId(new ObjectId().toString());
+            user.addSharedBot(bot.getId());
+            botRepository.save(bot);
+            userRepository.save(user);
+
+            restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
+
+            setServerName(bot.getId());
+
+            return ResponseEntity.ok().build();
+
+        }).orElse(ResponseEntity.notFound().build());
+    }
+
+
+    public void setServerName(String botId) {
+        try {
+            Thread.sleep(2000);
+            String serverName = Objects.requireNonNull(restTemplate.getForObject(botConfig.REST_URL() + "/bots" + "/name?botId=" + botId, String.class)).replaceAll("^\"|\"$", "");
+            System.out.println(serverName);
+            botRepository.findById(botId).ifPresent(b -> {b.setName(serverName);botRepository.save(b);});
+
+        } catch (InterruptedException e) {
+            System.err.println("Server name could not be set");
+        }
+    }
+
+    //TODO: Trigger Websocket event for the added user if he has an active session
+    public ResponseEntity<String> addUserToBot(Authentication auth, String botId, String username) {
+        UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
+        return isBotOwner(auth, botId)
+                .map(bot -> userRepository.findByUsername(username).map(user -> {
+                    bot.addAllowedUser(user.getId());
+                    botRepository.save(bot);
+                    user.addSharedBot(botId);
+                    userRepository.save(user);
+                    return ResponseEntity.ok("success");
+                }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build()))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    //TODO: Trigger Websocket event for the added user if he has an active session
+    public ResponseEntity<String> removeUserFromBot(Authentication auth, String botId, String username) {
+        UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
+        return isBotOwner(auth, botId)
+                .map(bot -> userRepository.findByUsername(username).map(user -> {
+            bot.removeAllowedUser(user.getId());
+            botRepository.save(bot);
+            user.removeSharedBot(botId);
+            userRepository.save(user);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build()))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    public ResponseEntity<?> startBot(Authentication auth, String botId) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
+            cacheService.addRunningBot(botId);
+            return ResponseEntity.ok(response);
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    //For starting cached bots on bot manager restart
+    public void startBot(String botId) {
+        botRepository.findById(botId).ifPresent(bot -> {
+            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
+        });
+    }
+
+    public ResponseEntity<?> stopBot(Authentication auth, String botId) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/stop?botId=" + bot.getId(),"", String.class);
+            cacheService.removeBot(botId);
+            return ResponseEntity.ok(response);
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    public ResponseEntity<String> deleteBot(Authentication auth, String botId) {
+        return isBotOwner(auth, botId).map(bot -> {
+            //TODO: Send stop to js side if running
+            webSocketUpdate();
+            botRepository.deleteById(botId);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    //Check if usr is owner or in allowed user list
+    private Optional<RustPlusBot> hasBotAccessNew(Authentication auth, String botId) {
+        UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
+        return botRepository.findById(botId).filter(bot -> bot.hasAccess(usrDetails.usrId()));
+    }
+
+    private Optional<RustPlusBot> isBotOwner(Authentication auth, String botId) {
+        UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
+        return botRepository.findById(botId).filter(bot -> bot.isBotOwner(usrDetails.usrId()));
+    }
+
+    /*
+     * Gets all running bot. ->
+     */
+    public void handleBotUpdate(List<String> updates) {
+        rustPlusEventHandler.getAllConnectedUsers().forEach(username -> {
+            userRepository.findByUsername(username).ifPresent(user -> {
+                List<BotData> bots = new ArrayList<>();
+                user.getSharedBots().forEach(botId -> {
+                    botRepository.findById(botId).ifPresent(bot -> {
+                        List<String> addedUserNames = getAddedUsers(bot);
+                        bots.add(new BotData(bot, addedUserNames ,updates.contains(botId)));
+                    });
+                });
+                rustPlusEventHandler.sendStatusUpdateToUser(username, bots);
+            });
+        });
+
+    }
+
+    public ResponseEntity<?> getAll(Authentication authentication) {
+        UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
+        List<BotStatus> bots = new ArrayList<>();
+        final List<String> runningBots = getRunning();
+
+        userRepository.findByUsername(usrDetails.getUsername()).ifPresent(user -> {
+            user.getSharedBots().forEach(botId -> {
+                botRepository.findById(botId).ifPresent(bot -> {
+                    bots.add(new BotStatus(bot, runningBots.contains(bot.getId())));
+                });
+            });
+        });
+        return ResponseEntity.ok(bots);
+    }
+
+    private List<String> getAddedUsers(RustPlusBot rustPlusBot) {
+        List<String> addedUserNames = new ArrayList<>();
+        rustPlusBot.getAllowedUsers().forEach(userId -> {
+            userRepository.findById(userId).ifPresent(user -> {addedUserNames.add(user.getUsername());});
+        });
+        return addedUserNames;
+    }
+
+    public ResponseEntity<LoginResponse> loginResponse(String jwt, String username) {
+        List<BotData> bots = new ArrayList<>();
+        userRepository.findByUsername(username).ifPresent(user -> {
+            user.getSharedBots().forEach(botId -> {
+                botRepository.findById(botId).ifPresent(bot -> {
+                    List<String> addedUserNames = getAddedUsers(bot);
+                    bots.add(new BotData(bot, addedUserNames ,false));
+                });
+            });
+        });
+        return ResponseEntity.ok(new LoginResponse(jwt, username, bots));
+    }
+
+    public ResponseEntity<UserListResponse> getUserIdsForBot(Authentication authentication, String botId) {
+        UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
+
+        return botRepository.findById(botId).map(bot -> {
+            if (!bot.getOwnerId().equals(usrDetails.usrId())) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).<UserListResponse>build();
+            }
+            UserListResponse response = new UserListResponse();
+            bot.getAllowedUsers().forEach(userId -> {
+                userRepository.findById(userId)
+                        .ifPresent(user -> response.addUser(new UserResponse(user.getUsername(), user.getId())));
+            });
+            return ResponseEntity.ok(response);
+        }).orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    public ResponseEntity<String> addDevice(Authentication authentication, String botId, RustDevice device) {
+        return botRepository.findById(botId).map(bot -> {
+            bot.addDevice(device);
+            botRepository.save(bot);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    public ResponseEntity<?> getDevices(Authentication authentication, String botId) {
+        return botRepository.findById(botId)
+                .map(bot -> ResponseEntity.ok(bot.getDevices()))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    //Update All
+    private void webSocketUpdate() {
+        final List<String> runningBots = getRunning();
+        rustPlusEventHandler.getAllConnectedUsers().forEach(user -> {
+            final List<BotData> bots = new ArrayList<>();
+            userRepository.findByUsername(user).ifPresent(userObj -> {
+                userObj.getSharedBots().forEach(botId -> {
+                    botRepository.findById(botId).ifPresent(bot -> {
+                        List<String> addedUserNames = getAddedUsers(bot);
+                        bots.add(new BotData(bot, addedUserNames, runningBots.contains(bot.getId())));
+                    });
+                });
+            });
+            rustPlusEventHandler.sendStatusUpdateToUser(user, bots);
+
+        });
+    }
+
+    @EventListener
+    public void handleClientConnected(ClientConnectedEvent event) {
+        this.webSocketUpdate();
+    }
+
+
+    private List<String> getRunning() {
+        final List<String> runningBots = new ArrayList<>();
+        try {
+            List<String> runRes = restTemplate.exchange(
+                    botConfig.REST_URL() + "/bots/running",
+                    HttpMethod.GET,
+                    null,
+                    new ParameterizedTypeReference<List<String>>() {}
+            ).getBody();
+            assert runRes != null;
+            runningBots.addAll(runRes);
+        } catch (Exception e) {
+            System.err.println("Get all running bots failed");
+        }
+        return runningBots;
+    }
+
+    public ResponseEntity<?> updateServerName(Authentication authentication, String botId, String serverName) {
+        return botRepository.findById(botId).map(bot -> {
+            bot.updateServername(serverName);
+            botRepository.save(bot);
+            webSocketUpdate();
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    public ResponseEntity<?> getIdByServerIpAndUserId(String serverIp, String userId) {
+        return userRepository.findById(userId).map(user -> {
+            String botId = user.getSharedBots().stream()
+                    .map(botRepository::findById)
+                    .flatMap(Optional::stream)
+                    .filter(bot -> bot.getIp().equals(serverIp))
+                    .map(RustPlusBot::getId)
+                    .findFirst()
+                    .orElse(null);
+            return ResponseEntity.ok(botId);
+        }).orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    public ResponseEntity<String> addDiscordChannel(String botId, String discordChannelId) {
+        return botRepository.findById(botId).map(bot -> {
+            bot.setDiscordChannelId(discordChannelId);
+            botRepository.save(bot);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    public List<String> getRunningBots() {
+        return cacheService.getRunningBots();
+    }
+}
