@@ -35,6 +35,7 @@ public class RustPlusBot {
     HashMap<String, String> devices;
 
     public void addAllowedUser(String allowedUser) {
+        if (allowedUser.equals(ownerId) || allowedUsers.contains(allowedUser)) return;
         this.allowedUsers.add(allowedUser);
     }
 

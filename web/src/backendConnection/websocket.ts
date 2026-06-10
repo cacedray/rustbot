@@ -11,17 +11,9 @@ type SystemStatusCallback = (isOnline: boolean) => void;
 let onBotsUpdate: BotUpdateCallback | null = null;
 let onSystemStatusChange: SystemStatusCallback | null = null;
 
-// Shape pushed by the backend status websocket (note: `botOwner`, not `ownerName`).
-type RawBot = {
-  botId: string;
-  serverName: string;
-  serverIp: string;
-  serverPort: string;
-  running: boolean;
-  botOwner: string;
-  addedUsers?: string[];
-  dc?: BotData["dc"];
-};
+// Shape pushed by the backend status websocket — matches BotData except that
+// addedUsers may be omitted.
+type RawBot = Omit<BotData, "addedUsers"> & { addedUsers?: string[] };
 
 const toBotData = (attrs: RawBot): BotData => ({
   botId: attrs.botId,
@@ -29,8 +21,9 @@ const toBotData = (attrs: RawBot): BotData => ({
   serverIp: attrs.serverIp,
   serverPort: attrs.serverPort,
   running: attrs.running,
-  ownerName: attrs.botOwner,
+  ownerName: attrs.ownerName,
   addedUsers: attrs.addedUsers ?? [],
+  isOwner: attrs.isOwner,
   dc: attrs.dc,
 });
 

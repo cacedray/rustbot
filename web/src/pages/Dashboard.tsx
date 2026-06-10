@@ -5,7 +5,7 @@ import BotSettings from '../components/BotSettings';
 import { useBots } from '../context/BotsContext';
 import { useAuth } from '../context/AuthContext';
 import { initWebSocket } from '../backendConnection/websocket';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 
 const Dashboard = () => {
   const { bots, addBot, toggleBot, setSettingsState, setBots, setSystemStatus, systemStatus } = useBots();
@@ -16,11 +16,35 @@ const Dashboard = () => {
     initWebSocket(setBots, setSystemStatus, token);
   }, []);
 
+  const { ownedBots, sharedBots } = useMemo(() => ({
+    ownedBots: bots.filter(bot => bot.isOwner),
+    sharedBots: bots.filter(bot => !bot.isOwner),
+  }), [bots]);
+
   return (
     <div className='content'>
       <Header user={user} isBotSystemOn={systemStatus} handleLogOut={logout} />
       <BotForm submit={addBot} />
-      <BotTable bots={bots} toggleBot={toggleBot} onOpenSettings={setSettingsState} botSystemOn={systemStatus} />
+      <BotTable
+        title="My Bots"
+        bots={ownedBots}
+        toggleBot={toggleBot}
+        onOpenSettings={setSettingsState}
+        botSystemOn={systemStatus}
+        emptyMessage="You don't own any bots yet. Add one above."
+        showOwner={false}
+        showSettings
+      />
+      <BotTable
+        title="Shared With Me"
+        bots={sharedBots}
+        toggleBot={toggleBot}
+        onOpenSettings={setSettingsState}
+        botSystemOn={systemStatus}
+        emptyMessage="No bots have been shared with you."
+        showOwner
+        showSettings={false}
+      />
       <BotSettings />
     </div>
   )

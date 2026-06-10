@@ -18,6 +18,7 @@ export interface BotData {
   ownerName: string;
   addedUsers: string[];
   running: boolean;
+  isOwner: boolean;
   dc?: {
     serverName: string;
     connected: boolean;

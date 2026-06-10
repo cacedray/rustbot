@@ -58,7 +58,6 @@ public class AuthController {
         User user = new User();
         user.setUsername(request.getUsername());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setSharedBots(new ArrayList<>());
         user.setGrantedAuthorities(new ArrayList<>());
 
         userRepository.save(user);
@@ -71,7 +70,6 @@ public class AuthController {
         User user = new User();
         user.setUsername(request.getUsername());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setSharedBots(new ArrayList<>());
         user.setGrantedAuthorities(new ArrayList<>());
 
         userRepository.save(user);
@@ -102,7 +100,6 @@ public class AuthController {
         User user = new User();
         user.setUsername("admin");
         user.setPassword(passwordEncoder.encode("2231Admin"));
-        user.setSharedBots(new ArrayList<>());
         List<GrantedAuthority>  grantedAuthorities = new ArrayList<>();
         grantedAuthorities.add(new SimpleGrantedAuthority("generateRegistrationToken"));
         grantedAuthorities.add(new SimpleGrantedAuthority("addAuthorities"));

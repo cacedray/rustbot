@@ -23,18 +23,10 @@ public class User {
     public String steamId;
     public String discordId;
 
-    public List<String> sharedBots;
+    // Bot access is resolved from the bots themselves (RustPlusBot.ownerId /
+    // allowedUsers) via BotRepository, so there is no denormalized list to keep in
+    // sync on the user document.
     public List<GrantedAuthority> grantedAuthorities;
-
-    public void addSharedBot(String userId) {
-        if (sharedBots == null) sharedBots = new ArrayList<>();
-        sharedBots.add(userId);
-    }
-
-    public void removeSharedBot(String userId) {
-        if (sharedBots == null) sharedBots = new ArrayList<>();
-        sharedBots.remove(userId);
-    }
 
     public void addAuthority(String authority) {
         if (grantedAuthorities == null) grantedAuthorities = new ArrayList<>();

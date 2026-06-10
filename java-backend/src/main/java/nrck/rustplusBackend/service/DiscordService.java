@@ -7,7 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
-import java.util.Optional;
+import java.util.stream.Stream;
 
 @Service
 public class DiscordService {
@@ -32,9 +32,9 @@ public class DiscordService {
     //TODO: this fine for now but could expend to name and ip search at once
     public ResponseEntity<String> getBotIdByName(String serverName, String discordId) {
         return userRepository.findByDiscordId(discordId).map(user -> {
-            String botId = user.getSharedBots().stream()
-                    .map(botRepository::findById)
-                    .flatMap(Optional::stream)
+            String botId = Stream.concat(
+                            botRepository.findByOwnerId(user.getId()).stream(),
+                            botRepository.findByAllowedUsersContaining(user.getId()).stream())
                     .filter(bot -> bot.getName().equals(serverName))
                     .map(RustPlusBot::getId)
                     .findFirst()
