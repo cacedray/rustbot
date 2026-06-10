@@ -24,8 +24,8 @@ const BotTable: React.FC<BotTableProps> = ({ bots, toggleBot, botSystemOn, onOpe
                 </tr>
             </thead>
             <tbody>
-                {bots && bots.map((bot, index) => (
-                    <tr key={index} className={bot.running && botSystemOn ? 'bot-row on' : 'bot-row off'}>
+                {bots && bots.map((bot) => (
+                    <tr key={bot.botId} className={bot.running && botSystemOn ? 'bot-row on' : 'bot-row off'}>
                         <td>
                             {bot.serverName}
                             {bot.serverIp && (<span className="bot-info-icon" title={`IP: ${bot.serverIp}`}>?</span>)}

@@ -7,10 +7,7 @@ type DeleteTarget = {
   user?: string
 };
 
-interface BotSettingsProps {
-}
-
-const BotSettings: React.FC<BotSettingsProps> = ({ }) => {
+const BotSettings: React.FC = () => {
   const { token } = useAuth();
   const [dcIP, setDcIP] = useState<string>("");
   const [dcChannel, setDcChannel] = useState<string>("");
@@ -26,21 +23,23 @@ const BotSettings: React.FC<BotSettingsProps> = ({ }) => {
     setDeleteTarget({ type, user });
   };
 
+  // Optimistically patch a bot's whitelist in both the table list and the open
+  // modal (which renders from settingsState, not from bots).
+  const patchAddedUsers = (botId: string, addedUsers: string[]) => {
+    setBots(prevBots =>
+      prevBots.map(bot => (bot.botId === botId ? { ...bot, addedUsers } : bot))
+    );
+    setSettingsState(prev =>
+      prev && prev.botId === botId ? { ...prev, addedUsers } : prev
+    );
+  };
+
   const addUserPermission = () => {
     if (!settingsState || !usernameInput.trim()) return;
-    addUser(settingsState.botId, usernameInput.trim(), token);
+    const username = usernameInput.trim();
 
-    setBots(prevBots =>
-      prevBots.map(bot => {
-        if (bot.botId === settingsState.botId) {
-          return {
-            ...bot,
-            whitelisted: [...bot.addedUsers, usernameInput.trim()],
-          };
-        }
-        return bot;
-      })
-    );
+    addUser(settingsState.botId, username, token);
+    patchAddedUsers(settingsState.botId, [...settingsState.addedUsers, username]);
     setUsernameInput('');
   };
 
@@ -61,6 +60,10 @@ const BotSettings: React.FC<BotSettingsProps> = ({ }) => {
       case "user":
         if (deleteTarget.user) {
           removeUser(settingsState.botId, deleteTarget.user, token);
+          patchAddedUsers(
+            settingsState.botId,
+            settingsState.addedUsers.filter(u => u !== deleteTarget.user)
+          );
         }
         break;
       case "dc":

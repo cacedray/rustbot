@@ -1,9 +1,9 @@
 import { BotData } from "../types";
 
-const wsURL = "/ws/ws"
+const wsURL = "/ws/ws";
 
 let socket: WebSocket | null = null;
-let reconnectInterval: NodeJS.Timeout | null = null;
+let reconnectInterval: ReturnType<typeof setInterval> | null = null;
 
 type BotUpdateCallback = (bots: BotData[]) => void;
 type SystemStatusCallback = (isOnline: boolean) => void;
@@ -11,19 +11,41 @@ type SystemStatusCallback = (isOnline: boolean) => void;
 let onBotsUpdate: BotUpdateCallback | null = null;
 let onSystemStatusChange: SystemStatusCallback | null = null;
 
+// Shape pushed by the backend status websocket (note: `botOwner`, not `ownerName`).
+type RawBot = {
+  botId: string;
+  serverName: string;
+  serverIp: string;
+  serverPort: string;
+  running: boolean;
+  botOwner: string;
+  addedUsers?: string[];
+  dc?: BotData["dc"];
+};
 
-export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatusCallback, token: string | null) => {
+const toBotData = (attrs: RawBot): BotData => ({
+  botId: attrs.botId,
+  serverName: attrs.serverName,
+  serverIp: attrs.serverIp,
+  serverPort: attrs.serverPort,
+  running: attrs.running,
+  ownerName: attrs.botOwner,
+  addedUsers: attrs.addedUsers ?? [],
+  dc: attrs.dc,
+});
+
+export const initWebSocket = (
+  onUpdate: BotUpdateCallback,
+  onStatus: SystemStatusCallback,
+  token: string | null,
+) => {
   if (!token) {
     console.warn("No auth token, WebSocket not initialized");
-    localStorage.removeItem("authToken");
-    localStorage.removeItem("userName")
-    window.location.href = "/login";
     return;
   }
   if (socket && socket.readyState === WebSocket.OPEN) return;
-  const wsWithToken = `${wsURL}?token=${token}`;
 
-  socket = new WebSocket(wsWithToken);
+  socket = new WebSocket(`${wsURL}?token=${token}`);
   onBotsUpdate = onUpdate;
   onSystemStatusChange = onStatus;
 
@@ -37,18 +59,8 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatu
 
   socket.addEventListener("message", (event) => {
     try {
-      const data = JSON.parse(event.data);
-      const botArray: BotData[] = data.map((attrs: any) => ({
-        botId: attrs.botId,
-        serverName: attrs.serverName,
-        serverIp: attrs.serverIp,
-        serverPort: attrs.serverPort,
-        running: attrs.running,
-        ownerName: attrs.botOwner,
-        addedUsers: attrs.addedUsers ?? [],
-        ...attrs,
-      }));
-      onBotsUpdate?.(botArray);
+      const data: RawBot[] = JSON.parse(event.data);
+      onBotsUpdate?.(data.map(toBotData));
     } catch (err) {
       console.error("Invalid WS message:", err);
     }
@@ -56,7 +68,7 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatu
 
   socket.addEventListener("close", () => {
     onSystemStatusChange?.(false);
-    attemptReconnect(token);
+    scheduleReconnect(token);
   });
 
   socket.addEventListener("error", () => {
@@ -64,16 +76,11 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, onStatus: SystemStatu
   });
 };
 
-const attemptReconnect = (token: string) => {
-  if (!token) {
-    return;
-  }
-
-  if (!reconnectInterval) {
-    reconnectInterval = setInterval(() => {
-      initWebSocket(onBotsUpdate!, onSystemStatusChange!, token);
-    }, 5000);
-  }
+const scheduleReconnect = (token: string) => {
+  if (reconnectInterval || !onBotsUpdate || !onSystemStatusChange) return;
+  reconnectInterval = setInterval(() => {
+    initWebSocket(onBotsUpdate!, onSystemStatusChange!, token);
+  }, 5000);
 };
 
 export const closeWebSocket = () => {

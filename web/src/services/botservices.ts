@@ -6,14 +6,24 @@ interface FCMSTATUS {
   state: "on" | "off";
 }
 
+/**
+ * Thin wrapper around fetch that attaches the auth header and the API base URL.
+ * Every bot/user endpoint goes through here so the boilerplate lives in one place.
+ */
+const authedFetch = (path: string, token: TOKEN, init: RequestInit = {}) =>
+  fetch(`${apiURL}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token ?? ""}`,
+      ...init.headers,
+    },
+  });
+
 export const addBot = async (botData: BotFormData, token: TOKEN): Promise<boolean> => {
   try {
-    const res = await fetch(`${apiURL}/bots/new`, {
+    const res = await authedFetch("/bots/new", token, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token || ""}`,
-      },
       body: JSON.stringify(botData),
     });
     return res.ok;
@@ -25,16 +35,10 @@ export const addBot = async (botData: BotFormData, token: TOKEN): Promise<boolea
 
 export const uploadJson = async (jsonData: string, token: TOKEN): Promise<boolean> => {
   try {
-    console.log("Uploading JSON data:", jsonData);
-    const res = await fetch(`${apiURL}/user/upCred`, {
+    const res = await authedFetch("/user/upCred", token, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token || ""}`,
-      },
       body: jsonData,
     });
-    console.log("Upload response:", res);
     return res.ok;
   } catch (err) {
     console.error("Upload JSON failed:", err);
@@ -44,31 +48,18 @@ export const uploadJson = async (jsonData: string, token: TOKEN): Promise<boolea
 
 export const savedJson = async (token: TOKEN): Promise<string> => {
   try {
-    const res = await fetch(`${apiURL}/user/getCred`, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token || ""}`,
-      }
-    });
+    const res = await authedFetch("/user/getCred", token, { method: "GET" });
     if (!res.ok) throw new Error("Failed to fetch saved JSON");
-    const data: string = await res.json();
-    return data;
+    return await res.json();
   } catch (err) {
     console.error("Fetch saved JSON failed:", err);
     throw err;
   }
-}
+};
 
 export const startListen = async (token: TOKEN): Promise<boolean> => {
   try {
-    const res = await fetch(`${apiURL}/user/fcmListen`, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token || ""}`,
-      }
-    });
+    const res = await authedFetch("/user/fcmListen", token, { method: "GET" });
     const data: FCMSTATUS = await res.json();
     return data.state === "on";
   } catch (err) {
@@ -79,13 +70,7 @@ export const startListen = async (token: TOKEN): Promise<boolean> => {
 
 export const getFcmState = async (token: TOKEN): Promise<boolean> => {
   try {
-    const res = await fetch(`${apiURL}/user/getFCMState`, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token || ""}`,
-      }
-    });
+    const res = await authedFetch("/user/getFCMState", token, { method: "GET" });
     const data: FCMSTATUS = await res.json();
     return data.state === "on";
   } catch (err) {
@@ -96,64 +81,44 @@ export const getFcmState = async (token: TOKEN): Promise<boolean> => {
 
 export const deleteBot = async (botId: string, token: TOKEN): Promise<boolean> => {
   try {
-    const res = await fetch(`${apiURL}/bots/delete?botId=${botId}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token || ""}`,
-      }
-    });
+    const res = await authedFetch(`/bots/delete?botId=${botId}`, token, { method: "POST" });
     return res.ok;
   } catch (err) {
-    console.error("Add bot failed:", err);
+    console.error("Delete bot failed:", err);
     return false;
   }
 };
 
 export const toggleBot = async (botId: string, toggle: string, token: TOKEN): Promise<boolean> => {
   try {
-    const res = await fetch(`${apiURL}/bots/${toggle}?botId=${botId}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token || ""}`,
-      }
-    });
+    const res = await authedFetch(`/bots/${toggle}?botId=${botId}`, token, { method: "POST" });
     return res.ok;
   } catch (err) {
-    console.error("Add bot failed:", err);
+    console.error("Toggle bot failed:", err);
     return false;
   }
 };
 
 export const removeUser = async (botId: string, username: string, token: TOKEN): Promise<boolean> => {
   try {
-    const res = await fetch(`${apiURL}/bots/addUser?botId=${botId}&username=${username}`, {
+    const res = await authedFetch(`/bots/removeUser?botId=${botId}&username=${username}`, token, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token || ""}`,
-      }
     });
     return res.ok;
   } catch (err) {
-    console.error("Add bot failed:", err);
+    console.error("Remove user failed:", err);
     return false;
   }
 };
 
 export const addUser = async (botId: string, username: string, token: TOKEN): Promise<boolean> => {
   try {
-    const res = await fetch(`${apiURL}/bots/addUser?botId=${botId}&username=${username}`, {
+    const res = await authedFetch(`/bots/addUser?botId=${botId}&username=${username}`, token, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token || ""}`,
-      }
     });
     return res.ok;
   } catch (err) {
-    console.error("Add bot failed:", err);
+    console.error("Add user failed:", err);
     return false;
   }
 };

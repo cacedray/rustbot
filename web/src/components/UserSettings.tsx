@@ -3,10 +3,7 @@ import { useBots } from "../context/BotsContext";
 import { useAuth } from "../context/AuthContext";
 import ToggleSwitch from "./ToggleSwitch";
 
-interface UserSettingsProps {
-}
-
-const UserSettings: React.FC<UserSettingsProps> = ({ }) => {
+const UserSettings: React.FC = () => {
     const [usrSettingsState, setusrSettingsState] = useState<"open" | "closed">("closed");
     const [listenState, setListenState] = useState<boolean>(false);
     const { uploadJson, savedJson, startListen, getFcmState } = useBots();
