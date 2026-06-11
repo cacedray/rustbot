@@ -5,7 +5,10 @@ import BotSettings from '../components/BotSettings';
 import { useBots } from '../context/BotsContext';
 import { useAuth } from '../context/AuthContext';
 import { initWebSocket } from '../backendConnection/websocket';
+import { getSystemStatus } from '../services/botservices';
 import { useEffect, useMemo } from 'react';
+
+const STATUS_POLL_MS = 5000;
 
 const Dashboard = () => {
   const { bots, addBot, toggleBot, setSettingsState, setBots, setSystemStatus, systemStatus } = useBots();
@@ -13,7 +16,22 @@ const Dashboard = () => {
 
   useEffect(() => {
     setBots(getBotsFromLogin());
-    initWebSocket(setBots, setSystemStatus, token);
+    initWebSocket(setBots, token);
+
+    // The status sign reflects whether the node-bot runtime is up. Poll it on an
+    // interval so it stays steady (decoupled from the bot-list websocket).
+    let active = true;
+    const pollStatus = async () => {
+      const running = await getSystemStatus(token);
+      if (active) setSystemStatus(running);
+    };
+    pollStatus();
+    const statusTimer = setInterval(pollStatus, STATUS_POLL_MS);
+
+    return () => {
+      active = false;
+      clearInterval(statusTimer);
+    };
   }, []);
 
   const { ownedBots, sharedBots } = useMemo(() => ({

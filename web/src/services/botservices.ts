@@ -111,6 +111,33 @@ export const removeUser = async (botId: string, username: string, token: TOKEN):
   }
 };
 
+// Asks the backend to mint a registration token (admin only). Returns the token
+// string, or null if the user isn't allowed / the request failed.
+export const generateRegistrationToken = async (token: TOKEN): Promise<string | null> => {
+  try {
+    const res = await authedFetch("/user/genToken", token, { method: "GET" });
+    if (!res.ok) return null;
+    const value = (await res.text()).trim();
+    return value && value !== "Forbidden" ? value : null;
+  } catch (err) {
+    console.error("Generate registration token failed:", err);
+    return null;
+  }
+};
+
+// Whether the node-bot runtime is currently connected to the backend.
+export const getSystemStatus = async (token: TOKEN): Promise<boolean> => {
+  try {
+    const res = await authedFetch("/system/status", token, { method: "GET" });
+    if (!res.ok) return false;
+    const data: { botAppRunning: boolean } = await res.json();
+    return data.botAppRunning;
+  } catch (err) {
+    console.error("Get system status failed:", err);
+    return false;
+  }
+};
+
 export const addUser = async (botId: string, username: string, token: TOKEN): Promise<boolean> => {
   try {
     const res = await authedFetch(`/bots/addUser?botId=${botId}&username=${username}`, token, {

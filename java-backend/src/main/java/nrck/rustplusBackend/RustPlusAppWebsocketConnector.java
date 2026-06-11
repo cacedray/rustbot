@@ -96,4 +96,9 @@ public class RustPlusAppWebsocketConnector {
             userSession.getAsyncRemote().sendText(message);
         }
     }
+
+    /** True when the node-bot app is connected (i.e. the bot runtime is up). */
+    public boolean isConnected() {
+        return userSession != null && userSession.isOpen();
+    }
 }

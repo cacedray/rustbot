@@ -6,10 +6,8 @@ let socket: WebSocket | null = null;
 let reconnectInterval: ReturnType<typeof setInterval> | null = null;
 
 type BotUpdateCallback = (bots: BotData[]) => void;
-type SystemStatusCallback = (isOnline: boolean) => void;
 
 let onBotsUpdate: BotUpdateCallback | null = null;
-let onSystemStatusChange: SystemStatusCallback | null = null;
 
 // Shape pushed by the backend status websocket — matches BotData except that
 // addedUsers may be omitted.
@@ -27,11 +25,7 @@ const toBotData = (attrs: RawBot): BotData => ({
   dc: attrs.dc,
 });
 
-export const initWebSocket = (
-  onUpdate: BotUpdateCallback,
-  onStatus: SystemStatusCallback,
-  token: string | null,
-) => {
+export const initWebSocket = (onUpdate: BotUpdateCallback, token: string | null) => {
   if (!token) {
     console.warn("No auth token, WebSocket not initialized");
     return;
@@ -40,10 +34,8 @@ export const initWebSocket = (
 
   socket = new WebSocket(`${wsURL}?token=${token}`);
   onBotsUpdate = onUpdate;
-  onSystemStatusChange = onStatus;
 
   socket.addEventListener("open", () => {
-    onSystemStatusChange?.(true);
     if (reconnectInterval) {
       clearInterval(reconnectInterval);
       reconnectInterval = null;
@@ -60,7 +52,6 @@ export const initWebSocket = (
   });
 
   socket.addEventListener("close", () => {
-    onSystemStatusChange?.(false);
     scheduleReconnect(token);
   });
 
@@ -70,9 +61,9 @@ export const initWebSocket = (
 };
 
 const scheduleReconnect = (token: string) => {
-  if (reconnectInterval || !onBotsUpdate || !onSystemStatusChange) return;
+  if (reconnectInterval || !onBotsUpdate) return;
   reconnectInterval = setInterval(() => {
-    initWebSocket(onBotsUpdate!, onSystemStatusChange!, token);
+    initWebSocket(onBotsUpdate!, token);
   }, 5000);
 };
 

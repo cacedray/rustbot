@@ -1,186 +1,175 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useBots } from "../context/BotsContext";
 import { useAuth } from "../context/AuthContext";
-import ToggleSwitch from "./ToggleSwitch";
+import { generateRegistrationToken } from "../services/botservices";
+import Switch from "./Switch";
+
+type SavedConfig = { deviceTail: string | null };
 
 const UserSettings: React.FC = () => {
-    const [usrSettingsState, setusrSettingsState] = useState<"open" | "closed">("closed");
-    const [listenState, setListenState] = useState<boolean>(false);
+    const [open, setOpen] = useState(false);
+    const [listenState, setListenState] = useState(false);
     const { uploadJson, savedJson, startListen, getFcmState } = useBots();
-    const { token } = useAuth();
+    const { token, isAdmin } = useAuth();
 
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
+    const [savedConfig, setSavedConfig] = useState<SavedConfig | null>(null);
+    const [regToken, setRegToken] = useState<string | null>(null);
+    const [genError, setGenError] = useState(false);
 
+    const handleGenerateToken = async () => {
+        setGenError(false);
+        const result = await generateRegistrationToken(token);
+        if (result) setRegToken(result);
+        else setGenError(true);
+    };
+
+    // Pull the stored credentials (if any) and listening state from the backend.
+    const loadSaved = useCallback(async () => {
+        try {
+            const raw: unknown = await savedJson(token);
+            const cfg = typeof raw === "string" ? JSON.parse(raw) : raw;
+            const androidId: string | undefined = cfg?.fcm_credentials?.gcm?.androidId;
+            setSavedConfig({ deviceTail: androidId ? androidId.slice(-4) : null });
+        } catch {
+            setSavedConfig(null);
+        }
+        try {
+            setListenState(await getFcmState(token));
+        } catch {
+            setListenState(false);
+        }
+    }, [savedJson, getFcmState, token]);
 
     useEffect(() => {
-        if (usrSettingsState !== "open") return;
-
-        const loadSavedJson = async () => {
-            try {
-                const jsonText = await savedJson(token);
-                const fcmState = await getFcmState(token);
-                setListenState(fcmState);
-
-                if (!jsonText) return;
-
-                const blob = new Blob([jsonText], { type: "application/json" });
-                const file = new File([blob], "saved.json", { type: "application/json" });
-
-                setSelectedFile(file);
-            } catch (err) {
-                console.error("Failed to load saved JSON:", err);
-            }
-        };
-
-        loadSavedJson(); // call async wrapper
-    }, [usrSettingsState, savedJson, getFcmState, token]);
+        if (open) loadSaved();
+    }, [open, loadSaved]);
 
     const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0] || null;
-        setSelectedFile(file);
+        setSelectedFile(e.target.files?.[0] || null);
     };
 
-    const callStartListen = async () => {
+    const handleUpload = () => {
         if (!selectedFile) return;
-
-        const result = await startListen(token);
-        setListenState(result);
-    };
-
-    const toggleListen = () => {
-        callStartListen();
-    }
-
-    const handleUploadClick = () => {
-        if (!selectedFile) return;
-
         const reader = new FileReader();
-        reader.onload = () => {
-            uploadJson(reader.result as string, token);
+        reader.onload = async () => {
+            await uploadJson(reader.result as string, token);
+            setSelectedFile(null);
+            loadSaved();
         };
-
         reader.readAsText(selectedFile);
     };
 
+    const toggleListen = async () => {
+        if (!savedConfig) return; // need credentials on file to listen
+        setListenState(await startListen(token));
+    };
+
+    const formatSize = (bytes: number) =>
+        bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
+
     return (
-        <div>
-            <button
-                onClick={() => setusrSettingsState("open")}
-                style={{
-                    fontSize: "24px",
-                    background: "transparent",
-                    border: "none",
-                    cursor: "pointer",
-                }}
-            >
+        <>
+            <button className="settings-gear" title="User settings" onClick={() => setOpen(true)}>
                 ⚙️
             </button>
-            <div>
-                {usrSettingsState === "open" && (
-                    <div
-                        style={{
-                            position: "fixed",
-                            top: "50%",
-                            left: "50%",
-                            transform: "translate(-50%, -50%)",
-                            width: "420px",
-                            minHeight: "260px",
-                            background: "#1f1f1f",
-                            padding: "25px",
-                            borderRadius: "12px",
-                            border: "1px solid #333",
-                            boxShadow: "0 6px 30px rgba(0,0,0,0.5)",
-                            color: "#fff",
-                            zIndex: 9999,
-                            display: "flex",
-                            flexDirection: "column",
-                            alignItems: "stretch", // Stretch children to full width
-                            justifyContent: "flex-start", // Start at the top
-                        }}
-                    >
-                        <button
-                            onClick={() => setusrSettingsState("closed")}
-                            style={{
-                                position: "absolute",
-                                top: "12px",
-                                right: "12px",
-                                background: "transparent",
-                                border: "none",
-                                fontSize: "22px",
-                                cursor: "pointer",
-                                color: "#ccc",
-                            }}
-                        >
-                            ✕
-                        </button>
 
-                        <h1 style={{
-                            textAlign: "center",
-                            marginBottom: "20px",
-                            color: "#ff4d4d",
-                            marginTop: 0,
-                        }}>
-                            User Settings
-                        </h1>
+            {open && (
+                <div className="modal-backdrop" onClick={() => setOpen(false)}>
+                    <div className="settings-modal user-settings-modal" onClick={(e) => e.stopPropagation()}>
+                        <button className="close-button" onClick={() => setOpen(false)}>×</button>
+                        <div className="bot-settings-header">
+                            <h2>User Settings</h2>
+                        </div>
 
-                        <div style={{
-                            flex: 1,
-                            display: "flex",
-                            flexDirection: "column",
-                            justifyContent: "center",
-                            alignItems: "center",
-                        }}>
-                            {/* Hidden real input */}
+                        {isAdmin && (
+                            <section className="settings-card">
+                                <h3>User Management</h3>
+                                <button className="primary-btn" onClick={handleGenerateToken}>
+                                    Generate Registration Token
+                                </button>
+                                {regToken && (
+                                    <div
+                                        className="token-box"
+                                        title="Click to copy"
+                                        onClick={() => navigator.clipboard?.writeText(regToken)}
+                                    >
+                                        <code>{regToken}</code>
+                                        <span className="token-hint">Share with the new user — click to copy.</span>
+                                    </div>
+                                )}
+                                {genError && <p className="settings-error">Could not generate a token.</p>}
+                            </section>
+                        )}
+
+                        <section className="settings-card">
+                            <h3>Rust+ Credentials</h3>
+
+                            {savedConfig ? (
+                                <div className="cred-status saved">
+                                    <span className="cred-dot" />
+                                    <div>
+                                        <strong>Credentials stored</strong>
+                                        <div className="cred-sub">
+                                            {savedConfig.deviceTail
+                                                ? `Paired device ••••${savedConfig.deviceTail}`
+                                                : "FCM credentials on file for your account"}
+                                        </div>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="cred-status empty">
+                                    <span className="cred-dot" />
+                                    <div>
+                                        <strong>No credentials yet</strong>
+                                        <div className="cred-sub">Upload a config to pair servers & receive alarms.</div>
+                                    </div>
+                                </div>
+                            )}
+
                             <input
-                                id="hidden-file-input"
+                                id="cred-file-input"
                                 type="file"
                                 accept=".json"
                                 onChange={handleFileSelect}
-                                style={{ display: "none" }}
+                                hidden
                             />
+                            <label htmlFor="cred-file-input" className="dropzone">
+                                {selectedFile ? (
+                                    <>
+                                        <span className="dropzone-name">{selectedFile.name}</span>
+                                        <span className="dropzone-meta">{formatSize(selectedFile.size)} · click to change</span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <span className="dropzone-name">{savedConfig ? "Replace config file" : "Select config file"}</span>
+                                        <span className="dropzone-meta">.json from rustplus.js fcm-register</span>
+                                    </>
+                                )}
+                            </label>
 
-                            {/* Display box */}
-                            <div
-                                onClick={() => document.getElementById("hidden-file-input")?.click()} 
-                                style={{
-                                width: "80%",
-                                padding: "12px",
-                                background: "#2a2a2a",
-                                border: "1px solid #444",
-                                borderRadius: "6px",
-                                color: "#fff",
-                                textAlign: "center",
-                                marginBottom: "15px",
-                                fontSize: "14px",
-                            }}>
-                                {selectedFile ? selectedFile.name : "No file selected"}
+                            <button className="primary-btn" onClick={handleUpload} disabled={!selectedFile}>
+                                {savedConfig ? "Update Credentials" : "Upload Credentials"}
+                            </button>
+                        </section>
+
+                        <section className="settings-card listener-card">
+                            <div>
+                                <h3 className="listener-title">Notification Listener</h3>
+                                <div className="cred-sub">
+                                    {!savedConfig
+                                        ? "Upload credentials to enable"
+                                        : listenState
+                                            ? "Listening for pairings & alarms"
+                                            : "Currently off"}
+                                </div>
                             </div>
-                        </div>
-                        <ToggleSwitch onToggle={toggleListen} isOn={listenState} />
-
-                        {/* Full-width bottom button */}
-                        <button
-                            onClick={handleUploadClick}
-                            disabled={!selectedFile}
-                            style={{
-                                width: "100%",
-                                padding: "15px 0",
-                                background: selectedFile ? "#ff4d4d" : "#663333",
-                                border: "none",
-                                borderRadius: "12px",
-                                cursor: selectedFile ? "pointer" : "not-allowed",
-                                fontSize: "17px",
-                                color: "#fff",
-                                transition: "0.2s",
-                                marginTop: "20px",
-                            }}
-                        >
-                            Upload
-                        </button>
+                            <Switch isOn={listenState} onToggle={toggleListen} disabled={!savedConfig} />
+                        </section>
                     </div>
-                )}
-            </div>
-        </div>
+                </div>
+            )}
+        </>
     );
 };
 

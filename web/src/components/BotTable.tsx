@@ -1,5 +1,5 @@
 import React from 'react';
-import ToggleSwitch from './ToggleSwitch';
+import Switch from './Switch';
 import { BotData, TOKEN } from '../types';
 import { useAuth } from '../context/AuthContext';
 
@@ -33,24 +33,30 @@ const BotTable: React.FC<BotTableProps> = ({ title, bots, toggleBot, botSystemOn
                 <table className="bot-table">
                     <thead>
                         <tr>
-                            <th>Servername</th>
-                            {showOwner && <th>Owner</th>}
-                            <th className='table_toggle_button'>On/Off</th>
-                            <th></th>
+                            <th className="bt-name">Servername</th>
+                            {showOwner && <th className="bt-owner">Owner</th>}
+                            <th className="bt-toggle">On/Off</th>
+                            <th className="bt-actions"></th>
                         </tr>
                     </thead>
                     <tbody>
                         {bots.map((bot) => (
                             <tr key={bot.botId} className={bot.running && botSystemOn ? 'bot-row on' : 'bot-row off'}>
-                                <td>
+                                <td className="bt-name">
                                     {bot.serverName}
                                     {bot.serverIp && (<span className="bot-info-icon" title={`IP: ${bot.serverIp}`}>?</span>)}
                                 </td>
-                                {showOwner && <td>{bot.ownerName || 'Unknown'}</td>}
-                                <td className="table-switch table_toggle_button">
-                                    <ToggleSwitch isOn={bot.running && botSystemOn} onToggle={() => botSystemOn && toggleBot(bot, token)} />
+                                {showOwner && <td className="bt-owner">{bot.ownerName || 'Unknown'}</td>}
+                                <td className="bt-toggle">
+                                    <div className="bt-toggle-wrap">
+                                        <Switch
+                                            isOn={bot.running && botSystemOn}
+                                            disabled={!botSystemOn}
+                                            onToggle={() => toggleBot(bot, token)}
+                                        />
+                                    </div>
                                 </td>
-                                <td>
+                                <td className="bt-actions">
                                     {showSettings && <SettingsIcon onClick={() => onOpenSettings(bot)} />}
                                 </td>
                             </tr>

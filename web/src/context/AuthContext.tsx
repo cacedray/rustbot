@@ -8,10 +8,15 @@ type AuthResult = {
   error: string;
 };
 
+// Authority that lets a user generate registration tokens / manage onboarding.
+const ADMIN_PERMISSION = "generateRegistrationToken";
+
 interface AuthContextType {
   isAuthenticated: boolean;
   token: TOKEN;
   user: string | null;
+  permissions: string[];
+  isAdmin: boolean;
   getBotsFromLogin: () => BotData[];
   login: (userName: string, password: string) => Promise<AuthResult>;
   register: (userName: string, password: string, authCode: string) => Promise<AuthResult>;
@@ -24,6 +29,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isAuthenticated, setAuthenticated] = useState(false);
   const [token, setToken] = useState<TOKEN>(null);
   const [user, setUser] = useState<string | null>(null);
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [loginBots, setLoginBots] = useState<BotData[]>([]);
 
 
@@ -33,9 +39,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoginBots(logResult.bots);
       setUser(userName);
       setToken(logResult.token as TOKEN);
+      setPermissions(logResult.permissions ?? []);
       setAuthenticated(true);
       localStorage.setItem("authToken", logResult.token);
       localStorage.setItem("userName", userName);
+      localStorage.setItem("permissions", JSON.stringify(logResult.permissions ?? []));
 
       return { success: true, error: "" };
     } else if (logResult === null) {
@@ -57,8 +65,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = () => {
     setToken(null);
     setAuthenticated(false);
+    setPermissions([]);
     localStorage.removeItem("authToken");
     localStorage.removeItem("userName")
+    localStorage.removeItem("permissions");
     closeWebSocket();
   };
 
@@ -87,11 +97,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthenticated(true);
     setUser(savedUsername);
     setToken(savedToken as TOKEN);
-    
+    try {
+      setPermissions(JSON.parse(localStorage.getItem("permissions") || "[]"));
+    } catch {
+      setPermissions([]);
+    }
+
   }, []);
 
+  const isAdmin = permissions.includes(ADMIN_PERMISSION);
+
   return (
-    <AuthContext.Provider value={{ isAuthenticated, token, user, getBotsFromLogin, login, register, logout }}>
+    <AuthContext.Provider value={{ isAuthenticated, token, user, permissions, isAdmin, getBotsFromLogin, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

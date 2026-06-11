@@ -32,6 +32,7 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/auth/**").permitAll()
+                        .requestMatchers("/dev/**").permitAll()
                         .requestMatchers("/ws**").permitAll()
                         .requestMatchers("/bots/**").authenticated()
                         .anyRequest().authenticated()
@@ -52,7 +53,13 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of("http://home.example.net:5173", "http://localhost:5173", "http://home.example.net")); // your frontend origin
+        // Origin patterns so any local dev port (5173, 5190, ...) works, alongside the
+        // deployed host. Patterns are required to combine wildcards with allowCredentials.
+        configuration.setAllowedOriginPatterns(List.of(
+                "http://localhost:*",
+                "http://127.0.0.1:*",
+                "http://home.example.net",
+                "http://home.example.net:*"));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowCredentials(true);

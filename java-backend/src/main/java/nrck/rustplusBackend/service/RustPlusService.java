@@ -213,9 +213,14 @@ public class RustPlusService {
 
     public ResponseEntity<LoginResponse> loginResponse(String jwt, String username) {
         List<BotData> bots = new ArrayList<>();
-        userRepository.findByUsername(username)
-                .ifPresent(user -> bots.addAll(buildBotDataForUser(user, List.of())));
-        return ResponseEntity.ok(new LoginResponse(jwt, username, bots));
+        List<String> permissions = new ArrayList<>();
+        userRepository.findByUsername(username).ifPresent(user -> {
+            bots.addAll(buildBotDataForUser(user, List.of()));
+            if (user.getGrantedAuthorities() != null) {
+                user.getGrantedAuthorities().forEach(a -> permissions.add(a.getAuthority()));
+            }
+        });
+        return ResponseEntity.ok(new LoginResponse(jwt, username, bots, permissions));
     }
 
     public ResponseEntity<UserListResponse> getUserIdsForBot(Authentication authentication, String botId) {

@@ -31,6 +31,7 @@ export type LoginApiResult = {
   token: string;
   username: string;
   bots: BotData[];
+  permissions: string[];
 };
 
 export type TOKEN = string | null;

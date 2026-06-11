@@ -51,14 +51,51 @@
   height: auto;
 }
 
-#dashboard-header .toggle-switch{
-  width: 20vw;
-}
-
 .user-controll {
   display: flex;
   align-items: center;
   gap: 1rem;
+}
+
+/* Node-bot runtime status sign */
+.bot-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  font-weight: bold;
+  font-size: 0.9rem;
+  border: 1px solid transparent;
+  user-select: none;
+}
+
+.bot-status-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.bot-status.online {
+  color: #6ee787;
+  background-color: rgba(46, 160, 67, 0.15);
+  border-color: rgba(46, 160, 67, 0.5);
+}
+
+.bot-status.online .bot-status-dot {
+  background-color: #2ea043;
+  box-shadow: 0 0 6px #2ea043;
+}
+
+.bot-status.offline {
+  color: #ff7b72;
+  background-color: rgba(218, 54, 51, 0.15);
+  border-color: rgba(218, 54, 51, 0.5);
+}
+
+.bot-status.offline .bot-status-dot {
+  background-color: #da3633;
 }
 
 .form-container {
@@ -166,25 +203,22 @@
   overflow: hidden;
 }
 
-.table_toggle_button{
-  width: 20vw;
-}
-
-
 .bot-table th,
 .bot-table td {
-  padding: 1rem 0.4rem;
-  text-align: center;
+  padding: 0.8rem 1rem;
   border-bottom: 1px solid #333;
+  vertical-align: middle;
 }
 
-.bot-table td:first-child{
-  width: 45%;
-}
+/* Column alignment — kept consistent so rows line up */
+.bt-name { text-align: left; }
+.bt-owner { width: 24%; text-align: left; }
+.bt-toggle { width: 6rem; text-align: center; }
+.bt-actions { width: 4rem; text-align: center; }
 
-.bot-table td:last-child{
-  width: 2.5vw;
-  padding-right: 2rem;
+.bt-toggle-wrap {
+  display: flex;
+  justify-content: center;
 }
 
 .bot-info-icon {
@@ -211,11 +245,6 @@
   box-shadow: 0 0 10px rgba(0,0,0,0.2);
 }
 
-.table-switch{
-  display: flex;
-  justify-content: center;
-}
-
 .bot-table th {
   font-weight: bold;
   color: var(--text-color);
@@ -231,20 +260,13 @@
 }
 
 .bot-settings-icon {
-  fill: black;
+  fill: #b0b0b0;
   cursor: pointer;
   transition: fill 0.2s ease-in-out;
-  margin-left: 0.5rem;
+  vertical-align: middle;
 }
 
-.delete-icon {
-  fill: var(--text-color);
-  cursor: pointer;
-  transition: fill 0.2s ease-in-out;
-  margin-left: 0.5rem;
-}
-
-.delete-icon:hover, .bot-settings-icon:hover{
+.bot-settings-icon:hover {
   fill: #f44336;
 }
 
@@ -319,202 +341,375 @@
   color: var(--text-color);
 }
 
-.bot-settings-header h3 {
+.danger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1.4rem;
+  background: transparent;
+  color: #ff7b72;
+  border: 1px solid rgba(218, 54, 51, 0.6);
+  border-radius: 6px;
   font-size: 0.95rem;
-  font-weight: normal;
-  margin: 0.4rem 0 0;
-  color: #aaa;
+  font-weight: bold;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
 }
 
-/* Card sections inside the modal */
-.bot-settings-whitelist,
-.bot-settings-discord {
+.danger-btn:hover {
+  background: #da3633;
+  color: #fff;
+}
+
+/* ===== Bot/server settings modal (rebuilt) ===== */
+.bot-settings-modal {
+  gap: 1rem;
+  text-align: left;
+}
+
+.bs-header {
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--lighter-bg);
+}
+
+.bs-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.bs-title h2 {
   margin: 0;
-  text-align: center;
+  font-size: 1.6rem;
+  color: var(--text-color);
+}
+
+.ip-pill {
+  font-size: 0.72rem;
+  color: #cbd5d1;
+  background: var(--lighter-bg);
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+}
+
+.bs-owner {
+  display: block;
+  margin-top: 0.3rem;
+  color: #9a9a9a;
+  font-size: 0.85rem;
+}
+
+.bs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.bs-label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.72rem;
+  font-weight: bold;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8a8a8a;
+}
+
+.bs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 11rem;
+  overflow-y: auto;
+}
+
+.bs-user {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--lighter-bg);
+  padding: 0.5rem 0.8rem;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  color: var(--text-color);
+}
+
+.bs-empty {
+  margin: 0;
+  color: #777;
+  font-style: italic;
+  font-size: 0.85rem;
+}
+
+.bs-remove {
+  background: none;
+  border: none;
+  color: #ff7b72;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.15rem;
+}
+
+.bs-remove:hover {
+  color: #ff5e3a;
+}
+
+.bs-add {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.bs-add.bs-dc {
+  flex-wrap: wrap;
+}
+
+.bs-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.9rem;
+  border: 1px solid #555;
+  border-radius: 6px;
+  background: var(--darker-bg);
+  color: var(--text-color);
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.bs-input:focus {
+  border-color: #e74c3c;
+}
+
+.bs-input.dc {
+  flex: 1 1 130px;
+}
+
+.bs-input.dc:focus {
+  border-color: #5865F2;
+}
+
+.bs-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bs-btn {
+  flex-shrink: 0;
+  padding: 0 1.1rem;
+  background: #e74c3c;
+  border: none;
+  border-radius: 6px;
+  color: #fff;
+  font-weight: bold;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.bs-btn:hover:not(:disabled) {
+  background: #ff5e3a;
+}
+
+.bs-btn.dc {
+  background: #5865F2;
+}
+
+.bs-btn.dc:hover:not(:disabled) {
+  background: #6c78f5;
+}
+
+.bs-btn:disabled {
+  background: #444;
+  cursor: not-allowed;
+}
+
+.bs-dc-connected {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--lighter-bg);
+  padding: 0.5rem 0.8rem;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  color: var(--text-color);
+}
+
+.bs-delete {
+  align-self: center;
+  margin-top: 0.2rem;
+}
+
+.box-shadow{
+  border-bottom: 1px solid var(--darker-bg);
+}
+
+/* ===== User Settings modal ===== */
+.settings-gear {
+  font-size: 1.5rem;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0;
+}
+
+.user-settings-modal {
+  width: min(460px, 92vw);
+  text-align: left;
+}
+
+.settings-card {
   background-color: var(--darker-bg);
   border: 1px solid var(--lighter-bg);
   border-radius: 10px;
   padding: 1.1rem 1.25rem;
 }
 
-.bot-settings-whitelist h3 {
-  margin: 0 0 0.8rem;
+.settings-card h3 {
+  margin: 0 0 0.85rem;
   color: var(--text-color);
   font-size: 1.05rem;
 }
 
-.whitelist-box {
-  background-color: var(--primary-bg);
-  border-radius: 6px;
-  padding: 0.5rem;
-  max-height: 12rem;
-  min-height: 7rem;
-  margin-bottom: 0.75rem;
-  min-width: 68%;
-  justify-self: center;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-}
-
-.whitelist-box::-webkit-scrollbar {
-  width: 10px;
-  background-color: var(--darker-bg);
-  border-radius: 6px;
-}
-
-.whitelist-box::-webkit-scrollbar-thumb {
-  background-color: #e74c3c;
-  border-radius: 6px; 
-  border: 2px solid var(--darker-bg);
-}
-
-.whitelist-box::-webkit-scrollbar-track {
-  background-color: var(--darker-bg);
-  border-radius: 6px;
-}
-
-/* UL ohne extra Margin */
-.whitelist-box ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.whitelist-entry {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background-color: var(--lighter-bg);
-  padding: 0.45rem 0.8rem;
-  margin-bottom: 0.4rem;
-  border-radius: 4px;
-}
-
-.whitelist-entry button.remove-btn {
-  font-size: 1.2rem;
-  color: #f44336;
-}
-
-/* Whitelist Add */
-
-.whitelist-empty {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  height: 100%;
-  color: #777;
-  font-style: italic;
-}
-
-.whitelist-add {
-  display: flex;
-  justify-self: center;
-  gap: 0.5rem;
-  max-width: 70%;
-  min-width: 70%;
-}
-
-.whitelist-add input {
-  flex: 1;
-  padding: 0.5rem 0.75rem;
-  font-size: 1rem;
-  border: 2px solid #e74c3c;
-  border-radius: 4px;
-  background-color: var(--lighter-bg);
-  color: var(--text-color);
-}
-
-.whitelist-add button {
-  padding: 0.4rem 0.8rem;
+.primary-btn {
+  width: 100%;
+  padding: 0.7rem 0;
   background-color: #e74c3c;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   color: #fff;
+  font-size: 0.95rem;
+  font-weight: bold;
   cursor: pointer;
+  transition: background-color 0.2s;
 }
 
-.whitelist-add button:hover {
+.primary-btn:hover:not(:disabled) {
   background-color: #ff5e3a;
 }
 
-/* Discord Section */
-.bot-settings-discord h3 {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.6rem;
-  margin-bottom: 1rem;
-  color: var(--text-color);
-}
-
-.discord-connected {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background-color: var(--primary-bg);
-  padding: 0.5rem 0.8rem;
-  border-radius: 4px;
-  margin-bottom: 0.8rem;
-}
-
-.discord-inputs {
-  display: flex;
-  gap: 0.5rem;
-  flex-direction: row;
-  justify-content: center;
-  justify-self: center;
-  width: 70%;
-}
-
-.discord-inputs input {
-  flex: 1 1 200px;
-  padding: 0.4rem 0.6rem;
-  border: 2px solid #5865F2;
-  border-radius: 4px;
-  background-color: var(--lighter-bg);
-  color: var(--text-color);
-}
-
-.discord-inputs button {
-  padding: 0.4rem 0.8rem;
-  background-color: #5865F2;
-  border: none;
-  border-radius: 4px;
-  color: #fff;
-  cursor: pointer;
-}
-
-.discord-inputs button:disabled {
-  background-color: #444;
+.primary-btn:disabled {
+  background-color: #5a3a36;
+  color: #bbb;
   cursor: not-allowed;
 }
 
-/* Delete Button in Settings */
-.bot-settings-delete {
-  margin: 0;
+/* Registration token box */
+.token-box {
+  margin-top: 0.75rem;
+  padding: 0.7rem;
+  background: var(--primary-bg);
+  border: 1px dashed #e74c3c;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.token-box code {
+  display: block;
+  color: #f3e6db;
+  font-size: 0.85rem;
+  word-break: break-all;
+}
+
+.token-hint {
+  display: block;
+  color: #888;
+  font-size: 0.72rem;
+  margin-top: 0.35rem;
+}
+
+.settings-error {
+  color: #ff6b6b;
+  font-size: 0.8rem;
+  margin: 0.5rem 0 0;
+}
+
+/* Credentials status row */
+.cred-status {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 8px;
+  background: var(--primary-bg);
+  margin-bottom: 0.9rem;
+}
+
+.cred-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.cred-status.saved .cred-dot {
+  background: #2ea043;
+  box-shadow: 0 0 6px #2ea043;
+}
+
+.cred-status.empty .cred-dot {
+  background: #888;
+}
+
+.cred-sub {
+  color: #9a9a9a;
+  font-size: 0.78rem;
+  margin-top: 0.15rem;
+}
+
+/* File dropzone */
+.dropzone {
   display: flex;
   flex-direction: column;
-  justify-content: center;
   align-items: center;
-  gap: 0.3rem;
-  padding-top: 0.5rem;
-  color: #e74c3c;
-}
-
-.bot-settings-delete .delete-icon {
-  width: 40px;
-  height: 40px;
-  fill: var(--text-color);
+  gap: 0.25rem;
+  padding: 1.1rem;
+  margin-bottom: 0.9rem;
+  border: 2px dashed #555;
+  border-radius: 8px;
+  background: var(--primary-bg);
   cursor: pointer;
-  transition: fill 0.2s;
+  text-align: center;
+  transition: border-color 0.2s, background-color 0.2s;
 }
 
-.bot-settings-delete .delete-icon:hover {
-  fill: #f44336;
+.dropzone:hover {
+  border-color: #e74c3c;
+  background: #2a2320;
 }
 
-.box-shadow{
-  border-bottom: 1px solid var(--darker-bg);
+.dropzone-name {
+  color: var(--text-color);
+  font-size: 0.95rem;
+  font-weight: bold;
+  word-break: break-all;
+}
+
+.dropzone-meta {
+  color: #888;
+  font-size: 0.72rem;
+}
+
+/* Listener row with compact toggle */
+.listener-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.listener-title {
+  margin: 0;
+}
+
+.listener-card .switch {
+  flex-shrink: 0;
 }
 
 .modal {
@@ -567,24 +762,7 @@
     gap: 0.3rem;
     font-size: 0.7rem;
   }
-  #dashboard-header .toggle-switch{
-  width: 30%;
-  margin-left: 0.5rem;
-  margin-right: 0.5rem;
-  }
-
   .bot-list{
     width: 95%;
-  }
-  .table_toggle_button{
-    width: 30vw;
-  }
-
-  .discord-inputs{
-    flex-direction: column;
-  }
-
-  .discord-inputs input{
-    max-height: 1rem;
   }
 }
