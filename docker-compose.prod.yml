@@ -1,0 +1,87 @@
+# Production stack for the rustplus monorepo.
+#
+# Builds all three apps from source in this repo and wires them together on the
+# default compose network by container name:
+#   web (nginx) ──/api,/ws──▶ rustplusbackend:8080
+#   rustplusbackend ──REST/WS──▶ rustplusapp:2266 / ws://rustplusapp:7090/ws
+#   rustplusapp ──login──▶ rustplusbackend:8080
+#   rustplusbackend ──▶ mongodb:27017
+#
+# Container names are fixed (not derived from the project name) so the wiring
+# above keeps resolving regardless of where this file is checked out.
+#
+# Secrets are read from a sibling .env file (gitignored, created on the server):
+#   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD,
+#   DISCORD_TOKEN, DISCORD_BOT_TOKEN, DISCORD_BOT_ID, BATTLEMETRICS
+#
+# Deploy:  docker compose -f docker-compose.prod.yml up -d --build
+
+services:
+  mongodb:
+    image: mongo:7
+    container_name: mongodb
+    restart: always
+    volumes:
+      - mongo_data:/data/db
+    command: ["--bind_ip_all"]
+    # Internal only — backend reaches it via docker DNS. No host port (the box
+    # already has bare-metal mongo on 27017 and the old stack used 27018).
+
+  backend:
+    build:
+      context: ./java-backend
+      dockerfile: dockerfile
+    container_name: rustplusbackend
+    restart: always
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017/rustplusbot
+      MONGODB_DATABASE: rustplusbot
+      BOT_REST_URL: http://rustplusapp:2266
+      BOT_WS_URL: ws://rustplusapp:7090/ws
+      JWT_SECRET: ${JWT_SECRET}
+      REGISTER_SECRET: ${REGISTER_SECRET}
+      DEV_ENDPOINTS: "false"
+    depends_on:
+      - mongodb
+    ports:
+      - "8080:8080"
+
+  app:
+    build:
+      context: ./node-bot
+      dockerfile: dockerfile
+    container_name: rustplusapp
+    restart: always
+    environment:
+      BACKEND_URL: http://rustplusbackend:8080
+      APPLICATION_PORT: "2266"
+      STATUS_SOCKET_PORT: "7090"
+      BACKEND_USERNAME: server
+      BACKEND_PASSWORD: ${BACKEND_PASSWORD}
+      DISCORD_TOKEN: ${DISCORD_TOKEN}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
+      DISCORD_BOT_ID: ${DISCORD_BOT_ID}
+      BATTLEMETRICS: ${BATTLEMETRICS}
+    depends_on:
+      - backend
+    # Ports 2266 (REST) and 7090 (status WS) are internal — reached by the
+    # backend over the compose network as rustplusapp.
+
+  web:
+    build:
+      context: ./web
+      dockerfile: dockerfile
+    container_name: rustplusweb
+    restart: always
+    depends_on:
+      - backend
+    ports:
+      - "5173:5173"
+
+volumes:
+  # Reuse the existing volume from the old stack so its data is retained as a
+  # backup. The new backend uses the fresh `rustplusbot` database inside it; the
+  # old `test` database is left untouched.
+  mongo_data:
+    external: true
+    name: stack_mongo_data
