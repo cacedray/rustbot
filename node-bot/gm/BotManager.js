@@ -178,6 +178,14 @@ class BotManager {
 		);
 	}
 
+	// Relay a plain (non-command) Discord message into the team chat of the bot
+	// bound to that channel. No-op if the channel isn't bound to a running bot.
+	relayDiscordChat(channelId, discordUser, text) {
+		const bot = this.getBotByChannel(channelId);
+		if (!bot) return;
+		bot.relayChatToGame(discordUser, text);
+	}
+
 	// Run a !command typed in a bound Discord channel against that channel's bot.
 	// Responses go to in-game team chat and mirror back to Discord.
 	handleDiscordCommand(channelId, commandMessage, sender) {

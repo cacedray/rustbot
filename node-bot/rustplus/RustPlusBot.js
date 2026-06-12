@@ -9,6 +9,9 @@ const paymentPath = "./paymentIds.json";
 
 class RustPlusBot {
 	serverName = "undefined";
+	// Lines we've relayed from Discord into team chat, so the mirror-back can skip
+	// echoing them straight back into Discord. See relayChatToGame / consumeRelayedEcho.
+	recentRelays = [];
 	mapInterval;
 	connectionInterval;
 	connectionTimeout;
@@ -238,6 +241,24 @@ class RustPlusBot {
 
 	sendTeamMessage(message) {
 		this.rustplus.sendTeamMessage(message);
+	}
+
+	// Relay a plain Discord message into the in-game team chat as "<user>: <text>".
+	// Remembered briefly so the mirror-back doesn't echo it to Discord again.
+	relayChatToGame(discordUser, text) {
+		const line = `${discordUser}: ${text}`;
+		this.recentRelays.push(line);
+		if (this.recentRelays.length > 20) this.recentRelays.shift();
+		this.sendTeamMessage(line);
+	}
+
+	// True (and forgets it) if `content` is a line we just relayed from Discord, so
+	// the team-chat→Discord mirror can drop it instead of echoing Discord to Discord.
+	consumeRelayedEcho(content) {
+		const idx = this.recentRelays.indexOf(content);
+		if (idx === -1) return false;
+		this.recentRelays.splice(idx, 1);
+		return true;
 	}
 
 	// Player tracking (BattleMetrics) — see tracking/PlayerTracker.js

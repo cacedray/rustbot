@@ -21,12 +21,24 @@ class DiscordBot {
 	listenToMessages() {
 		this.client.on("messageCreate", (message) => {
 			console.log("Message received:", message.content);
-			if (!message.content.startsWith("!") || message.author.bot) return;
+			if (message.author.bot) return; // ignore our own + other bots
+
+			// Plain chat (no leading "!") → relay into the bound bot's team chat so
+			// Discord users can talk to the in-game team. No-op on unbound channels.
+			if (!message.content.startsWith("!")) {
+				if (!message.content.trim()) return; // attachments/embeds, nothing to say
+				this.botManager.relayDiscordChat(
+					message.channelId,
+					message.author.username,
+					message.content,
+				);
+				return;
+			}
 
 			console.log("Processing command:", message.content);
 			const args = message.content.slice(1).trim().split(/ +/);
 
-			// Discord admin commands (pairAccount / bind / test)
+			// Discord admin commands (pairAccount / bind / switch / test)
 			this.botCommands.execute(args, message);
 
 			// In-game commands (!pop, !heli, !track, !toggle, ...) run against the
