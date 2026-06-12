@@ -151,7 +151,10 @@ class BotManager {
 		delete this.discordConnections[userId];
 	}
 
+	// Returns true on success, false if the target bot isn't currently running.
 	bindChannelToBot(botId, channelId) {
+		const bot = this.runningServers[botId];
+		if (!bot) return false;
 		// One bot per channel: detach whatever bot is currently mirroring here
 		// before binding the new one, so getBotByChannel never returns a stale bot.
 		const current = this.getBotByChannel(channelId);
@@ -159,7 +162,8 @@ class BotManager {
 			current.setDiscordChannel("");
 		}
 		this.rest.bindChannelToBot(botId, channelId);
-		this.runningServers[botId].setDiscordChannel(channelId);
+		bot.setDiscordChannel(channelId);
+		return true;
 	}
 
 	sendMessageToBoundChannels(channelId, message) {

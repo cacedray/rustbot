@@ -91,7 +91,22 @@ class DiscordBotCommands {
 		this.botManager.rest
 			.getBotIdByServerNameAndDiscordId(servername, message.author.id)
 			.then((botId) => {
-				this.botManager.bindChannelToBot(botId, message.channelId);
+				// Backend returns 200 with an empty body when your account is paired
+				// but owns no server by that name — distinguish that from a real bind.
+				if (!botId) {
+					this.sendMessage(
+						`No server named "${servername}" on your account. Make sure you ran !pairAccount and that you own (or are allowed on) that server.`,
+						message,
+					);
+					return;
+				}
+				if (!this.botManager.bindChannelToBot(botId, message.channelId)) {
+					this.sendMessage(
+						`"${servername}" isn't running right now — start the bot, then try again.`,
+						message,
+					);
+					return;
+				}
 				this.sendMessage(
 					isSwitch
 						? `From here on, this channel is bound to "${servername}".`

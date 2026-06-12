@@ -35,7 +35,7 @@ public class DiscordService {
             String botId = Stream.concat(
                             botRepository.findByOwnerId(user.getId()).stream(),
                             botRepository.findByAllowedUsersContaining(user.getId()).stream())
-                    .filter(bot -> bot.getName().equals(serverName))
+                    .filter(bot -> serverName.equals(bot.getName()))
                     .map(RustPlusBot::getId)
                     .findFirst()
                     .orElse(null);
