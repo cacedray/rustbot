@@ -71,6 +71,9 @@ class RustCommandHandler {
 			"!large": (args) => {
 				this.rustBot.largeInfo(args);
 			},
+			"!promote": (args) => {
+				this.rustBot.promoteToLeader(args);
+			},
 		};
 
 		commands[baseCommand]?.(args.join(" "));

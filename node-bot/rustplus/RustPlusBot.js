@@ -234,6 +234,64 @@ class RustPlusBot {
 		this.rustplus.sendTeamMessage(message);
 	}
 
+	// Hand team lead to another teammate. Rust only lets the current leader
+	// promote, and the request goes out under the bot's identity — so this only
+	// works while the bot itself is the team leader.
+	promoteToLeader(args) {
+		const targetName = (args || "").trim();
+		if (!targetName) {
+			this.sendTeamMessage('Wrong syntax! Use !promote "playername"');
+			return;
+		}
+
+		this.rustplus.getTeamInfo((msg) => {
+			const teamInfo = msg.response && msg.response.teamInfo;
+			if (!teamInfo) {
+				this.sendTeamMessage("Couldn't read team info, try again.");
+				return;
+			}
+
+			const botIsLeader =
+				teamInfo.leaderSteamId &&
+				teamInfo.leaderSteamId.toString() === String(this.playerId);
+			if (!botIsLeader) {
+				this.sendTeamMessage(
+					"Can't give lead because the bot owner isn't the team owner.",
+				);
+				return;
+			}
+
+			const target = targetName.toLowerCase();
+			const member =
+				teamInfo.members.find((m) => m.name.toLowerCase() === target) ||
+				teamInfo.members.find((m) => m.name.toLowerCase().includes(target));
+
+			if (!member) {
+				this.sendTeamMessage('Player "' + targetName + '" is not in the team.');
+				return;
+			}
+
+			if (member.steamId.toString() === teamInfo.leaderSteamId.toString()) {
+				this.sendTeamMessage(member.name + " is already team leader.");
+				return;
+			}
+
+			this.rustplus.sendRequest(
+				{ promoteToLeader: { steamId: member.steamId } },
+				(response) => {
+					if (response.response && response.response.error) {
+						this.sendTeamMessage(
+							"Failed to give lead: " + response.response.error.error,
+						);
+					} else {
+						this.sendTeamMessage("Gave team lead to " + member.name + ".");
+						this.teamInfo = teamInfo;
+					}
+				},
+			);
+		});
+	}
+
 	initMapMarkers() {
 		this.rustplus.getMapMarkers((message) => {
 			if (message.response.mapMarkers != null) {
