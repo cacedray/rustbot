@@ -26,7 +26,16 @@ class DiscordBot {
 			console.log("Processing command:", message.content);
 			const args = message.content.slice(1).trim().split(/ +/);
 
+			// Discord admin commands (pairAccount / bind / test)
 			this.botCommands.execute(args, message);
+
+			// In-game commands (!pop, !heli, !track, !toggle, ...) run against the
+			// bot bound to this channel; no-ops if the channel isn't bound.
+			this.botManager.handleDiscordCommand(
+				message.channelId,
+				message.content,
+				message.author.username,
+			);
 		});
 	}
 

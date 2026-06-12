@@ -15,6 +15,13 @@ class RustCommandHandler {
 				`${sender}: ${commandMessage}`,
 			);
 		}
+		this.dispatch(commandMessage, sender);
+	}
+
+	// Parse and run a !command. Shared by in-game team chat and bound Discord
+	// channels. Responses go through the bot's sendTeamMessage, which is mirrored
+	// back to Discord — so a Discord-issued command replies in both places.
+	dispatch(commandMessage, sender) {
 		const parts = commandMessage.split(/\s+/);
 
 		const baseCommand = parts[0].toLowerCase();

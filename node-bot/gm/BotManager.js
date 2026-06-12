@@ -160,6 +160,22 @@ class BotManager {
 		this.discord.sendMessageToBoundChannel(channelId, message);
 	}
 
+	getBotByChannel(channelId) {
+		return (
+			Object.values(this.runningServers).find(
+				(bot) => bot && bot.discordChannel === channelId,
+			) || null
+		);
+	}
+
+	// Run a !command typed in a bound Discord channel against that channel's bot.
+	// Responses go to in-game team chat and mirror back to Discord.
+	handleDiscordCommand(channelId, commandMessage, sender) {
+		const bot = this.getBotByChannel(channelId);
+		if (!bot) return; // channel isn't bound to a running bot
+		bot.RustCommandHandler.dispatch(commandMessage, sender);
+	}
+
 	sendAlarm(message, bodyJson, userId) {
 		this.rest.getBotIdbyServerIpAndUserId(bodyJson, userId).then((botId) => {
 			const backendResponse =

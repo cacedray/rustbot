@@ -113,7 +113,11 @@ class RustPlusBot {
 				this.playerId,
 				this.playerToken,
 			);
-			this.RustCommandHandler = new RustCommandHandler(this.rustplus, this);
+			this.RustCommandHandler = new RustCommandHandler(
+				this.rustplus,
+				this,
+				this.botManager,
+			);
 			try {
 				this.rustplus.connect();
 			} catch (err) {
