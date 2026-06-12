@@ -1,7 +1,7 @@
 const RustPlus = require("@liamcottle/rustplus.js");
 const fs = require("fs");
 const RustCommandHandler = require("./RustCommandHandler.js");
-const ServerTracker = require("../tracking/ServerTracker.js");
+const PlayerTracker = require("../tracking/PlayerTracker.js");
 const { clearInterval } = require("timers");
 const e = require("express");
 const itemPath = "./rustItems.json";
@@ -44,6 +44,7 @@ class RustPlusBot {
 			this,
 			botManager,
 		);
+		this.playerTracker = new PlayerTracker(this);
 		this.rustplus.connect();
 		this.rustplus.on("connected", () => {
 			this.rustplus.sendTeamMessage("Rustbot started!");
@@ -62,6 +63,7 @@ class RustPlusBot {
 		this.setServerInfo();
 		this.setTeamInfo();
 		this.startConnectionChecker();
+		this.playerTracker.start();
 	}
 
 	cleanupRustplusInstance() {
@@ -232,6 +234,19 @@ class RustPlusBot {
 
 	sendTeamMessage(message) {
 		this.rustplus.sendTeamMessage(message);
+	}
+
+	// Player tracking (BattleMetrics) — see tracking/PlayerTracker.js
+	trackPlayer(args) {
+		this.playerTracker.track(args);
+	}
+
+	untrackPlayer(args) {
+		this.playerTracker.untrack(args);
+	}
+
+	listTracked() {
+		this.playerTracker.list();
 	}
 
 	// Hand team lead to another teammate. Rust only lets the current leader

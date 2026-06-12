@@ -51,7 +51,13 @@ class RustCommandHandler {
 				this.rustBot.heliInfo(args);
 			},
 			"!track": (args) => {
-				this.rustBot.playerInfo(args);
+				this.rustBot.trackPlayer(args);
+			},
+			"!untrack": (args) => {
+				this.rustBot.untrackPlayer(args);
+			},
+			"!tracklist": (args) => {
+				this.rustBot.listTracked();
 			},
 			"!toggle": (args) => {
 				this.rustBot.toggleDevice(args);
