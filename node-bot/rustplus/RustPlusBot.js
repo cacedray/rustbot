@@ -534,6 +534,15 @@ class RustPlusBot {
 		return item ? item.itemId : null;
 	}
 
+	// Reverse lookup for a currency/item id → display name. Shop currencies can be
+	// any item, so check the full item table first, then the payment shorthands.
+	getItemNameById(itemId) {
+		const item = this.allItems.find((obj) => obj.itemId == itemId);
+		if (item) return item.itemName;
+		const payment = this.paymentItems.find((obj) => obj.itemId == itemId);
+		return payment ? payment.name : "unknown";
+	}
+
 	handlePlayerDeath(player) {
 		this.sendTeamMessage(player.name + " died in " + this.mapCoords(player));
 	}
@@ -620,6 +629,13 @@ class RustPlusBot {
 		}
 		sellingShops.sort((a, b) => a[0].costPerItem - b[0].costPerItem);
 
+		if (sellingShops.length === 0) {
+			this.sendTeamMessage(
+				"No shop is selling " + itemName + " for " + payment + ".",
+			);
+			return;
+		}
+
 		for (let order of sellingShops.slice(0, 4)) {
 			this.sendTeamMessage(
 				itemName +
@@ -648,11 +664,77 @@ class RustPlusBot {
 			}
 		}
 
+		if (sellingShops.length === 0) {
+			this.sendTeamMessage("No shop is selling " + itemName + ".");
+			return;
+		}
+
 		for (let order of sellingShops.slice(0, 6)) {
 			this.sendTeamMessage(
 				itemName + " selling in " + this.mapCoords(order[1]),
 			);
 		}
+	}
+
+	// !find "<item>" — list up to 5 distinct buying options for an item: the price
+	// and which currency (material) it's sold for, plus where. Unlike !price it
+	// doesn't need a payment item, and unlike the direkt lookup it shows the cost.
+	findItem(args) {
+		const itemName = args.trim();
+		if (!itemName) {
+			this.sendTeamMessage('Wrong syntax! Try: !find "item"');
+			return;
+		}
+
+		const itemId = this.getItemIdbyName(itemName);
+		if (!itemId) {
+			this.sendTeamMessage('No item found! Try: !find "item"');
+			return;
+		}
+
+		this.rustplus.getMapMarkers((message) => {
+			const markers = message.response.mapMarkers.markers;
+			const orders = [];
+
+			for (let marker of markers) {
+				if (marker.type === 3 && marker.sellOrders) {
+					for (let order of marker.sellOrders) {
+						if (order.itemId == itemId && order.amountInStock > 0) {
+							orders.push([order, marker]);
+						}
+					}
+				}
+			}
+
+			if (orders.length === 0) {
+				this.sendTeamMessage("No shop is selling " + itemName + ".");
+				return;
+			}
+
+			orders.sort((a, b) => a[0].costPerItem - b[0].costPerItem);
+
+			// Up to 5, skipping duplicate price+currency combos so each line is a
+			// genuinely different buying option.
+			const seen = new Set();
+			let shown = 0;
+			for (let [order, marker] of orders) {
+				const key = order.costPerItem + "|" + order.currencyId;
+				if (seen.has(key)) continue;
+				seen.add(key);
+
+				this.sendTeamMessage(
+					itemName +
+						": " +
+						order.costPerItem +
+						" " +
+						this.getItemNameById(order.currencyId) +
+						" in " +
+						this.mapCoords(marker),
+				);
+
+				if (++shown >= 5) break;
+			}
+		});
 	}
 
 	mapEvents() {

@@ -63,6 +63,9 @@ class RustCommandHandler {
 			"!price": (args) => {
 				this.rustBot.calculatePrices(args);
 			},
+			"!find": (args) => {
+				this.rustBot.findItem(args);
+			},
 			"!heli": (args) => {
 				this.rustBot.heliInfo(args);
 			},
