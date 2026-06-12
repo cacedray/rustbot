@@ -22,8 +22,10 @@ class DiscordBotCommands {
 				this.test(message);
 				break;
 			case "bind":
-				const servername = message.content.slice("!bind ".length).trim();
-				this.bind(message, servername);
+				this.bind(message, message.content.slice("!bind ".length).trim());
+				break;
+			case "switch":
+				this.switch(message, message.content.slice("!switch ".length).trim());
 				break;
 			default:
 				break;
@@ -66,13 +68,36 @@ class DiscordBotCommands {
 	}
 
 	bind(message, servername) {
+		// One server per channel. If this channel already mirrors a server,
+		// don't silently steal it — offer the two ways out instead.
+		const current = this.botManager.getBotByChannel(message.channelId);
+		if (current) {
+			this.sendMessage(
+				`This channel is already linked to "${current.serverName}".\n` +
+					`• Switch it to "${servername}" here: type \`!switch ${servername}\`\n` +
+					`• Keep both: open a new Discord channel and run \`!bind ${servername}\` there.`,
+				message,
+			);
+			return;
+		}
+		this.resolveAndBind(message, servername, false);
+	}
+
+	switch(message, servername) {
+		this.resolveAndBind(message, servername, true);
+	}
+
+	resolveAndBind(message, servername, isSwitch) {
 		this.botManager.rest
 			.getBotIdByServerNameAndDiscordId(servername, message.author.id)
 			.then((botId) => {
-				const backendResponse =
-					typeof botId === "string" ? botId : JSON.stringify(botId);
-				this.sendMessage(`Channel being bound to ${backendResponse}`, message);
 				this.botManager.bindChannelToBot(botId, message.channelId);
+				this.sendMessage(
+					isSwitch
+						? `From here on, this channel is bound to "${servername}".`
+						: `Channel bound to "${servername}".`,
+					message,
+				);
 			})
 			.catch((err) => {
 				console.log("bind failed:", err);

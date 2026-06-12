@@ -87,6 +87,15 @@ class RustCommandHandler {
 			"!promote": (args) => {
 				this.rustBot.promoteToLeader(args);
 			},
+			"!discord": (args) => {
+				// Two messages: a short explainer, then the exact command to
+				// copy-paste into the target Discord channel to bind it. One
+				// server per channel — binding elsewhere keeps them separate.
+				this.rustBot.sendTeamMessage(
+					"Mirror this chat to Discord: open the channel you want and paste the next line (one server per channel).",
+				);
+				this.rustBot.sendTeamMessage(`!bind ${this.rustBot.serverName}`);
+			},
 		};
 
 		commands[baseCommand]?.(args.join(" "));
