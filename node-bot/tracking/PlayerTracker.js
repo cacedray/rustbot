@@ -29,6 +29,21 @@ class PlayerTracker {
 		return { Authorization: `Bearer ${this.token}` };
 	}
 
+	// Send a team-chat reply, logging the text and capturing any server-side
+	// rejection (some servers run chat filters/anti-spam that drop bot messages).
+	reply(message) {
+		console.log("[tracker] reply:", message);
+		const rp = this.rustbot.rustplus;
+		if (rp && typeof rp.sendTeamMessage === "function") {
+			rp.sendTeamMessage(message, (resp) => {
+				const err = resp && resp.response && resp.response.error;
+				if (err) console.log("[tracker] chat send rejected:", JSON.stringify(err));
+			});
+		} else {
+			this.rustbot.sendTeamMessage(message);
+		}
+	}
+
 	// Called from RustPlusBot.startUp(). Resolves the BM server id, then polls.
 	async start() {
 		if (!this.token) {
@@ -132,23 +147,27 @@ class PlayerTracker {
 
 	async track(arg) {
 		if (!this.token) {
-			this.rustbot.sendTeamMessage("Tracking disabled (no BattleMetrics token).");
+			this.reply("Tracking disabled (no BattleMetrics token).");
 			return;
 		}
 		if (!this.serverResolved) await this.resolveServer();
 		if (!this.bmServerId) {
-			this.rustbot.sendTeamMessage(
+			this.reply(
 				"This server isn't on BattleMetrics (or hides players) — can't track here.",
 			);
 			return;
 		}
 
 		const res = await this.resolvePlayer(arg);
+		console.log(
+			`[tracker] !track ${JSON.stringify(arg)} bmServerId=${this.bmServerId} ->`,
+			JSON.stringify(res),
+		);
 		if (!res.ok) {
 			if (res.reason === "empty")
-				this.rustbot.sendTeamMessage('Usage: !track "<name | steamID | bmID>"');
+				this.reply('Usage: !track "<name | steamID | bmID>"');
 			else if (res.reason === "notfound")
-				this.rustbot.sendTeamMessage(
+				this.reply(
 					`No player "${arg}" seen on this server (try a Steam ID or BM id).`,
 				);
 			else if (res.reason === "ambiguous") {
@@ -156,21 +175,21 @@ class PlayerTracker {
 					.slice(0, 5)
 					.map((c) => `${c.name} (id ${c.id})`)
 					.join(", ");
-				this.rustbot.sendTeamMessage(`Multiple matches — re-run with an id: ${lines}`);
+				this.reply(`Multiple matches — re-run with an id: ${lines}`);
 			} else
-				this.rustbot.sendTeamMessage("BattleMetrics lookup failed, try again.");
+				this.reply("BattleMetrics lookup failed, try again.");
 			return;
 		}
 
 		if (this.tracked.has(res.id)) {
-			this.rustbot.sendTeamMessage(`Already tracking ${res.name}.`);
+			this.reply(`Already tracking ${res.name}.`);
 			return;
 		}
 
 		// Seed current state so we only announce on the next change.
 		const online = (await this.isOnline(res.id)) === true;
 		this.tracked.set(res.id, { name: res.name, online });
-		this.rustbot.sendTeamMessage(
+		this.reply(
 			`Now tracking ${res.name} (currently ${online ? "online" : "offline"}).`,
 		);
 	}
@@ -178,7 +197,7 @@ class PlayerTracker {
 	async untrack(arg) {
 		const q = (arg || "").trim().toLowerCase();
 		if (!q) {
-			this.rustbot.sendTeamMessage('Usage: !untrack "<name | id>"');
+			this.reply('Usage: !untrack "<name | id>"');
 			return;
 		}
 		for (const [id, info] of this.tracked) {
@@ -188,22 +207,22 @@ class PlayerTracker {
 				info.name.toLowerCase().includes(q)
 			) {
 				this.tracked.delete(id);
-				this.rustbot.sendTeamMessage(`Stopped tracking ${info.name}.`);
+				this.reply(`Stopped tracking ${info.name}.`);
 				return;
 			}
 		}
-		this.rustbot.sendTeamMessage(`Not tracking "${arg}".`);
+		this.reply(`Not tracking "${arg}".`);
 	}
 
 	list() {
 		if (this.tracked.size === 0) {
-			this.rustbot.sendTeamMessage("Not tracking anyone.");
+			this.reply("Not tracking anyone.");
 			return;
 		}
 		const lines = [...this.tracked.values()]
 			.map((i) => `${i.name}${i.online ? " (online)" : ""}`)
 			.join(", ");
-		this.rustbot.sendTeamMessage(`Tracking: ${lines}`);
+		this.reply(`Tracking: ${lines}`);
 	}
 
 	// True/false if the player currently shows online on THIS server; null on error.
@@ -229,7 +248,7 @@ class PlayerTracker {
 			if (online === null) continue; // lookup failed; don't treat as a transition
 			if (online !== info.online) {
 				info.online = online;
-				this.rustbot.sendTeamMessage(
+				this.reply(
 					`${info.name} ${online ? "joined" : "left"} the server.`,
 				);
 			}
