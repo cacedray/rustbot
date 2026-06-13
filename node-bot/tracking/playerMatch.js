@@ -7,11 +7,14 @@
 // candidates here against the full query so the player whose current name matches ALL the
 // typed tokens (e.g. "[IDF] perc") floats to the top, and only auto-pick a clear winner.
 
-// Lowercased alphanumeric tokens. "[IDF] perc" -> ["idf","perc"]; "5.56" -> ["5","56"].
+// Lowercased letter/number tokens, Unicode-aware so non-Latin names (Cyrillic, CJK, …)
+// tokenize too — e.g. "Тазалаг" -> ["тазалаг"]. A plain [a-z0-9] split would drop every
+// non-Latin character, leaving an empty token list so the name could never be matched.
+// "[IDF] perc" -> ["idf","perc"]; "5.56" -> ["5","56"].
 function tokens(s) {
 	return String(s == null ? "" : s)
 		.toLowerCase()
-		.split(/[^a-z0-9]+/i)
+		.split(/[^\p{L}\p{N}]+/u)
 		.filter(Boolean);
 }
 
@@ -80,7 +83,7 @@ function pickMatch(candidates, query) {
 
 	return {
 		type: "many",
-		candidates: viable.slice(0, 5).map(plain),
+		candidates: viable.slice(0, 15).map(plain),
 		strong: viable.filter((c) => c.score.allMatched).map(plain),
 	};
 }

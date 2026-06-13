@@ -33,7 +33,26 @@ test("a bare common name stays ambiguous (many equal matches)", () => {
 	assert.equal(r.type, "many");
 	// exact "perc" entries rank above "Perc Cobain"/"Perc Johnson"
 	assert.equal(r.candidates[0].name.toLowerCase(), "perc");
-	assert.ok(r.candidates.length <= 5);
+	assert.ok(r.candidates.length <= 15);
+});
+
+test("non-Latin names tokenize and match (Cyrillic, CJK)", () => {
+	// A plain [a-z0-9] tokenizer would strip these to nothing and never match.
+	assert.deepEqual(tokens("Тазалаг"), ["тазалаг"]);
+	assert.equal(searchTerm("Тазалаг"), "тазалаг");
+
+	const pool = [
+		{ id: "1", name: "Тазалаг" },
+		{ id: "2", name: "教父 Godfather" },
+		{ id: "3", name: "perc" },
+	];
+	assert.deepEqual(pickMatch(pool, "Тазалаг"), {
+		type: "one",
+		player: { id: "1", name: "Тазалаг" },
+	});
+	const cjk = pickMatch(pool, "教父");
+	assert.equal(cjk.type, "one");
+	assert.equal(cjk.player.id, "2");
 });
 
 test("a distinctive second name resolves cleanly", () => {

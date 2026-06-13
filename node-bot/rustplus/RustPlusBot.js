@@ -21,7 +21,8 @@ class RustPlusBot {
 	serverName = "undefined";
 	// The bot shares the owner's Steam identity in team chat, so steamId can't tell the
 	// bot's own lines apart from the owner typing. We remember what we send and match it
-	// back on echo: relaySends = Discord relays (suppressed), botSends = bot replies/alerts
+	// back on echo: relaySends = lines we've already surfaced to Discord ourselves (Discord
+	// relays + dual-surface replies, suppressed from the mirror), botSends = bot replies/alerts
 	// (labelled "BOT"). Anything unmatched is a real player. See chat handling below.
 	relaySends = new RecentMessages(20);
 	botSends = new RecentMessages(50);
@@ -285,6 +286,26 @@ class RustPlusBot {
 		// owner's name, whose Steam identity the bot shares). See handleTeamMessage.
 		this.botSends.remember(text);
 		this.rustplus.sendTeamMessage(text, callback);
+	}
+
+	// Reply to a command/tracker action on both surfaces with surface-appropriate text.
+	// In-game gets `gameText` ASCII-sanitized (Rust drops non-ASCII chat) and its echo's
+	// Discord mirror is suppressed, so we can post `discordText` to the bound channel
+	// verbatim — Discord renders Unicode (real player names) fine and can carry a longer,
+	// richer variant. Pass discordText=null to skip Discord; gameText=null to skip in-game.
+	replyDual(gameText, discordText, callback) {
+		if (gameText != null) {
+			const text = sanitizeForChat(gameText);
+			// Suppress this line's mirror — Discord receives discordText below, unfiltered.
+			this.relaySends.remember(text);
+			this.rustplus.sendTeamMessage(text, callback);
+		}
+		if (discordText != null && this.discordChannel) {
+			this.botManager.sendMessageToBoundChannels(
+				this.discordChannel,
+				`BOT: ${discordText}`,
+			);
+		}
 	}
 
 	// Relay a plain Discord message into the in-game team chat as "<user>: <text>".

@@ -20,6 +20,11 @@ const { searchTerm, pickMatch } = require("./playerMatch.js");
 
 const BM_BASE = "https://api.battlemetrics.com";
 const POLL_INTERVAL_MS = 60000;
+// A name match who hasn't been seen on THIS server within this window is irrelevant for
+// !track — you only track someone to catch them coming online, and they're not coming. Used
+// to trim BM's name search (which returns anyone ever seen here under any past alias).
+const RELEVANCE_DAYS = 30;
+const RELEVANCE_MS = RELEVANCE_DAYS * 24 * 60 * 60 * 1000;
 const STEAMID64_RE = /^7656119\d{10}$/;
 
 class PlayerTracker {
@@ -36,15 +41,21 @@ class PlayerTracker {
 		return { Authorization: `Bearer ${this.token}` };
 	}
 
-	// Send a team-chat reply, logging the text and capturing any server-side
-	// rejection. Routes through RustPlusBot.sendTeamMessage so the message is
-	// ASCII-sanitized (servers drop non-ASCII chat with message_not_sent).
-	reply(message) {
-		console.log("[tracker] reply:", message);
-		this.rustbot.sendTeamMessage(message, (resp) => {
-			const err = resp && resp.response && resp.response.error;
-			if (err) console.log("[tracker] chat send rejected:", JSON.stringify(err));
-		});
+	// Reply on both surfaces. `game` goes to in-game team chat (ASCII-sanitized by
+	// RustPlusBot — servers drop non-ASCII chat with message_not_sent). `discord`
+	// (defaults to `game`) is posted to the bound channel verbatim, so Unicode player
+	// names render correctly there even when in-game shows them as "?". Discord can also
+	// carry a longer variant (e.g. more candidates) than the cramped in-game line.
+	reply(game, discord) {
+		console.log("[tracker] reply:", game);
+		this.rustbot.replyDual(
+			game,
+			discord === undefined ? game : discord,
+			(resp) => {
+				const err = resp && resp.response && resp.response.error;
+				if (err) console.log("[tracker] chat send rejected:", JSON.stringify(err));
+			},
+		);
 	}
 
 	// Called from RustPlusBot.startUp(). Resolves the BM server id, reloads the
@@ -192,31 +203,76 @@ class PlayerTracker {
 		}
 	}
 
-	// Name search: seed BM with the most distinctive token (clan tags stripped), then rank
-	// the candidates against the full query so "[IDF] perc" finds the real [IDF] perc.
+	// Resolve a typed name to one player on THIS server. BM's name search seeds on the most
+	// distinctive token (clan tags stripped), then we rank by name against the full query.
+	// But names alone can't separate same-named players (two "Тазалаг"), and the search
+	// returns anyone ever seen here under any past alias — so we enrich the best matches with
+	// this server's per-player stats, drop everyone not seen in the last RELEVANCE_DAYS, and
+	// rank the rest by online-now, then most hours played, then most recently seen.
 	async resolveByName(q) {
 		const candidates = await this.searchByName(searchTerm(q) || q);
 		if (candidates === null) return { ok: false, reason: "error" };
 
 		const match = pickMatch(candidates, q);
 		if (match.type === "none") return { ok: false, reason: "notfound" };
-		if (match.type === "one")
-			return { ok: true, id: match.player.id, name: match.player.name };
 
-		// Ambiguous: among the all-token matches, prefer whoever is online right now — if
-		// exactly one is, that's almost certainly who you meant, so auto-track them.
-		const strong = (match.strong && match.strong.length ? match.strong : match.candidates).slice(0, 8);
-		const annotated = await Promise.all(
-			strong.map(async (c) => ({ ...c, online: (await this.isOnline(c.id)) === true })),
+		// The subset worth a per-player stat lookup: the clear winner, else the all-token
+		// matches, else the top token matches. Capped so a common name can't fan out to 50
+		// BM calls.
+		const pool = (
+			match.type === "one"
+				? [match.player]
+				: match.strong && match.strong.length
+					? match.strong
+					: match.candidates
+		).slice(0, 15);
+
+		const now = Date.now();
+		const annotated = (
+			await Promise.all(
+				pool.map(async (c) => {
+					const stat = await this.serverStat(c.id);
+					return stat ? { ...c, ...stat } : null;
+				}),
+			)
+		).filter(Boolean);
+
+		const recent = annotated.filter(
+			(c) => c.lastSeen && now - c.lastSeen <= RELEVANCE_MS,
 		);
-		const online = annotated.filter((c) => c.online);
-		if (online.length === 1)
-			return { ok: true, id: online[0].id, name: online[0].name };
 
-		const list = annotated
-			.sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0))
-			.map((c) => ({ id: c.id, name: c.name, online: c.online }));
-		return { ok: false, reason: "ambiguous", candidates: list };
+		// Matched the name but nobody's set foot here in the last 30 days -> not worth it.
+		if (recent.length === 0) {
+			if (!annotated.length) return { ok: false, reason: "notfound" };
+			const newest = annotated.sort((a, b) => b.lastSeen - a.lastSeen)[0];
+			return { ok: false, reason: "stale", name: newest.name };
+		}
+
+		recent.sort(
+			(a, b) =>
+				(b.online ? 1 : 0) - (a.online ? 1 : 0) ||
+				b.timePlayed - a.timePlayed ||
+				b.lastSeen - a.lastSeen,
+		);
+
+		// A single relevant match, or exactly one online among several, is who you meant.
+		const online = recent.filter((c) => c.online);
+		if (recent.length === 1 || online.length === 1) {
+			const pick = online.length === 1 ? online[0] : recent[0];
+			return { ok: true, id: pick.id, name: pick.name };
+		}
+
+		return {
+			ok: false,
+			reason: "ambiguous",
+			candidates: recent.map((c) => ({
+				id: c.id,
+				name: c.name,
+				online: c.online,
+				hours: Math.round(c.timePlayed / 3600),
+				daysAgo: Math.floor((now - c.lastSeen) / 86400000),
+			})),
+		};
 	}
 
 	// Returns [{id,name}] candidates for a search term, scoped to this server, or null on
@@ -264,12 +320,25 @@ class PlayerTracker {
 				this.reply(
 					"Can't resolve a Steam ID via BattleMetrics here (it only exposes Steam IDs for servers you administrate). Track by name instead.",
 				);
+			else if (res.reason === "stale")
+				this.reply(
+					`Closest match ${res.name} hasn't played here in the last ${RELEVANCE_DAYS} days - not tracking.`,
+				);
 			else if (res.reason === "ambiguous") {
-				const lines = res.candidates
+				const game = (c) => `${c.name}${c.online ? " [online]" : ""} (id ${c.id})`;
+				const disc = (c) =>
+					`${c.name} - ${c.hours}h here, last seen ${c.daysAgo}d ago${c.online ? ", ONLINE now" : ""} (id ${c.id})`;
+				// In-game chat is cramped: top 5 on one comma line. Discord can breathe: up to
+				// 12, one per line, with playtime + recency + the real (unsanitized) names.
+				const gameMsg = `Multiple recent players match - re-run with an id: ${res.candidates
 					.slice(0, 5)
-					.map((c) => `${c.name}${c.online ? " [online]" : ""} (id ${c.id})`)
-					.join(", ");
-				this.reply(`Multiple matches - re-run with an id: ${lines}`);
+					.map(game)
+					.join(", ")}`;
+				const discordMsg = `Multiple recent players match - re-run with !track <id>:\n${res.candidates
+					.slice(0, 12)
+					.map(disc)
+					.join("\n")}`;
+				this.reply(gameMsg, discordMsg);
 			} else
 				this.reply("BattleMetrics lookup failed, try again.");
 			return;
@@ -344,8 +413,11 @@ class PlayerTracker {
 		this.reply(`Tracking: ${lines}`);
 	}
 
-	// True/false if the player currently shows online on THIS server; null on error.
-	async isOnline(bmId) {
+	// This player's stats on THIS server from one BM call: { online, timePlayed (seconds,
+	// lifetime on this server), lastSeen (epoch ms) }; null on API error. include=server
+	// returns ALL the player's servers with per-server meta — we pick out ours. A player
+	// with no record here comes back zeroed (treated as stale by resolveByName).
+	async serverStat(bmId) {
 		try {
 			const { data } = await axios.get(`${BM_BASE}/players/${bmId}`, {
 				headers: this.bmHeaders(),
@@ -354,10 +426,21 @@ class PlayerTracker {
 			const srv = (data.included || []).find(
 				(s) => s.type === "server" && s.id === this.bmServerId,
 			);
-			return !!(srv && srv.meta && srv.meta.online);
+			const meta = (srv && srv.meta) || {};
+			return {
+				online: !!meta.online,
+				timePlayed: meta.timePlayed || 0,
+				lastSeen: meta.lastSeen ? Date.parse(meta.lastSeen) : 0,
+			};
 		} catch (err) {
 			return null;
 		}
+	}
+
+	// True/false if the player currently shows online on THIS server; null on error.
+	async isOnline(bmId) {
+		const stat = await this.serverStat(bmId);
+		return stat ? stat.online : null;
 	}
 
 	async poll() {
