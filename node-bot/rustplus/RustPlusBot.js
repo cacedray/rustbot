@@ -271,6 +271,10 @@ class RustPlusBot {
 		this.playerTracker.untrack(args);
 	}
 
+	wipeInfo(args) {
+		this.playerTracker.wipe();
+	}
+
 	listTracked() {
 		this.playerTracker.list();
 	}

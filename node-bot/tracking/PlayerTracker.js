@@ -1,4 +1,5 @@
 const axios = require("axios");
+const { wipeMessage } = require("../rustplus/timeFormat.js");
 
 // Player join/leave tracking via the BattleMetrics API. One tracker per bot
 // (one bot = one Rust server). We never track by name internally — every input
@@ -188,6 +189,29 @@ class PlayerTracker {
 		this.reply(
 			`Now tracking ${res.name} (currently ${online ? "online" : "offline"}).`,
 		);
+	}
+
+	// !wipe — report this server's last (and next, if known) wipe from BattleMetrics.
+	async wipe() {
+		if (!this.token) {
+			this.reply("Wipe lookup disabled (no BattleMetrics token).");
+			return;
+		}
+		if (!this.serverResolved) await this.resolveServer();
+		if (!this.bmServerId) {
+			this.reply("This server isn't on BattleMetrics — can't get wipe info.");
+			return;
+		}
+		try {
+			const { data } = await axios.get(`${BM_BASE}/servers/${this.bmServerId}`, {
+				headers: this.bmHeaders(),
+			});
+			const details =
+				(data.data && data.data.attributes && data.data.attributes.details) || {};
+			this.reply(wipeMessage(details.rust_last_wipe, details.rust_next_wipe));
+		} catch (err) {
+			this.reply("BattleMetrics wipe lookup failed, try again.");
+		}
 	}
 
 	async untrack(arg) {

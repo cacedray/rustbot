@@ -66,6 +66,9 @@ class RustCommandHandler {
 			"!find": (args) => {
 				this.rustBot.findItem(args);
 			},
+			"!wipe": (args) => {
+				this.rustBot.wipeInfo(args);
+			},
 			"!heli": (args) => {
 				this.rustBot.heliInfo(args);
 			},
