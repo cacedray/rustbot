@@ -180,6 +180,11 @@ class BotManager {
 		return true;
 	}
 
+	// Push the live status embed to a bound channel's pinned panel (live status feature).
+	updateStatusPanel(channelId, embed) {
+		if (this.discord) this.discord.updateStatusPanel(channelId, embed);
+	}
+
 	sendMessageToBoundChannels(channelId, message) {
 		this.discord.sendMessageToBoundChannel(channelId, message);
 	}

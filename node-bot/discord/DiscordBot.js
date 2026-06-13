@@ -4,6 +4,7 @@ const {
 	toApplicationCommands,
 	buildInGameCommand,
 } = require("./slashCommands.js");
+const { FOOTER_TAG } = require("../rustplus/statusPanel.js");
 
 class DiscordBot {
 	constructor(client, token, botManager) {
@@ -11,6 +12,9 @@ class DiscordBot {
 		this.token = token;
 		this.botManager = botManager;
 		this.rest = this.botManager.rest;
+		// channelId -> the live status panel's message id, so we edit one message instead
+		// of reposting. Re-discovered from the channel's pinned messages after a restart.
+		this.statusMessages = new Map();
 		this.botManager.setDiscord(this);
 	}
 
@@ -108,6 +112,61 @@ class DiscordBot {
 				message.author.username,
 			);
 		});
+	}
+
+	// Post/refresh the live status panel: edit the existing pinned embed if we have one
+	// (cached, or re-discovered among the channel's pinned messages by its footer tag),
+	// otherwise send a fresh embed and pin it. All failures are swallowed so a missing
+	// permission or deleted message can't crash the refresh loop.
+	async updateStatusPanel(channelId, embed) {
+		if (!channelId) return;
+		try {
+			const channel = await this.client.channels.fetch(channelId);
+			if (!channel) return;
+
+			const cachedId = this.statusMessages.get(channelId);
+			if (cachedId) {
+				try {
+					const msg = await channel.messages.fetch(cachedId);
+					await msg.edit({ embeds: [embed] });
+					return;
+				} catch {
+					this.statusMessages.delete(channelId); // stale id; fall through to rebuild
+				}
+			}
+
+			// Reuse an existing pinned panel (survives node-bot restarts).
+			let existing = null;
+			try {
+				const pinned = await channel.messages.fetchPinned();
+				existing = pinned.find(
+					(m) =>
+						m.author &&
+						this.client.user &&
+						m.author.id === this.client.user.id &&
+						m.embeds &&
+						m.embeds[0] &&
+						m.embeds[0].footer &&
+						m.embeds[0].footer.text === FOOTER_TAG,
+				);
+			} catch {
+				/* can't read pins (perms) — just post a fresh one */
+			}
+
+			if (existing) {
+				await existing.edit({ embeds: [embed] });
+				this.statusMessages.set(channelId, existing.id);
+				return;
+			}
+
+			const msg = await channel.send({ embeds: [embed] });
+			this.statusMessages.set(channelId, msg.id);
+			msg.pin().catch((err) =>
+				console.log("Could not pin status panel (need Manage Messages?):", err.message),
+			);
+		} catch (err) {
+			console.log("updateStatusPanel failed:", err.message);
+		}
 	}
 
 	sendMessageToBoundChannel(channelId, message) {

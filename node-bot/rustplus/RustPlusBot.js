@@ -10,6 +10,7 @@ const {
 	upkeepMessage,
 	diffUpkeepAlerts,
 } = require("./upkeep.js");
+const { buildStatusEmbed, formatRustTime } = require("./statusPanel.js");
 const { RecentMessages } = require("./recentMessages.js");
 const { clearInterval } = require("timers");
 const e = require("express");
@@ -32,6 +33,8 @@ class RustPlusBot {
 	// re-arms when upkeep climbs back above the threshold. See checkUpkeep.
 	upkeepAlerted = new Set();
 	upkeepInterval;
+	// Live Discord status panel (pinned, self-editing embed) — see startStatusPanel.
+	statusInterval;
 	mapInterval;
 	connectionInterval;
 	connectionTimeout;
@@ -91,6 +94,7 @@ class RustPlusBot {
 		this.startConnectionChecker();
 		this.playerTracker.start();
 		this.startUpkeepChecker();
+		this.startStatusPanel();
 	}
 
 	cleanupRustplusInstance() {
@@ -257,6 +261,11 @@ class RustPlusBot {
 		if (this.upkeepInterval) {
 			clearInterval(this.upkeepInterval);
 			this.upkeepInterval = null;
+		}
+
+		if (this.statusInterval) {
+			clearInterval(this.statusInterval);
+			this.statusInterval = null;
 		}
 
 		this.cleanupRustplusInstance();
@@ -937,6 +946,88 @@ class RustPlusBot {
 			() => this.checkUpkeep(),
 			RustPlusBot.UPKEEP_POLL_MS,
 		);
+	}
+
+	// --- Live Discord status panel ---
+	static STATUS_PANEL_MS = 60 * 1000; // refresh cadence
+
+	// Promisify a getX(callback) Rust+ call with a timeout so a hung request can't stall
+	// the panel refresh. Resolves the raw message (or null).
+	rpRequest(fn) {
+		return new Promise((resolve) => {
+			let done = false;
+			const finish = (v) => {
+				if (done) return;
+				done = true;
+				resolve(v);
+			};
+			const timer = setTimeout(() => finish(null), RustPlusBot.ENTITY_INFO_TIMEOUT_MS);
+			try {
+				fn((msg) => {
+					clearTimeout(timer);
+					finish(msg);
+				});
+			} catch (err) {
+				clearTimeout(timer);
+				finish(null);
+			}
+		});
+	}
+
+	startStatusPanel() {
+		if (this.statusInterval) clearInterval(this.statusInterval);
+		this.statusInterval = setInterval(
+			() => this.refreshStatusPanel(),
+			RustPlusBot.STATUS_PANEL_MS,
+		);
+		// First paint a few seconds after connect, once info/team calls can succeed.
+		setTimeout(() => this.refreshStatusPanel(), 6000);
+	}
+
+	// Gather live server info and push the pinned status embed to the bound channel.
+	async refreshStatusPanel() {
+		if (!this.discordChannel) return; // only bound bots have a panel
+		if (!this.rustplus || !this.rustplus.isConnected()) return;
+		try {
+			const [infoMsg, timeMsg, teamMsg] = await Promise.all([
+				this.rpRequest((cb) => this.rustplus.getInfo(cb)),
+				this.rpRequest((cb) => this.rustplus.getTime(cb)),
+				this.rpRequest((cb) => this.rustplus.getTeamInfo(cb)),
+			]);
+			const info = (infoMsg && infoMsg.response && infoMsg.response.info) || {};
+			const timeObj = timeMsg && timeMsg.response && timeMsg.response.time;
+			const team = teamMsg && teamMsg.response && teamMsg.response.teamInfo;
+			const onlineNames = ((team && team.members) || [])
+				.filter((m) => m.isOnline)
+				.map((m) => m.name);
+
+			const embed = buildStatusEmbed({
+				serverName: info.name || this.serverName,
+				players: info.players != null ? info.players : null,
+				maxPlayers: info.maxPlayers != null ? info.maxPlayers : null,
+				queued: info.queuedPlayers != null ? info.queuedPlayers : null,
+				timeText: formatRustTime(timeObj && timeObj.time),
+				onlineNames,
+				events: {
+					heli: {
+						activeGrid: this.heliMarker ? this.mapCoords(this.heliMarker) : null,
+						leftAt: this.heliLeft || null,
+						spawnedAt: this.lastHeli || 0,
+					},
+					cargo: {
+						activeGrid: this.cargoMarker ? this.mapCoords(this.cargoMarker) : null,
+						leftAt: this.cargoLeft || null,
+						spawnedAt: this.lastCargo || 0,
+					},
+					large: { calledAt: this.lastLarge || null },
+					small: { calledAt: this.lastSmall || null },
+				},
+			});
+
+			this.botManager.updateStatusPanel(this.discordChannel, embed);
+		} catch (err) {
+			console.log("status panel refresh failed:", err.message);
+		}
 	}
 
 	// Poll: alert team chat once when a TC's upkeep drops to/below the threshold.
