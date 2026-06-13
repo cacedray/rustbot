@@ -188,6 +188,54 @@ class RestHandler {
 			});
 	}
 
+	getTrackedPlayers(botId) {
+		if (!this.token) {
+			return Promise.resolve(undefined);
+		}
+
+		return fetch(url + "/bots/getTrackedPlayers?botId=" + botId, {
+			method: "GET",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: "Bearer " + this.token,
+			},
+		})
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return res.json();
+			})
+			.catch((err) => {
+				console.log("getTrackedPlayers failed:", err.message);
+				return undefined;
+			});
+	}
+
+	saveTrackedPlayers(botId, trackedPlayers) {
+		if (!this.token) {
+			return;
+		}
+
+		fetch(url + "/bots/setTrackedPlayers?botId=" + botId, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: "Bearer " + this.token,
+			},
+			body: JSON.stringify(trackedPlayers || {}),
+		})
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return res.text();
+			})
+			.catch((err) => {
+				console.log("saveTrackedPlayers failed:", err.message);
+			});
+	}
+
 	sendNameUpdate(botId, servername) {
 		if (!this.token) {
 			return;

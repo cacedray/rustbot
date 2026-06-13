@@ -37,6 +37,15 @@ class BotManager {
 		this.rest.addDevice(botId, deviceName, deviceId);
 	}
 
+	// Persisted !track list — proxied to the backend like devices.
+	getTrackedPlayers(botId) {
+		return this.rest.getTrackedPlayers(botId);
+	}
+
+	saveTrackedPlayers(botId, trackedPlayers) {
+		this.rest.saveTrackedPlayers(botId, trackedPlayers);
+	}
+
 	getDeviceId(botId, devicename) {
 		return this.rest.getDevices(botId).then((devices) => {
 			const entry = Object.entries(devices).find(

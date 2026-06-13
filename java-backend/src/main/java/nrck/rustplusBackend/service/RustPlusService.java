@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -251,6 +252,23 @@ public class RustPlusService {
         return botRepository.findById(botId)
                 .map(bot -> ResponseEntity.ok(bot.getDevices()))
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    public ResponseEntity<?> getTrackedPlayers(Authentication authentication, String botId) {
+        return botRepository.findById(botId)
+                .map(bot -> ResponseEntity.ok(
+                        bot.getTrackedPlayers() == null ? new HashMap<String, String>() : bot.getTrackedPlayers()))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    // Full-set replace of this bot's tracked players (BM playerId -> name); the node-bot
+    // tracker owns the list and pushes the whole map on every change.
+    public ResponseEntity<String> setTrackedPlayers(Authentication authentication, String botId, HashMap<String, String> trackedPlayers) {
+        return botRepository.findById(botId).map(bot -> {
+            bot.setTrackedPlayers(trackedPlayers == null ? new HashMap<>() : trackedPlayers);
+            botRepository.save(bot);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     //Update All

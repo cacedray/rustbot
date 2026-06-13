@@ -1,5 +1,9 @@
 const axios = require("axios");
 const { wipeMessage } = require("../rustplus/timeFormat.js");
+const {
+	serializeTracked,
+	deserializeTracked,
+} = require("../rustplus/trackedPlayersStore.js");
 
 // Player join/leave tracking via the BattleMetrics API. One tracker per bot
 // (one bot = one Rust server). We never track by name internally — every input
@@ -9,8 +13,9 @@ const { wipeMessage } = require("../rustplus/timeFormat.js");
 // Limitations: BattleMetrics only has player data for servers that expose their
 // player list (Facepunch official and some others hide it — those can't be
 // tracked). Online state updates lag real life by ~1-2 min (BM's scrape
-// cadence). Tracked list is in-memory and resets on restart/redeploy — backend
-// persistence is the planned next step.
+// cadence). The tracked list is persisted through the backend (per bot) and
+// reloaded on start(), so it survives restarts/redeploys; online state itself is
+// re-derived from BattleMetrics on load.
 
 const BM_BASE = "https://api.battlemetrics.com";
 const POLL_INTERVAL_MS = 60000;
@@ -41,15 +46,52 @@ class PlayerTracker {
 		});
 	}
 
-	// Called from RustPlusBot.startUp(). Resolves the BM server id, then polls.
+	// Called from RustPlusBot.startUp(). Resolves the BM server id, reloads the
+	// persisted tracked list, then polls.
 	async start() {
 		if (!this.token) {
 			console.log("[tracker] no BATTLEMETRICS token set; tracking disabled");
 			return;
 		}
 		await this.resolveServer();
+		await this.load();
 		if (this.interval) clearInterval(this.interval);
 		this.interval = setInterval(() => this.poll(), POLL_INTERVAL_MS);
+	}
+
+	// Reload the persisted tracked list from the backend and seed current online state
+	// so the next poll only announces genuine transitions. Best-effort: any failure
+	// just leaves the list empty (tracking still works, it just didn't survive).
+	async load() {
+		try {
+			const stored = await this.rustbot.botManager.getTrackedPlayers(
+				this.rustbot.botId,
+			);
+			const entries = deserializeTracked(stored);
+			for (const { id, name } of entries) {
+				const online = (await this.isOnline(id)) === true;
+				this.tracked.set(id, { name, online });
+			}
+			if (entries.length)
+				console.log(
+					`[tracker] reloaded ${entries.length} tracked player(s) from backend`,
+				);
+		} catch (err) {
+			console.log("[tracker] failed to reload tracked players:", err.message);
+		}
+	}
+
+	// Push the whole tracked set to the backend (full-set replace). Fire-and-forget;
+	// called after every add/remove.
+	persist() {
+		try {
+			this.rustbot.botManager.saveTrackedPlayers(
+				this.rustbot.botId,
+				serializeTracked(this.tracked),
+			);
+		} catch (err) {
+			console.log("[tracker] failed to persist tracked players:", err.message);
+		}
 	}
 
 	stop() {
@@ -186,6 +228,7 @@ class PlayerTracker {
 		// Seed current state so we only announce on the next change.
 		const online = (await this.isOnline(res.id)) === true;
 		this.tracked.set(res.id, { name: res.name, online });
+		this.persist();
 		this.reply(
 			`Now tracking ${res.name} (currently ${online ? "online" : "offline"}).`,
 		);
@@ -227,6 +270,7 @@ class PlayerTracker {
 				info.name.toLowerCase().includes(q)
 			) {
 				this.tracked.delete(id);
+				this.persist();
 				this.reply(`Stopped tracking ${info.name}.`);
 				return;
 			}

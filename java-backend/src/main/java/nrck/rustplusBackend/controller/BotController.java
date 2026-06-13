@@ -69,6 +69,16 @@ public class BotController {
         return rustplusService.getDevices(authentication, botId);
     }
 
+    @GetMapping("/getTrackedPlayers")
+    public ResponseEntity<?> getTrackedPlayers(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.getTrackedPlayers(authentication, botId);
+    }
+
+    @PostMapping("/setTrackedPlayers")
+    public ResponseEntity<?> setTrackedPlayers(Authentication authentication, @RequestParam String botId, @RequestBody java.util.HashMap<String, String> trackedPlayers) {
+        return rustplusService.setTrackedPlayers(authentication, botId, trackedPlayers);
+    }
+
     @PostMapping("/updateName")
     public ResponseEntity<?> updateName(Authentication authentication, @RequestParam String botId, @RequestBody ServerNameRequest rq) {
         return rustplusService.updateServerName(authentication, botId, rq.getServername());

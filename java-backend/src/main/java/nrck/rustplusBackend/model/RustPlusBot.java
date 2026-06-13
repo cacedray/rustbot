@@ -35,6 +35,10 @@ public class RustPlusBot {
     String ownerName;
     @JsonIgnore
     HashMap<String, String> devices;
+    // Persisted !track list for this bot: BattleMetrics playerId -> last-known name.
+    // Reloaded by the node-bot tracker on start so tracking survives a redeploy.
+    @JsonIgnore
+    HashMap<String, String> trackedPlayers;
 
     public void addAllowedUser(String allowedUser) {
         if (allowedUser.equals(ownerId) || allowedUsers.contains(allowedUser)) return;
