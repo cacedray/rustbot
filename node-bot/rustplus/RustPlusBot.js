@@ -4,6 +4,7 @@ const RustCommandHandler = require("./RustCommandHandler.js");
 const PlayerTracker = require("../tracking/PlayerTracker.js");
 const { sanitizeForChat } = require("./chatSanitizer.js");
 const { diffWatchedListings } = require("./vendingWatch.js");
+const { matchItemId } = require("./itemMatcher.js");
 const { clearInterval } = require("timers");
 const e = require("express");
 const itemPath = "./rustItems.json";
@@ -533,10 +534,10 @@ class RustPlusBot {
 	}
 
 	getItemIdbyName(itemName) {
-		const item = this.allItems.find(
-			(obj) => obj.itemName.toLowerCase() === itemName.toLowerCase(),
-		);
-		return item ? item.itemId : null;
+		// Fuzzy: exact name still wins, then alias / prefix / substring / closest-match
+		// so `sulf` -> Sulfur, `ak`/`rifle` -> Assault Rifle, typos resolve, gibberish
+		// -> null. See rustplus/itemMatcher.js.
+		return matchItemId(this.allItems, itemName);
 	}
 
 	getPaymentId(payment) {
