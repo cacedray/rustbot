@@ -2,6 +2,7 @@ const RustPlus = require("@liamcottle/rustplus.js");
 const fs = require("fs");
 const RustCommandHandler = require("./RustCommandHandler.js");
 const PlayerTracker = require("../tracking/PlayerTracker.js");
+const { sanitizeForChat } = require("./chatSanitizer.js");
 const { clearInterval } = require("timers");
 const e = require("express");
 const itemPath = "./rustItems.json";
@@ -240,27 +241,7 @@ class RustPlusBot {
 	}
 
 	sendTeamMessage(message, callback) {
-		this.rustplus.sendTeamMessage(this.sanitizeForChat(message), callback);
-	}
-
-	// Rust servers (and community anti-spam/anti-Unicode chat filters) reject team
-	// messages containing non-ASCII characters with {error:"message_not_sent"} — the
-	// whole line is dropped. Fold to plain ASCII so every send goes through: map the
-	// common typographic Unicode to ASCII, strip accents, and replace any remaining
-	// non-printable-ASCII (CJK names, emoji, RTL marks) with "?". Applied centrally
-	// here so it covers events, command replies, the tracker, and the Discord relay.
-	sanitizeForChat(message) {
-		let text = String(message ?? "");
-		text = text
-			.replace(/[—–]/g, "-")
-			.replace(/[“”„]/g, '"')
-			.replace(/[‘’]/g, "'")
-			.replace(/…/g, "...")
-			.replace(/[\r\n\t]+/g, " ");
-		// Decompose accented letters (é -> e) then drop the combining marks.
-		text = text.normalize("NFKD").replace(/[̀-ͯ]/g, "");
-		// Anything still outside printable ASCII -> "?".
-		return text.replace(/[^\x20-\x7E]+/g, "?");
+		this.rustplus.sendTeamMessage(sanitizeForChat(message), callback);
 	}
 
 	// Relay a plain Discord message into the in-game team chat as "<user>: <text>".
