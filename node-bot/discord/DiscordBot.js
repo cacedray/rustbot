@@ -1,5 +1,9 @@
 require("dotenv").config();
 const DiscordBotCommands = require("./commands/DiscordBotCommands.js");
+const {
+	toApplicationCommands,
+	buildInGameCommand,
+} = require("./slashCommands.js");
 
 class DiscordBot {
 	constructor(client, token, botManager) {
@@ -15,6 +19,61 @@ class DiscordBot {
 		this.client.on("ready", () => {
 			this.botCommands = new DiscordBotCommands(this.client, this.botManager);
 			this.listenToMessages();
+			this.registerSlashCommands();
+			this.listenToInteractions();
+		});
+	}
+
+	// Register the slash commands (mirrors of the `!` commands) globally on boot.
+	// Idempotent: .set() replaces the whole command set each time.
+	registerSlashCommands() {
+		const commands = toApplicationCommands();
+		this.client.application.commands
+			.set(commands)
+			.then(() =>
+				console.log(`Registered ${commands.length} Discord slash commands`),
+			)
+			.catch((err) =>
+				console.log("Failed to register slash commands:", err.message),
+			);
+	}
+
+	// A slash command runs the exact same path as its `!` twin: build "!name <arg>" and
+	// dispatch it against the bot bound to this channel. The result posts back through
+	// the existing team-chat → Discord mirror, so we just ack the interaction.
+	listenToInteractions() {
+		this.client.on("interactionCreate", (interaction) => {
+			if (!interaction.isChatInputCommand()) return;
+
+			const bot = this.botManager.getBotByChannel(interaction.channelId);
+			if (!bot) {
+				interaction
+					.reply({
+						content:
+							"This channel isn't linked to a Rust server. Bind it first with `!bind <serverName>`.",
+						ephemeral: true,
+					})
+					.catch((err) => console.log("interaction reply failed:", err.message));
+				return;
+			}
+
+			const argValue = interaction.options.data.length
+				? interaction.options.data[0].value
+				: null;
+			const command = buildInGameCommand(interaction.commandName, argValue);
+
+			this.botManager.handleDiscordCommand(
+				interaction.channelId,
+				command,
+				interaction.user.username,
+			);
+
+			interaction
+				.reply({
+					content: `Running \`${command}\` — the result posts in this channel.`,
+					ephemeral: true,
+				})
+				.catch((err) => console.log("interaction reply failed:", err.message));
 		});
 	}
 
