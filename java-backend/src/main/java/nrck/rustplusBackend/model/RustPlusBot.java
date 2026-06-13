@@ -39,6 +39,10 @@ public class RustPlusBot {
     // Reloaded by the node-bot tracker on start so tracking survives a redeploy.
     @JsonIgnore
     HashMap<String, String> trackedPlayers;
+    // Persisted desired-running state: set true on start, false on stop, so
+    // getRunningBots() can restore the set after a backend restart (the cache is in-memory).
+    @JsonIgnore
+    boolean running;
 
     public void addAllowedUser(String allowedUser) {
         if (allowedUser.equals(ownerId) || allowedUsers.contains(allowedUser)) return;

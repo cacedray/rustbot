@@ -126,6 +126,9 @@ public class RustPlusService {
         return hasBotAccessNew(auth, botId).map(bot -> {
             String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
             cacheService.addRunningBot(botId);
+            // Persist desired-running so the set survives a backend restart (#8).
+            bot.setRunning(true);
+            botRepository.save(bot);
             return ResponseEntity.ok(response);
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -141,6 +144,9 @@ public class RustPlusService {
         return hasBotAccessNew(auth, botId).map(bot -> {
             String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/stop?botId=" + bot.getId(),"", String.class);
             cacheService.removeBot(botId);
+            // Clear desired-running so a backend restart won't re-start a stopped bot (#8).
+            bot.setRunning(false);
+            botRepository.save(bot);
             return ResponseEntity.ok(response);
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -330,7 +336,19 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    // Source of truth for the running set is the persisted `running` flag (#8): the
+    // in-memory cache is wiped on a backend restart, so after a restart we restore the
+    // set from Mongo (and re-seed the cache) — this is what onOpen uses to re-start bots.
     public List<String> getRunningBots() {
-        return cacheService.getRunningBots();
+        List<String> cached = cacheService.getRunningBots();
+        if (!cached.isEmpty()) return cached;
+        List<String> persisted = new ArrayList<>();
+        botRepository.findAll().forEach(bot -> {
+            if (bot.isRunning()) {
+                persisted.add(bot.getId());
+                cacheService.addRunningBot(bot.getId());
+            }
+        });
+        return persisted;
     }
 }
