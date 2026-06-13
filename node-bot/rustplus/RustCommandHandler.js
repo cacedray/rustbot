@@ -9,18 +9,27 @@ class RustCommandHandler {
 		const teamMessage = message.broadcast.teamMessage.message;
 		const commandMessage = teamMessage.message;
 		const sender = teamMessage.name;
-		// The bot's own messages (command replies, event alerts) come back as team
-		// messages from the bot's steam id. Label those "BOT" instead of the bot
-		// owner's in-game name; real players keep their name.
-		const isBot = String(teamMessage.steamId) === String(this.rustBot.playerId);
+		// The bot logs in with the owner's Steam account, so the bot's own lines AND the
+		// owner's typed messages share this steamId — it can't tell them apart. Decide by
+		// matching the exact line against what the bot just sent (see RustPlusBot).
+		const fromBotAccount =
+			String(teamMessage.steamId) === String(this.rustBot.playerId);
 		console.log("Received team message:", message.broadcast.teamMessage);
 		if (discordChannel) {
-			// Skip mirroring chat we just relayed from Discord — otherwise it echoes
-			// back into the same channel as "BOT: <user>: <text>".
-			if (!(isBot && this.rustBot.consumeRelayedEcho(commandMessage))) {
+			if (fromBotAccount && this.rustBot.consumeRelayedEcho(commandMessage)) {
+				// A line we relayed from Discord echoing back — don't mirror it to Discord
+				// again (would loop as "<user>: <text>").
+			} else if (fromBotAccount && this.rustBot.consumeBotEcho(commandMessage)) {
+				// The bot's own reply / event alert.
 				this.botManager.sendMessageToBoundChannels(
 					discordChannel,
-					`${isBot ? "BOT" : sender}: ${commandMessage}`,
+					`BOT: ${commandMessage}`,
+				);
+			} else {
+				// A real player typed it — including the bot's owner, who keeps their name.
+				this.botManager.sendMessageToBoundChannels(
+					discordChannel,
+					`${sender}: ${commandMessage}`,
 				);
 			}
 		}

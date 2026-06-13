@@ -10,6 +10,7 @@ const {
 	upkeepMessage,
 	diffUpkeepAlerts,
 } = require("./upkeep.js");
+const { RecentMessages } = require("./recentMessages.js");
 const { clearInterval } = require("timers");
 const e = require("express");
 const itemPath = "./rustItems.json";
@@ -17,9 +18,12 @@ const paymentPath = "./paymentIds.json";
 
 class RustPlusBot {
 	serverName = "undefined";
-	// Lines we've relayed from Discord into team chat, so the mirror-back can skip
-	// echoing them straight back into Discord. See relayChatToGame / consumeRelayedEcho.
-	recentRelays = [];
+	// The bot shares the owner's Steam identity in team chat, so steamId can't tell the
+	// bot's own lines apart from the owner typing. We remember what we send and match it
+	// back on echo: relaySends = Discord relays (suppressed), botSends = bot replies/alerts
+	// (labelled "BOT"). Anything unmatched is a real player. See chat handling below.
+	relaySends = new RecentMessages(20);
+	botSends = new RecentMessages(50);
 	// !watch: itemId -> itemName being watched, and the listing keys already announced
 	// (markerId|itemId). Checked each marker poll via diffWatchedListings.
 	watchedItems = new Map();
@@ -262,25 +266,32 @@ class RustPlusBot {
 	}
 
 	sendTeamMessage(message, callback) {
-		this.rustplus.sendTeamMessage(sanitizeForChat(message), callback);
+		const text = sanitizeForChat(message);
+		// Remember the bot's own outgoing line so its echo is labelled "BOT" (not the
+		// owner's name, whose Steam identity the bot shares). See handleTeamMessage.
+		this.botSends.remember(text);
+		this.rustplus.sendTeamMessage(text, callback);
 	}
 
 	// Relay a plain Discord message into the in-game team chat as "<user>: <text>".
-	// Remembered briefly so the mirror-back doesn't echo it to Discord again.
+	// Remembered (as a relay, not a bot line) so the mirror-back drops it instead of
+	// echoing Discord → Discord, and it doesn't read as "BOT".
 	relayChatToGame(discordUser, text) {
-		const line = `${discordUser}: ${text}`;
-		this.recentRelays.push(line);
-		if (this.recentRelays.length > 20) this.recentRelays.shift();
-		this.sendTeamMessage(line);
+		const line = sanitizeForChat(`${discordUser}: ${text}`);
+		this.relaySends.remember(line);
+		this.rustplus.sendTeamMessage(line);
 	}
 
 	// True (and forgets it) if `content` is a line we just relayed from Discord, so
 	// the team-chat→Discord mirror can drop it instead of echoing Discord to Discord.
 	consumeRelayedEcho(content) {
-		const idx = this.recentRelays.indexOf(content);
-		if (idx === -1) return false;
-		this.recentRelays.splice(idx, 1);
-		return true;
+		return this.relaySends.consume(content);
+	}
+
+	// True (and forgets it) if `content` is a line the bot itself sent (a command reply
+	// or event alert), so the mirror labels it "BOT". A line the owner typed won't match.
+	consumeBotEcho(content) {
+		return this.botSends.consume(content);
 	}
 
 	// Player tracking (BattleMetrics) — see tracking/PlayerTracker.js
