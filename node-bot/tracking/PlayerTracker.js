@@ -4,6 +4,7 @@ const {
 	serializeTracked,
 	deserializeTracked,
 } = require("../rustplus/trackedPlayersStore.js");
+const { searchTerm, pickMatch } = require("./playerMatch.js");
 
 // Player join/leave tracking via the BattleMetrics API. One tracker per bot
 // (one bot = one Rust server). We never track by name internally — every input
@@ -138,10 +139,10 @@ class PlayerTracker {
 		const q = (arg || "").trim();
 		if (!q) return { ok: false, reason: "empty" };
 
-		// Steam ID64 -> search (BM matches identifiers server-side); global, exact identity
-		if (STEAMID64_RE.test(q)) return this.searchPlayer(q, true);
+		// Steam ID64 -> identifier match (only works if our token can see this player).
+		if (STEAMID64_RE.test(q)) return this.resolveBySteamId(q);
 
-		// Plain number -> try as a BM player id directly, fall back to a search
+		// Plain number -> try as a BM player id directly, fall back to a name search.
 		if (/^\d+$/.test(q)) {
 			try {
 				const { data } = await axios.get(`${BM_BASE}/players/${q}`, {
@@ -150,37 +151,87 @@ class PlayerTracker {
 				return { ok: true, id: data.data.id, name: data.data.attributes.name };
 			} catch (err) {
 				if (err.response && err.response.status === 404)
-					return this.searchPlayer(q, false);
+					return this.resolveByName(q);
 				return { ok: false, reason: "error" };
 			}
 		}
 
-		// Name -> search scoped to this server
-		return this.searchPlayer(q, false);
+		return this.resolveByName(q);
 	}
 
-	async searchPlayer(q, isSteamId) {
+	// BattleMetrics only exposes Steam IDs (and matches them) for players whose data your
+	// token's org owns (i.e. servers you administrate). For a public token this almost
+	// always returns nothing — hence the explicit "unsupported" reason rather than a
+	// misleading "not found".
+	async resolveBySteamId(steamId) {
 		try {
-			const params = { "filter[search]": q, "page[size]": 10 };
-			// Scope name searches to this server so duplicate names narrow to people
-			// actually seen here. Steam-id searches stay global (exact identity).
-			if (!isSteamId && this.bmServerId)
-				params["filter[servers]"] = this.bmServerId;
+			const { data } = await axios.post(
+				`${BM_BASE}/players/match`,
+				{
+					data: [
+						{ type: "identifier", attributes: { type: "steamID", identifier: steamId } },
+					],
+				},
+				{ headers: { ...this.bmHeaders(), "Content-Type": "application/json" } },
+			);
+			const hit = (data.data || [])[0];
+			const pid =
+				hit && hit.relationships && hit.relationships.player &&
+				hit.relationships.player.data && hit.relationships.player.data.id;
+			if (!pid) return { ok: false, reason: "steamid-unsupported" };
+			try {
+				const { data: pd } = await axios.get(`${BM_BASE}/players/${pid}`, {
+					headers: this.bmHeaders(),
+				});
+				return { ok: true, id: pid, name: pd.data.attributes.name };
+			} catch (err) {
+				return { ok: true, id: pid, name: steamId };
+			}
+		} catch (err) {
+			return { ok: false, reason: "steamid-unsupported" };
+		}
+	}
+
+	// Name search: seed BM with the most distinctive token (clan tags stripped), then rank
+	// the candidates against the full query so "[IDF] perc" finds the real [IDF] perc.
+	async resolveByName(q) {
+		const candidates = await this.searchByName(searchTerm(q) || q);
+		if (candidates === null) return { ok: false, reason: "error" };
+
+		const match = pickMatch(candidates, q);
+		if (match.type === "none") return { ok: false, reason: "notfound" };
+		if (match.type === "one")
+			return { ok: true, id: match.player.id, name: match.player.name };
+
+		// Ambiguous: among the all-token matches, prefer whoever is online right now — if
+		// exactly one is, that's almost certainly who you meant, so auto-track them.
+		const strong = (match.strong && match.strong.length ? match.strong : match.candidates).slice(0, 8);
+		const annotated = await Promise.all(
+			strong.map(async (c) => ({ ...c, online: (await this.isOnline(c.id)) === true })),
+		);
+		const online = annotated.filter((c) => c.online);
+		if (online.length === 1)
+			return { ok: true, id: online[0].id, name: online[0].name };
+
+		const list = annotated
+			.sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0))
+			.map((c) => ({ id: c.id, name: c.name, online: c.online }));
+		return { ok: false, reason: "ambiguous", candidates: list };
+	}
+
+	// Returns [{id,name}] candidates for a search term, scoped to this server, or null on
+	// API error. Larger page so ranking has a real pool to work with.
+	async searchByName(term) {
+		try {
+			const params = { "filter[search]": term, "page[size]": 50 };
+			if (this.bmServerId) params["filter[servers]"] = this.bmServerId;
 			const { data } = await axios.get(`${BM_BASE}/players`, {
 				headers: this.bmHeaders(),
 				params,
 			});
-			const list = data.data || [];
-			if (list.length === 0) return { ok: false, reason: "notfound" };
-			if (list.length === 1)
-				return { ok: true, id: list[0].id, name: list[0].attributes.name };
-			return {
-				ok: false,
-				reason: "ambiguous",
-				candidates: list.map((p) => ({ id: p.id, name: p.attributes.name })),
-			};
+			return (data.data || []).map((p) => ({ id: p.id, name: p.attributes.name }));
 		} catch (err) {
-			return { ok: false, reason: "error" };
+			return null;
 		}
 	}
 
@@ -204,15 +255,19 @@ class PlayerTracker {
 		);
 		if (!res.ok) {
 			if (res.reason === "empty")
-				this.reply('Usage: !track "<name | steamID | bmID>"');
+				this.reply('Usage: !track "<name | BM id>"');
 			else if (res.reason === "notfound")
 				this.reply(
-					`No player "${arg}" seen on this server (try a Steam ID or BM id).`,
+					`No player matching "${arg}" seen on this server (try their exact in-game name or a BM id).`,
+				);
+			else if (res.reason === "steamid-unsupported")
+				this.reply(
+					"Can't resolve a Steam ID via BattleMetrics here (it only exposes Steam IDs for servers you administrate). Track by name instead.",
 				);
 			else if (res.reason === "ambiguous") {
 				const lines = res.candidates
 					.slice(0, 5)
-					.map((c) => `${c.name} (id ${c.id})`)
+					.map((c) => `${c.name}${c.online ? " [online]" : ""} (id ${c.id})`)
 					.join(", ");
 				this.reply(`Multiple matches - re-run with an id: ${lines}`);
 			} else
