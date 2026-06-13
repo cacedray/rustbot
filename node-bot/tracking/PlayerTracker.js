@@ -30,18 +30,14 @@ class PlayerTracker {
 	}
 
 	// Send a team-chat reply, logging the text and capturing any server-side
-	// rejection (some servers run chat filters/anti-spam that drop bot messages).
+	// rejection. Routes through RustPlusBot.sendTeamMessage so the message is
+	// ASCII-sanitized (servers drop non-ASCII chat with message_not_sent).
 	reply(message) {
 		console.log("[tracker] reply:", message);
-		const rp = this.rustbot.rustplus;
-		if (rp && typeof rp.sendTeamMessage === "function") {
-			rp.sendTeamMessage(message, (resp) => {
-				const err = resp && resp.response && resp.response.error;
-				if (err) console.log("[tracker] chat send rejected:", JSON.stringify(err));
-			});
-		} else {
-			this.rustbot.sendTeamMessage(message);
-		}
+		this.rustbot.sendTeamMessage(message, (resp) => {
+			const err = resp && resp.response && resp.response.error;
+			if (err) console.log("[tracker] chat send rejected:", JSON.stringify(err));
+		});
 	}
 
 	// Called from RustPlusBot.startUp(). Resolves the BM server id, then polls.
@@ -175,7 +171,7 @@ class PlayerTracker {
 					.slice(0, 5)
 					.map((c) => `${c.name} (id ${c.id})`)
 					.join(", ");
-				this.reply(`Multiple matches — re-run with an id: ${lines}`);
+				this.reply(`Multiple matches - re-run with an id: ${lines}`);
 			} else
 				this.reply("BattleMetrics lookup failed, try again.");
 			return;
