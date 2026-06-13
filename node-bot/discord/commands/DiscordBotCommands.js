@@ -18,6 +18,9 @@ class DiscordBotCommands {
 			case "pairAccount":
 				this.pairAccount(message, subcommand);
 				break;
+			case "pair":
+				this.pair(message, subcommand);
+				break;
 			case "test":
 				this.test(message);
 				break;
@@ -44,6 +47,31 @@ class DiscordBotCommands {
 			})
 			.catch((err) => {
 				console.log("Error sending message:", err);
+			});
+	}
+
+	// !pair <token> — secure pairing: the user generates a one-time token on the dashboard
+	// and pastes it here; the backend links this Discord id to that token's account and
+	// invalidates the token (replays fail). Preferred over !pairAccount.
+	pair(message, token) {
+		if (!token) {
+			this.sendMessage(
+				"Usage: `!pair <token>` — generate a pairing token in the dashboard (User Settings).",
+				message,
+			);
+			return;
+		}
+		this.botManager.rest
+			.pairWithToken(token, message.author.id)
+			.then((data) => {
+				const username = typeof data === "string" ? data : JSON.stringify(data);
+				this.sendMessage(`Account linked successfully: ${username}`, message);
+			})
+			.catch(() => {
+				this.sendMessage(
+					"Invalid or expired token. Generate a fresh one in the dashboard and try again.",
+					message,
+				);
 			});
 	}
 

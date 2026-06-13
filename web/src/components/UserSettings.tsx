@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useBots } from "../context/BotsContext";
 import { useAuth } from "../context/AuthContext";
-import { generateRegistrationToken } from "../services/botservices";
+import { generateRegistrationToken, generatePairingToken } from "../services/botservices";
 import Switch from "./Switch";
 
 type SavedConfig = { deviceTail: string | null };
@@ -16,12 +16,21 @@ const UserSettings: React.FC = () => {
     const [savedConfig, setSavedConfig] = useState<SavedConfig | null>(null);
     const [regToken, setRegToken] = useState<string | null>(null);
     const [genError, setGenError] = useState(false);
+    const [pairToken, setPairToken] = useState<string | null>(null);
+    const [pairError, setPairError] = useState(false);
 
     const handleGenerateToken = async () => {
         setGenError(false);
         const result = await generateRegistrationToken(token);
         if (result) setRegToken(result);
         else setGenError(true);
+    };
+
+    const handleGeneratePairToken = async () => {
+        setPairError(false);
+        const result = await generatePairingToken(token);
+        if (result) setPairToken(result);
+        else setPairError(true);
     };
 
     // Pull the stored credentials (if any) and listening state from the backend.
@@ -101,6 +110,26 @@ const UserSettings: React.FC = () => {
                                 {genError && <p className="settings-error">Could not generate a token.</p>}
                             </section>
                         )}
+
+                        <section className="settings-card">
+                            <h3>Link Discord</h3>
+                            <button className="primary-btn" onClick={handleGeneratePairToken}>
+                                Generate Discord Pairing Token
+                            </button>
+                            {pairToken && (
+                                <div
+                                    className="token-box"
+                                    title="Click to copy"
+                                    onClick={() => navigator.clipboard?.writeText(pairToken)}
+                                >
+                                    <code>{pairToken}</code>
+                                    <span className="token-hint">
+                                        In Discord, send <code>!pair {pairToken}</code> — expires in 10 min, one use.
+                                    </span>
+                                </div>
+                            )}
+                            {pairError && <p className="settings-error">Could not generate a pairing token.</p>}
+                        </section>
 
                         <section className="settings-card">
                             <h3>Rust+ Credentials</h3>

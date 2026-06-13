@@ -304,6 +304,43 @@ class RestHandler {
 			});
 	}
 
+	// !pair <token> — consume a one-time pairing token issued from the dashboard and link
+	// this Discord id to its user. Replays/expired tokens reject server-side.
+	pairWithToken(token, discordId) {
+		if (!this.token) {
+			return Promise.reject(new Error("No backend token available"));
+		}
+
+		return fetch(
+			url +
+				"/discord/pair?token=" +
+				encodeURIComponent(token) +
+				"&discordId=" +
+				encodeURIComponent(discordId),
+			{
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer " + this.token,
+				},
+			},
+		)
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				const contentType = res.headers.get("content-type") || "";
+				if (contentType.includes("application/json")) {
+					return res.json();
+				}
+				return res.text();
+			})
+			.catch((err) => {
+				console.log("pairWithToken failed:", err.message);
+				throw err;
+			});
+	}
+
 	getBotIdByServerNameAndDiscordId(serverName, discordId) {
 		if (!this.token) {
 			return Promise.reject(new Error("No backend token available"));

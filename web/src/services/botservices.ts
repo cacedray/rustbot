@@ -125,6 +125,21 @@ export const generateRegistrationToken = async (token: TOKEN): Promise<string | 
   }
 };
 
+// Mints a one-time Discord pairing token for the logged-in user. They paste it into
+// Discord as `!pair <token>` to link their Discord account. Returns the
+// token string, or null on failure.
+export const generatePairingToken = async (token: TOKEN): Promise<string | null> => {
+  try {
+    const res = await authedFetch("/discord/pairToken", token, { method: "POST" });
+    if (!res.ok) return null;
+    const value = (await res.text()).trim();
+    return value && value !== "Forbidden" ? value : null;
+  } catch (err) {
+    console.error("Generate pairing token failed:", err);
+    return null;
+  }
+};
+
 // Whether the node-bot runtime is currently connected to the backend.
 export const getSystemStatus = async (token: TOKEN): Promise<boolean> => {
   try {

@@ -1,12 +1,16 @@
 package nrck.rustplusBackend.service;
 
+import nrck.rustplusBackend.model.PairToken;
 import nrck.rustplusBackend.model.RustPlusBot;
 import nrck.rustplusBackend.repo.BotRepository;
+import nrck.rustplusBackend.repo.PairTokenRepository;
 import nrck.rustplusBackend.repo.UserRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
+import java.security.SecureRandom;
+import java.util.Date;
 import java.util.stream.Stream;
 
 @Service
@@ -14,13 +18,71 @@ public class DiscordService {
 
     private final UserRepository userRepository;
     private final BotRepository botRepository;
+    private final PairTokenRepository pairTokenRepository;
 
-    public DiscordService(UserRepository userRepository, BotRepository botRepository) {
+    // Pairing tokens are short (typed into Discord), live ~10 min, one-time. No ambiguous
+    // characters (0/O, 1/I) so they're easy to read off the dashboard.
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final int TOKEN_LEN = 8;
+    private static final long TOKEN_TTL_MS = 10 * 60 * 1000;
+
+    public DiscordService(UserRepository userRepository, BotRepository botRepository, PairTokenRepository pairTokenRepository) {
         this.userRepository = userRepository;
         this.botRepository = botRepository;
+        this.pairTokenRepository = pairTokenRepository;
     }
 
-    //TODO: Change Username to a generated token for security
+    private String randomToken() {
+        StringBuilder sb = new StringBuilder(TOKEN_LEN);
+        for (int i = 0; i < TOKEN_LEN; i++) {
+            sb.append(ALPHABET.charAt(RANDOM.nextInt(ALPHABET.length())));
+        }
+        return sb.toString();
+    }
+
+    // Issue a one-time pairing token for the authenticated user.
+    public ResponseEntity<String> issuePairToken(String userId) {
+        if (userId == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        String token = null;
+        for (int attempt = 0; attempt < 5; attempt++) { // retry the rare unique collision
+            String candidate = randomToken();
+            if (pairTokenRepository.findByToken(candidate).isEmpty()) {
+                token = candidate;
+                break;
+            }
+        }
+        if (token == null) return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        PairToken pt = new PairToken();
+        pt.setToken(token);
+        pt.setUserId(userId);
+        pt.setExpiresAt(new Date(System.currentTimeMillis() + TOKEN_TTL_MS));
+        pairTokenRepository.save(pt);
+        return ResponseEntity.ok(token);
+    }
+
+    // Consume a pairing token: link the Discord id to the token's user, then delete the
+    // token so it can't be replayed. Expired/unknown tokens are rejected.
+    public ResponseEntity<String> pairWithToken(String token, String discordId) {
+        if (token == null || token.isBlank()) return ResponseEntity.badRequest().body("missing token");
+        return pairTokenRepository.findByToken(token.trim().toUpperCase()).map(pt -> {
+            if (pt.getExpiresAt() == null || pt.getExpiresAt().before(new Date())) {
+                pairTokenRepository.delete(pt);
+                return ResponseEntity.status(HttpStatus.GONE).body("token expired");
+            }
+            return userRepository.findById(pt.getUserId()).map(user -> {
+                user.setDiscordId(discordId);
+                userRepository.save(user);
+                pairTokenRepository.delete(pt); // one-time: consume it
+                return ResponseEntity.ok(user.getUsername());
+            }).orElseGet(() -> {
+                pairTokenRepository.delete(pt);
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body("user not found");
+            });
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body("invalid token"));
+    }
+
+    //TODO: legacy, insecure (links any username with no proof). Prefer issuePairToken + !pair.
     public ResponseEntity<String> pairAccount(String username, String discordUser) {
         return this.userRepository.findByUsername(username).map(user -> {
             user.setDiscordId(discordUser);
