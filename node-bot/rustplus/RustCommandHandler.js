@@ -69,6 +69,15 @@ class RustCommandHandler {
 			"!wipe": (args) => {
 				this.rustBot.wipeInfo(args);
 			},
+			"!watch": (args) => {
+				this.rustBot.watchItem(args);
+			},
+			"!unwatch": (args) => {
+				this.rustBot.unwatchItem(args);
+			},
+			"!watchlist": (args) => {
+				this.rustBot.listWatched();
+			},
 			"!heli": (args) => {
 				this.rustBot.heliInfo(args);
 			},

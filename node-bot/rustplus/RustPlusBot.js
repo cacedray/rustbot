@@ -3,6 +3,7 @@ const fs = require("fs");
 const RustCommandHandler = require("./RustCommandHandler.js");
 const PlayerTracker = require("../tracking/PlayerTracker.js");
 const { sanitizeForChat } = require("./chatSanitizer.js");
+const { diffWatchedListings } = require("./vendingWatch.js");
 const { clearInterval } = require("timers");
 const e = require("express");
 const itemPath = "./rustItems.json";
@@ -13,6 +14,10 @@ class RustPlusBot {
 	// Lines we've relayed from Discord into team chat, so the mirror-back can skip
 	// echoing them straight back into Discord. See relayChatToGame / consumeRelayedEcho.
 	recentRelays = [];
+	// !watch: itemId -> itemName being watched, and the listing keys already announced
+	// (markerId|itemId). Checked each marker poll via diffWatchedListings.
+	watchedItems = new Map();
+	watchSeen = new Set();
 	mapInterval;
 	connectionInterval;
 	connectionTimeout;
@@ -520,6 +525,8 @@ class RustPlusBot {
 				this.markers.add(marker.id);
 			}
 
+			this.checkWatchedItems(message.response.mapMarkers.markers);
+
 			this.heliDownCheck(this.markers);
 			this.cargoLeftCheck(this.markers);
 		});
@@ -740,6 +747,85 @@ class RustPlusBot {
 				if (++shown >= 5) break;
 			}
 		});
+	}
+
+	// !watch "<item>" — alert team chat when the item gets newly listed / restocked in
+	// any vending machine. Seeds current listings as already-seen so only future ones
+	// alert. !unwatch / !watchlist manage it.
+	watchItem(args) {
+		const itemName = args.trim();
+		if (!itemName) {
+			this.sendTeamMessage('Wrong syntax! Try: !watch "item"');
+			return;
+		}
+		const itemId = this.getItemIdbyName(itemName);
+		if (!itemId) {
+			this.sendTeamMessage('No item found! Try: !watch "item"');
+			return;
+		}
+		if (this.watchedItems.has(itemId)) {
+			this.sendTeamMessage("Already watching " + itemName + ".");
+			return;
+		}
+		this.watchedItems.set(itemId, itemName);
+		// Seed current listings so we only alert on new/restocked ones from here.
+		this.rustplus.getMapMarkers((message) => {
+			const markers =
+				(message.response.mapMarkers && message.response.mapMarkers.markers) || [];
+			const { nextSeen } = diffWatchedListings(markers, new Set([itemId]), new Set());
+			for (const key of nextSeen) this.watchSeen.add(key);
+			this.sendTeamMessage(
+				'Watching "' + itemName + '" — will alert on new listings.',
+			);
+		});
+	}
+
+	unwatchItem(args) {
+		const q = (args || "").trim().toLowerCase();
+		if (!q) {
+			this.sendTeamMessage('Usage: !unwatch "item"');
+			return;
+		}
+		for (const [id, name] of this.watchedItems) {
+			if (name.toLowerCase() === q || name.toLowerCase().includes(q)) {
+				this.watchedItems.delete(id);
+				this.sendTeamMessage("Stopped watching " + name + ".");
+				return;
+			}
+		}
+		this.sendTeamMessage('Not watching "' + args + '".');
+	}
+
+	listWatched() {
+		if (this.watchedItems.size === 0) {
+			this.sendTeamMessage("Not watching any items.");
+			return;
+		}
+		this.sendTeamMessage("Watching: " + [...this.watchedItems.values()].join(", "));
+	}
+
+	// Per-poll hook (from refreshMapMarkers): announce newly-listed/restocked watched items.
+	checkWatchedItems(markers) {
+		if (this.watchedItems.size === 0) return;
+		const { newListings, nextSeen } = diffWatchedListings(
+			markers,
+			new Set(this.watchedItems.keys()),
+			this.watchSeen,
+		);
+		this.watchSeen = nextSeen;
+		for (const { order, marker } of newListings) {
+			const name = this.watchedItems.get(order.itemId);
+			this.sendTeamMessage(
+				"Watch: " +
+					name +
+					" listed for " +
+					order.costPerItem +
+					" " +
+					this.getItemNameById(order.currencyId) +
+					" in " +
+					this.mapCoords(marker),
+			);
+		}
 	}
 
 	mapEvents() {
