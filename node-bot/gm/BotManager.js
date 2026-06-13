@@ -46,6 +46,11 @@ class BotManager {
 		this.rest.saveTrackedPlayers(botId, trackedPlayers);
 	}
 
+	// Full deviceId -> deviceName map for this bot (used by !upkeep to scan monitors).
+	getDevices(botId) {
+		return this.rest.getDevices(botId);
+	}
+
 	getDeviceId(botId, devicename) {
 		return this.rest.getDevices(botId).then((devices) => {
 			const entry = Object.entries(devices).find(

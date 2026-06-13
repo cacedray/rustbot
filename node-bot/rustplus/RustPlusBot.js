@@ -5,6 +5,11 @@ const PlayerTracker = require("../tracking/PlayerTracker.js");
 const { sanitizeForChat } = require("./chatSanitizer.js");
 const { diffWatchedListings } = require("./vendingWatch.js");
 const { matchItemId } = require("./itemMatcher.js");
+const {
+	isToolCupboard,
+	upkeepMessage,
+	diffUpkeepAlerts,
+} = require("./upkeep.js");
 const { clearInterval } = require("timers");
 const e = require("express");
 const itemPath = "./rustItems.json";
@@ -19,6 +24,10 @@ class RustPlusBot {
 	// (markerId|itemId). Checked each marker poll via diffWatchedListings.
 	watchedItems = new Map();
 	watchSeen = new Set();
+	// !upkeep: monitor (device) ids already alerted as low so the poll doesn't spam;
+	// re-arms when upkeep climbs back above the threshold. See checkUpkeep.
+	upkeepAlerted = new Set();
+	upkeepInterval;
 	mapInterval;
 	connectionInterval;
 	connectionTimeout;
@@ -74,6 +83,7 @@ class RustPlusBot {
 		this.setTeamInfo();
 		this.startConnectionChecker();
 		this.playerTracker.start();
+		this.startUpkeepChecker();
 	}
 
 	cleanupRustplusInstance() {
@@ -233,6 +243,11 @@ class RustPlusBot {
 		if (this.connectionTimeout) {
 			clearTimeout(this.connectionTimeout);
 			this.connectionTimeout = null;
+		}
+
+		if (this.upkeepInterval) {
+			clearInterval(this.upkeepInterval);
+			this.upkeepInterval = null;
 		}
 
 		this.cleanupRustplusInstance();
@@ -826,6 +841,101 @@ class RustPlusBot {
 					" in " +
 					this.mapCoords(marker),
 			);
+		}
+	}
+
+	// --- Tool Cupboard / upkeep ---
+	// Upkeep below this many seconds triggers a team-chat alert from the poll.
+	static UPKEEP_THRESHOLD_SECS = 24 * 60 * 60; // 24h
+	static UPKEEP_POLL_MS = 10 * 60 * 1000; // 10 min
+	static ENTITY_INFO_TIMEOUT_MS = 8000;
+
+	// Promisified getEntityInfo with a timeout so an unreachable entity can't hang the
+	// scan. Resolves the payload (or null).
+	entityInfoOnce(id) {
+		return new Promise((resolve) => {
+			let done = false;
+			const finish = (payload) => {
+				if (done) return;
+				done = true;
+				resolve(payload);
+			};
+			const timer = setTimeout(() => finish(null), RustPlusBot.ENTITY_INFO_TIMEOUT_MS);
+			try {
+				this.rustplus.getEntityInfo(id, (message) => {
+					clearTimeout(timer);
+					const payload =
+						message &&
+						message.response &&
+						message.response.entityInfo &&
+						message.response.entityInfo.payload;
+					finish(payload || null);
+				});
+			} catch (err) {
+				clearTimeout(timer);
+				finish(null);
+			}
+		});
+	}
+
+	// Read every paired device and keep the ones that are Tool Cupboards (storage
+	// monitors with upkeep). Returns [{ id, name, payload }].
+	async collectToolCupboards() {
+		let devices;
+		try {
+			devices = await this.botManager.getDevices(this.botId);
+		} catch (err) {
+			return [];
+		}
+		const ids = devices ? Object.keys(devices) : [];
+		if (ids.length === 0) return [];
+		const monitors = await Promise.all(
+			ids.map(async (id) => ({
+				id,
+				name: devices[id],
+				payload: await this.entityInfoOnce(id),
+			})),
+		);
+		return monitors.filter((m) => isToolCupboard(m.payload));
+	}
+
+	// !upkeep — report upkeep + stock for every paired Tool Cupboard monitor, on demand.
+	async upkeepInfo() {
+		const tcs = await this.collectToolCupboards();
+		if (tcs.length === 0) {
+			this.sendTeamMessage(
+				'No Tool Cupboard monitor paired. Pair a storage monitor on your TC, then !addDevice "tc" "<id>".',
+			);
+			return;
+		}
+		for (const tc of tcs) {
+			this.sendTeamMessage(
+				tc.name + " - " + upkeepMessage(tc.payload, (iid) => this.getItemNameById(iid)),
+			);
+		}
+	}
+
+	startUpkeepChecker() {
+		if (this.upkeepInterval) clearInterval(this.upkeepInterval);
+		this.upkeepInterval = setInterval(
+			() => this.checkUpkeep(),
+			RustPlusBot.UPKEEP_POLL_MS,
+		);
+	}
+
+	// Poll: alert team chat once when a TC's upkeep drops to/below the threshold.
+	async checkUpkeep() {
+		const tcs = await this.collectToolCupboards();
+		if (tcs.length === 0) return;
+		const { alerts, nextAlerted } = diffUpkeepAlerts(
+			tcs,
+			RustPlusBot.UPKEEP_THRESHOLD_SECS,
+			this.upkeepAlerted,
+			(iid) => this.getItemNameById(iid),
+		);
+		this.upkeepAlerted = nextAlerted;
+		for (const a of alerts) {
+			this.sendTeamMessage("LOW UPKEEP " + a.name + " - " + a.message);
 		}
 	}
 

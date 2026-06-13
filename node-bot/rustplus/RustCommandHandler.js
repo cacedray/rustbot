@@ -78,6 +78,9 @@ class RustCommandHandler {
 			"!watchlist": (args) => {
 				this.rustBot.listWatched();
 			},
+			"!upkeep": (args) => {
+				this.rustBot.upkeepInfo();
+			},
 			"!heli": (args) => {
 				this.rustBot.heliInfo(args);
 			},
