@@ -70,8 +70,11 @@ class RustPlusBot {
 		this.playerTracker = new PlayerTracker(this);
 		this.rustplus.connect();
 		this.rustplus.on("connected", () => {
-			this.sendTeamMessage("Rustbot started!");
+			// startUp() first so the team-chat listener is attached before the greeting is
+			// sent — otherwise the greeting's echo races the listener and the "BOT: Rustbot
+			// started!" status line is sometimes dropped from the Discord mirror.
 			this.startUp();
+			this.sendTeamMessage("Rustbot started!");
 		});
 	}
 
@@ -149,8 +152,10 @@ class RustPlusBot {
 			}
 
 			this.rustplus.on("connected", () => {
-				this.sendTeamMessage("Rustbot started!");
+				// See note above: attach the listener (startUp) before the greeting so the
+				// "BOT: Rustbot started!" status line reliably mirrors to Discord.
 				this.startUp();
+				this.sendTeamMessage("Rustbot started!");
 			});
 		}
 	}
