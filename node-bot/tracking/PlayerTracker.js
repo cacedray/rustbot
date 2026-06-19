@@ -113,35 +113,92 @@ class PlayerTracker {
 		}
 	}
 
-	// Find this bot's Rust server on BattleMetrics from its IP.
+	// Find this bot's Rust server on BattleMetrics. The IP the Rust+ companion connects to
+	// (this.rustbot.server) is frequently a proxy/edge IP for premium communities (Rustoria,
+	// Rusticated, ...) and does NOT equal the game-server IP BattleMetrics lists — so the
+	// exact-IP search silently finds nothing. We try IP first (cheap and exact when it works),
+	// then fall back to the server's name + map seed/size from Rust+ getInfo.
 	async resolveServer() {
 		this.serverResolved = true;
 		const ip = this.rustbot.server;
+
+		const byIp = await this.findServerByIp(ip);
+		if (byIp) return this.useResolvedServer(byIp, `ip ${ip}`);
+
+		const info = this.rustbot.serverInfo || {};
+		const name = this.rustbot.serverName || info.name;
+		if (name) {
+			const byName = await this.findServerByName(name, info);
+			if (byName) return this.useResolvedServer(byName, `name "${name}"`);
+		}
+
+		console.log(
+			`[tracker] no BattleMetrics server found for ${ip}` +
+				(name ? ` / "${name}"` : "") +
+				"; tracking unavailable",
+		);
+	}
+
+	useResolvedServer(srv, how) {
+		this.bmServerId = srv.id;
+		console.log(
+			`[tracker] resolved BM server ${srv.id} (${srv.attributes.name}) via ${how}`,
+		);
+	}
+
+	// Exact-IP match — works only for servers whose Rust+ connect IP equals their public
+	// (BattleMetrics-listed) game IP. Prefers an online listing. Returns the server or null.
+	async findServerByIp(ip) {
 		try {
 			const { data } = await axios.get(`${BM_BASE}/servers`, {
 				headers: this.bmHeaders(),
-				params: {
-					"filter[search]": ip,
-					"filter[game]": "rust",
-					"page[size]": 10,
-				},
+				params: { "filter[search]": ip, "filter[game]": "rust", "page[size]": 10 },
 			});
-			// search is fuzzy — keep only exact-IP matches, prefer one that's online
 			const exact = (data.data || []).filter((s) => s.attributes.ip === ip);
-			const pick = exact.find((s) => s.attributes.status === "online") || exact[0];
-			if (pick) {
-				this.bmServerId = pick.id;
-				console.log(
-					`[tracker] resolved BM server ${pick.id} (${pick.attributes.name}) for ${ip}`,
-				);
-			} else {
-				console.log(
-					`[tracker] no BattleMetrics server found for ${ip}; tracking unavailable`,
-				);
-			}
+			return exact.find((s) => s.attributes.status === "online") || exact[0] || null;
 		} catch (err) {
-			console.log("[tracker] server resolution failed:", err.message);
+			console.log("[tracker] IP server resolution failed:", err.message);
+			return null;
 		}
+	}
+
+	// Match by the server's name (from Rust+ getInfo). Same-named entries across regions/wipes
+	// are disambiguated by map seed + size when we have them; if the name doesn't line up
+	// exactly we fall back to any listing whose world (seed+size) matches ours. Prefers online.
+	async findServerByName(name, info) {
+		let results;
+		try {
+			const { data } = await axios.get(`${BM_BASE}/servers`, {
+				headers: this.bmHeaders(),
+				params: { "filter[search]": name, "filter[game]": "rust", "page[size]": 10 },
+			});
+			results = data.data || [];
+		} catch (err) {
+			console.log("[tracker] name server resolution failed:", err.message);
+			return null;
+		}
+
+		const seed = info.seed != null ? String(info.seed) : null;
+		const size = info.mapSize != null ? String(info.mapSize) : null;
+		const worldMatch = (s) => {
+			if (seed == null || size == null) return false;
+			const d = s.attributes.details || {};
+			return String(d.rust_world_seed) === seed && String(d.rust_world_size) === size;
+		};
+
+		const want = name.trim().toLowerCase();
+		let pool = results.filter(
+			(s) => (s.attributes.name || "").trim().toLowerCase() === want,
+		);
+		if (!pool.length) pool = results.filter(worldMatch); // name drifted; trust the world
+		if (!pool.length) return null;
+
+		return (
+			pool.find((s) => worldMatch(s) && s.attributes.status === "online") ||
+			pool.find(worldMatch) ||
+			pool.find((s) => s.attributes.status === "online") ||
+			pool[0]
+		);
 	}
 
 	// Resolve a user-typed argument to a single BM player.
@@ -296,7 +353,7 @@ class PlayerTracker {
 			this.reply("Tracking disabled (no BattleMetrics token).");
 			return;
 		}
-		if (!this.serverResolved) await this.resolveServer();
+		if (!this.serverResolved || !this.bmServerId) await this.resolveServer();
 		if (!this.bmServerId) {
 			this.reply(
 				"This server isn't on BattleMetrics (or hides players) — can't track here.",
@@ -364,7 +421,7 @@ class PlayerTracker {
 			this.reply("Wipe lookup disabled (no BattleMetrics token).");
 			return;
 		}
-		if (!this.serverResolved) await this.resolveServer();
+		if (!this.serverResolved || !this.bmServerId) await this.resolveServer();
 		if (!this.bmServerId) {
 			this.reply("This server isn't on BattleMetrics — can't get wipe info.");
 			return;

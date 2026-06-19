@@ -163,6 +163,41 @@ test("ambiguous offline matches: ranked by hours, nothing auto-tracked", { skip 
 	assert.ok(discord.indexOf("id 200") < discord.indexOf("id 100"), "higher hours listed first");
 });
 
+test("resolveServer falls back to name+seed when connect-IP != BM-listed IP (proxied)", { skip }, async () => {
+	// Rustoria-style: the bot connects to a companion/proxy IP that BattleMetrics doesn't
+	// list, so the IP search finds nothing. The name search returns the real server plus a
+	// same-named decoy in another region — map seed+size from Rust+ getInfo picks the right one.
+	const PROXY_IP = "108.61.205.238";
+	const realGet = axios.get;
+	axios.get = async (url, cfg) => {
+		if (!url.endsWith("/servers")) throw new Error("unexpected GET " + url);
+		const search = cfg.params["filter[search]"];
+		if (search === PROXY_IP)
+			// IP search: only unrelated junk, none at the proxy IP -> no exact-IP match.
+			return { data: { data: [{ id: "X", attributes: { ip: "9.9.9.9", status: "online", name: "Unrelated" } }] } };
+		return {
+			data: {
+				data: [
+					{ id: "WRONG", attributes: { ip: "208.103.169.220", port: 28010, status: "online", name: "Rustoria.co - US Medium Premium", details: { rust_world_seed: 111, rust_world_size: 4250 } } },
+					{ id: "RIGHT", attributes: { ip: "208.103.169.113", port: 28010, status: "online", name: "Rustoria.co - US Medium Premium", details: { rust_world_seed: 69262, rust_world_size: 4250 } } },
+				],
+			},
+		};
+	};
+	try {
+		const bot = {
+			server: PROXY_IP,
+			serverName: "Rustoria.co - US Medium Premium",
+			serverInfo: { name: "Rustoria.co - US Medium Premium", seed: 69262, mapSize: 4250 },
+		};
+		const tracker = new PlayerTracker(bot);
+		await tracker.resolveServer();
+		assert.equal(tracker.bmServerId, "RIGHT", "seed+size must disambiguate same-named servers");
+	} finally {
+		axios.get = realGet;
+	}
+});
+
 test("stale: name matches but nobody seen here in 30 days -> not tracked", { skip }, async () => {
 	const { bot, captures } = await runTrack({
 		search: [{ id: "900", name: "Тазалаг" }],
