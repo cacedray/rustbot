@@ -41,12 +41,12 @@ const bot = new DiscordBot(client, process.env.DISCORD_TOKEN, botManager);
 
 bot.startup();
 
-process.on("unhandledRejection", (reason, promise) => {
+process.on("unhandledRejection", (reason) => {
+	// Log the actual reason — "typeof reason" hid a fleet of real errors (e.g. sends
+	// on torn-down sockets) behind "reason: object" for weeks.
 	console.error(
-		"Unhandled Rejection at:",
-		typeof promise,
-		"reason:",
-		typeof reason,
+		"Unhandled Rejection:",
+		reason instanceof Error ? reason.stack : require("util").inspect(reason, { depth: 3 }),
 	);
 });
 

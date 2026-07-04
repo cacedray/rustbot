@@ -5,6 +5,7 @@ const {
 	deserializeTracked,
 } = require("../rustplus/trackedPlayersStore.js");
 const { searchTerm, pickMatch } = require("./playerMatch.js");
+const { parseOnlineSet, diffOnline, classifyBmError } = require("./bmPoll.js");
 
 // Player join/leave tracking via the BattleMetrics API. One tracker per bot
 // (one bot = one Rust server). We never track by name internally — every input
@@ -17,6 +18,13 @@ const { searchTerm, pickMatch } = require("./playerMatch.js");
 // cadence). The tracked list is persisted through the backend (per bot) and
 // reloaded on start(), so it survives restarts/redeploys; online state itself is
 // re-derived from BattleMetrics on load.
+//
+// API budget: poll() and load() read the whole online roster with ONE
+// GET /servers/{id}?include=player per pass — never one call per tracked player.
+// This host was Cloudflare-IP-banned by BattleMetrics (403 "error code: 1006")
+// after per-player polling times duplicate bot instances reached hundreds of
+// requests/min; bmGet() therefore backs off hard on 401/403/429 instead of
+// hammering, so a lifted ban stays lifted.
 
 const BM_BASE = "https://api.battlemetrics.com";
 const POLL_INTERVAL_MS = 60000;
@@ -35,10 +43,50 @@ class PlayerTracker {
 		this.serverResolved = false; // whether we've attempted resolution
 		this.tracked = new Map(); // bmPlayerId(string) -> { name, online }
 		this.interval = null;
+		this.bmBlockedUntil = 0; // epoch ms; BM calls are skipped until then
+		this.bmBlockKind = null; // why we're blocked (ip-ban / auth / rate / ...)
+		// False until online states were seeded from a real roster read. The first
+		// successful poll after a gap seeds silently instead of announcing a burst
+		// of stale "joined/left" transitions.
+		this.stateSeeded = false;
 	}
 
 	bmHeaders() {
 		return { Authorization: `Bearer ${this.token}` };
+	}
+
+	bmBlocked() {
+		return Date.now() < this.bmBlockedUntil;
+	}
+
+	// All tracker GETs to BattleMetrics go through here: skipped entirely while a
+	// backoff is active, and any failure sets the next backoff window (hammering a
+	// Cloudflare IP ban only prolongs it). Returns the response body or null.
+	async bmGet(path, params) {
+		if (this.bmBlocked()) return null;
+		try {
+			const { data } = await axios.get(`${BM_BASE}${path}`, {
+				headers: this.bmHeaders(),
+				params,
+			});
+			if (this.bmBlockKind) {
+				console.log("[tracker] BattleMetrics reachable again");
+				this.bmBlockKind = null;
+			}
+			return data;
+		} catch (err) {
+			const { kind, backoffMs, detail } = classifyBmError(err);
+			if (backoffMs > 0) {
+				this.bmBlockedUntil = Date.now() + backoffMs;
+				if (kind !== this.bmBlockKind) {
+					console.log(
+						`[tracker] BattleMetrics blocked: ${detail}; backing off ${Math.round(backoffMs / 60000)}m`,
+					);
+					this.bmBlockKind = kind;
+				}
+			}
+			return null;
+		}
 	}
 
 	// Reply on both surfaces. `game` goes to in-game team chat (ASCII-sanitized by
@@ -72,25 +120,39 @@ class PlayerTracker {
 	}
 
 	// Reload the persisted tracked list from the backend and seed current online state
-	// so the next poll only announces genuine transitions. Best-effort: any failure
-	// just leaves the list empty (tracking still works, it just didn't survive).
+	// (one roster read, not one call per player) so the next poll only announces
+	// genuine transitions. Best-effort: any failure just leaves the list empty or
+	// unseeded (tracking still works, it just didn't survive / seeds on first poll).
 	async load() {
 		try {
 			const stored = await this.rustbot.botManager.getTrackedPlayers(
 				this.rustbot.botId,
 			);
 			const entries = deserializeTracked(stored);
+			if (!entries.length) return;
+			const onlineSet = await this.fetchOnlineSet();
 			for (const { id, name } of entries) {
-				const online = (await this.isOnline(id)) === true;
+				const online = onlineSet ? onlineSet.has(String(id)) : false;
 				this.tracked.set(id, { name, online });
 			}
-			if (entries.length)
-				console.log(
-					`[tracker] reloaded ${entries.length} tracked player(s) from backend`,
-				);
+			this.stateSeeded = onlineSet !== null;
+			console.log(
+				`[tracker] reloaded ${entries.length} tracked player(s) from backend` +
+					(onlineSet ? "" : " (online state pending — BM unavailable)"),
+			);
 		} catch (err) {
 			console.log("[tracker] failed to reload tracked players:", err.message);
 		}
+	}
+
+	// The server's current online roster as a Set of BM player ids, in ONE API call.
+	// null when unavailable (unresolved server, backoff active, API/shape trouble).
+	async fetchOnlineSet() {
+		if (!this.bmServerId) return null;
+		const body = await this.bmGet(`/servers/${this.bmServerId}`, {
+			include: "player",
+		});
+		return body ? parseOnlineSet(body) : null;
 	}
 
 	// Push the whole tracked set to the backend (full-set replace). Fire-and-forget;
@@ -119,6 +181,7 @@ class PlayerTracker {
 	// exact-IP search silently finds nothing. We try IP first (cheap and exact when it works),
 	// then fall back to the server's name + map seed/size from Rust+ getInfo.
 	async resolveServer() {
+		if (this.bmBlocked()) return; // don't burn calls (or log noise) during a backoff
 		this.serverResolved = true;
 		const ip = this.rustbot.server;
 
@@ -132,6 +195,7 @@ class PlayerTracker {
 			if (byName) return this.useResolvedServer(byName, `name "${name}"`);
 		}
 
+		if (this.bmBlocked()) return; // failed because the API is blocked, not missing
 		console.log(
 			`[tracker] no BattleMetrics server found for ${ip}` +
 				(name ? ` / "${name}"` : "") +
@@ -149,34 +213,27 @@ class PlayerTracker {
 	// Exact-IP match — works only for servers whose Rust+ connect IP equals their public
 	// (BattleMetrics-listed) game IP. Prefers an online listing. Returns the server or null.
 	async findServerByIp(ip) {
-		try {
-			const { data } = await axios.get(`${BM_BASE}/servers`, {
-				headers: this.bmHeaders(),
-				params: { "filter[search]": ip, "filter[game]": "rust", "page[size]": 10 },
-			});
-			const exact = (data.data || []).filter((s) => s.attributes.ip === ip);
-			return exact.find((s) => s.attributes.status === "online") || exact[0] || null;
-		} catch (err) {
-			console.log("[tracker] IP server resolution failed:", err.message);
-			return null;
-		}
+		const data = await this.bmGet("/servers", {
+			"filter[search]": ip,
+			"filter[game]": "rust",
+			"page[size]": 10,
+		});
+		if (!data) return null;
+		const exact = (data.data || []).filter((s) => s.attributes.ip === ip);
+		return exact.find((s) => s.attributes.status === "online") || exact[0] || null;
 	}
 
 	// Match by the server's name (from Rust+ getInfo). Same-named entries across regions/wipes
 	// are disambiguated by map seed + size when we have them; if the name doesn't line up
 	// exactly we fall back to any listing whose world (seed+size) matches ours. Prefers online.
 	async findServerByName(name, info) {
-		let results;
-		try {
-			const { data } = await axios.get(`${BM_BASE}/servers`, {
-				headers: this.bmHeaders(),
-				params: { "filter[search]": name, "filter[game]": "rust", "page[size]": 10 },
-			});
-			results = data.data || [];
-		} catch (err) {
-			console.log("[tracker] name server resolution failed:", err.message);
-			return null;
-		}
+		const data = await this.bmGet("/servers", {
+			"filter[search]": name,
+			"filter[game]": "rust",
+			"page[size]": 10,
+		});
+		if (!data) return null;
+		const results = data.data || [];
 
 		const seed = info.seed != null ? String(info.seed) : null;
 		const size = info.mapSize != null ? String(info.mapSize) : null;
@@ -206,22 +263,17 @@ class PlayerTracker {
 	async resolvePlayer(arg) {
 		const q = (arg || "").trim();
 		if (!q) return { ok: false, reason: "empty" };
+		if (this.bmBlocked()) return { ok: false, reason: "bm-blocked" };
 
 		// Steam ID64 -> identifier match (only works if our token can see this player).
 		if (STEAMID64_RE.test(q)) return this.resolveBySteamId(q);
 
 		// Plain number -> try as a BM player id directly, fall back to a name search.
 		if (/^\d+$/.test(q)) {
-			try {
-				const { data } = await axios.get(`${BM_BASE}/players/${q}`, {
-					headers: this.bmHeaders(),
-				});
-				return { ok: true, id: data.data.id, name: data.data.attributes.name };
-			} catch (err) {
-				if (err.response && err.response.status === 404)
-					return this.resolveByName(q);
-				return { ok: false, reason: "error" };
-			}
+			const data = await this.bmGet(`/players/${q}`);
+			if (data) return { ok: true, id: data.data.id, name: data.data.attributes.name };
+			if (this.bmBlocked()) return { ok: false, reason: "error" };
+			return this.resolveByName(q); // unknown id (404) — maybe a numeric name
 		}
 
 		return this.resolveByName(q);
@@ -335,17 +387,11 @@ class PlayerTracker {
 	// Returns [{id,name}] candidates for a search term, scoped to this server, or null on
 	// API error. Larger page so ranking has a real pool to work with.
 	async searchByName(term) {
-		try {
-			const params = { "filter[search]": term, "page[size]": 50 };
-			if (this.bmServerId) params["filter[servers]"] = this.bmServerId;
-			const { data } = await axios.get(`${BM_BASE}/players`, {
-				headers: this.bmHeaders(),
-				params,
-			});
-			return (data.data || []).map((p) => ({ id: p.id, name: p.attributes.name }));
-		} catch (err) {
-			return null;
-		}
+		const params = { "filter[search]": term, "page[size]": 50 };
+		if (this.bmServerId) params["filter[servers]"] = this.bmServerId;
+		const data = await this.bmGet("/players", params);
+		if (!data) return null;
+		return (data.data || []).map((p) => ({ id: p.id, name: p.attributes.name }));
 	}
 
 	async track(arg) {
@@ -356,7 +402,9 @@ class PlayerTracker {
 		if (!this.serverResolved || !this.bmServerId) await this.resolveServer();
 		if (!this.bmServerId) {
 			this.reply(
-				"This server isn't on BattleMetrics (or hides players) — can't track here.",
+				this.bmBlocked()
+					? "BattleMetrics is blocking requests from this host right now - tracking paused, try again later."
+					: "This server isn't on BattleMetrics (or hides players) — can't track here.",
 			);
 			return;
 		}
@@ -376,6 +424,10 @@ class PlayerTracker {
 			else if (res.reason === "steamid-unsupported")
 				this.reply(
 					"Can't resolve a Steam ID via BattleMetrics here (it only exposes Steam IDs for servers you administrate). Track by name instead.",
+				);
+			else if (res.reason === "bm-blocked")
+				this.reply(
+					"BattleMetrics is blocking requests from this host right now - tracking paused, try again later.",
 				);
 			else if (res.reason === "stale")
 				this.reply(
@@ -423,19 +475,21 @@ class PlayerTracker {
 		}
 		if (!this.serverResolved || !this.bmServerId) await this.resolveServer();
 		if (!this.bmServerId) {
-			this.reply("This server isn't on BattleMetrics — can't get wipe info.");
+			this.reply(
+				this.bmBlocked()
+					? "BattleMetrics is blocking requests from this host right now - try again later."
+					: "This server isn't on BattleMetrics — can't get wipe info.",
+			);
 			return;
 		}
-		try {
-			const { data } = await axios.get(`${BM_BASE}/servers/${this.bmServerId}`, {
-				headers: this.bmHeaders(),
-			});
-			const details =
-				(data.data && data.data.attributes && data.data.attributes.details) || {};
-			this.reply(wipeMessage(details.rust_last_wipe, details.rust_next_wipe));
-		} catch (err) {
+		const data = await this.bmGet(`/servers/${this.bmServerId}`);
+		if (!data) {
 			this.reply("BattleMetrics wipe lookup failed, try again.");
+			return;
 		}
+		const details =
+			(data.data && data.data.attributes && data.data.attributes.details) || {};
+		this.reply(wipeMessage(details.rust_last_wipe, details.rust_next_wipe));
 	}
 
 	async untrack(arg) {
@@ -473,25 +527,20 @@ class PlayerTracker {
 	// This player's stats on THIS server from one BM call: { online, timePlayed (seconds,
 	// lifetime on this server), lastSeen (epoch ms) }; null on API error. include=server
 	// returns ALL the player's servers with per-server meta — we pick out ours. A player
-	// with no record here comes back zeroed (treated as stale by resolveByName).
+	// with no record here comes back zeroed (treated as stale by resolveByName). Used by
+	// !track resolution/seed only — the poll reads the roster in one call instead.
 	async serverStat(bmId) {
-		try {
-			const { data } = await axios.get(`${BM_BASE}/players/${bmId}`, {
-				headers: this.bmHeaders(),
-				params: { include: "server" },
-			});
-			const srv = (data.included || []).find(
-				(s) => s.type === "server" && s.id === this.bmServerId,
-			);
-			const meta = (srv && srv.meta) || {};
-			return {
-				online: !!meta.online,
-				timePlayed: meta.timePlayed || 0,
-				lastSeen: meta.lastSeen ? Date.parse(meta.lastSeen) : 0,
-			};
-		} catch (err) {
-			return null;
-		}
+		const data = await this.bmGet(`/players/${bmId}`, { include: "server" });
+		if (!data) return null;
+		const srv = (data.included || []).find(
+			(s) => s.type === "server" && s.id === this.bmServerId,
+		);
+		const meta = (srv && srv.meta) || {};
+		return {
+			online: !!meta.online,
+			timePlayed: meta.timePlayed || 0,
+			lastSeen: meta.lastSeen ? Date.parse(meta.lastSeen) : 0,
+		};
 	}
 
 	// True/false if the player currently shows online on THIS server; null on error.
@@ -500,17 +549,27 @@ class PlayerTracker {
 		return stat ? stat.online : null;
 	}
 
+	// One roster read per pass. Skipped while BM is backing off, and while the game
+	// socket is down (announcements would be lost; transitions announce after reconnect).
 	async poll() {
 		if (!this.bmServerId || this.tracked.size === 0) return;
-		for (const [id, info] of this.tracked) {
-			const online = await this.isOnline(id);
-			if (online === null) continue; // lookup failed; don't treat as a transition
-			if (online !== info.online) {
-				info.online = online;
-				this.reply(
-					`${info.name} ${online ? "joined" : "left"} the server.`,
-				);
-			}
+		if (this.bmBlocked()) return;
+		const rp = this.rustbot.rustplus;
+		if (!rp || !rp.websocket || !rp.isConnected()) return;
+
+		const onlineSet = await this.fetchOnlineSet();
+		if (!onlineSet) return; // API/shape trouble; don't fabricate transitions
+
+		if (!this.stateSeeded) {
+			// First real read after a gap (start during an outage, ban lift): adopt the
+			// states silently — announcing them would be a burst of stale transitions.
+			for (const [id, info] of this.tracked) info.online = onlineSet.has(String(id));
+			this.stateSeeded = true;
+			return;
+		}
+
+		for (const { name, online } of diffOnline(this.tracked, onlineSet)) {
+			this.reply(`${name} ${online ? "joined" : "left"} the server.`);
 		}
 	}
 }

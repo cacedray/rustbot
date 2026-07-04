@@ -12,6 +12,7 @@ const {
 } = require("./upkeep.js");
 const { buildStatusEmbed, formatRustTime } = require("./statusPanel.js");
 const { RecentMessages } = require("./recentMessages.js");
+const { shouldSend } = require("./outboundGate.js");
 const { clearInterval } = require("timers");
 const e = require("express");
 const itemPath = "./rustItems.json";
@@ -26,6 +27,9 @@ class RustPlusBot {
 	// (labelled "BOT"). Anything unmatched is a real player. See chat handling below.
 	relaySends = new RecentMessages(20);
 	botSends = new RecentMessages(50);
+	// text -> last-send ms; identical lines within the window are suppressed locally
+	// because the server silently drops them anyway (see _sendRaw / outboundGate.js).
+	outboundSent = new Map();
 	// !watch: itemId -> itemName being watched, and the listing keys already announced
 	// (markerId|itemId). Checked each marker poll via diffWatchedListings.
 	watchedItems = new Map();
@@ -72,6 +76,7 @@ class RustPlusBot {
 			botManager,
 		);
 		this.playerTracker = new PlayerTracker(this);
+		this.lastConnectAttempt = Date.now();
 		this.rustplus.connect();
 		this.rustplus.on("connected", () => {
 			// startUp() first so the team-chat listener is attached before the greeting is
@@ -123,7 +128,21 @@ class RustPlusBot {
 		}, 5000);
 	}
 
+	// Give a fresh connect attempt this long before tearing it down again — the old
+	// tear-down-every-5s loop aborted every slow handshake ("WebSocket was closed
+	// before the connection was established" spam) and could never come back up on
+	// a laggy server.
+	static CONNECT_GRACE_MS = 15000;
+
 	keepConAlive() {
+		const ws = this.rustplus && this.rustplus.websocket;
+		if (
+			ws &&
+			ws.readyState === 0 && // CONNECTING
+			Date.now() - (this.lastConnectAttempt || 0) < RustPlusBot.CONNECT_GRACE_MS
+		) {
+			return; // handshake still in flight — let it finish
+		}
 		if (
 			!this.rustplus ||
 			!this.rustplus.websocket ||
@@ -135,6 +154,7 @@ class RustPlusBot {
 				console.log("rustplus websocket not initialized or already closed");
 			}
 
+			this.lastConnectAttempt = Date.now();
 			clearInterval(this.mapInterval);
 
 			this.cleanupRustplusInstance();
@@ -280,12 +300,48 @@ class RustPlusBot {
 		});
 	}
 
+	// The one place bytes leave for team chat. Drops (with a log line) instead of
+	// throwing when the socket is down, suppresses an identical line inside the
+	// duplicate window (the server silently drops those — they look "refused"),
+	// and always captures the server's verdict so a real refusal is visible in
+	// the logs. Returns true only if the message was actually handed to the socket.
+	static DUPLICATE_SEND_WINDOW_MS = 5000;
+
+	_sendRaw(text, callback) {
+		if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
+			console.log("chat send skipped (disconnected):", JSON.stringify(text));
+			return false;
+		}
+		if (!shouldSend(this.outboundSent, text, Date.now(), RustPlusBot.DUPLICATE_SEND_WINDOW_MS)) {
+			console.log("chat send skipped (duplicate within 5s):", JSON.stringify(text));
+			return false;
+		}
+		const cb =
+			callback ||
+			((resp) => {
+				const err = resp && resp.response && resp.response.error;
+				if (err)
+					console.log(
+						"chat send rejected:",
+						JSON.stringify(err),
+						"text:",
+						JSON.stringify(text),
+					);
+			});
+		try {
+			this.rustplus.sendTeamMessage(text, cb);
+			return true;
+		} catch (err) {
+			console.log("chat send failed:", err.message, "text:", JSON.stringify(text));
+			return false;
+		}
+	}
+
 	sendTeamMessage(message, callback) {
 		const text = sanitizeForChat(message);
-		// Remember the bot's own outgoing line so its echo is labelled "BOT" (not the
-		// owner's name, whose Steam identity the bot shares). See handleTeamMessage.
-		this.botSends.remember(text);
-		this.rustplus.sendTeamMessage(text, callback);
+		// Remember the bot's own outgoing line (only if it really went out) so its echo
+		// is labelled "BOT" (not the owner's name, whose Steam identity the bot shares).
+		if (this._sendRaw(text, callback)) this.botSends.remember(text);
 	}
 
 	// Reply to a command/tracker action on both surfaces with surface-appropriate text.
@@ -297,8 +353,7 @@ class RustPlusBot {
 		if (gameText != null) {
 			const text = sanitizeForChat(gameText);
 			// Suppress this line's mirror — Discord receives discordText below, unfiltered.
-			this.relaySends.remember(text);
-			this.rustplus.sendTeamMessage(text, callback);
+			if (this._sendRaw(text, callback)) this.relaySends.remember(text);
 		}
 		if (discordText != null && this.discordChannel) {
 			this.botManager.sendMessageToBoundChannels(
@@ -313,8 +368,7 @@ class RustPlusBot {
 	// echoing Discord → Discord, and it doesn't read as "BOT".
 	relayChatToGame(discordUser, text) {
 		const line = sanitizeForChat(`${discordUser}: ${text}`);
-		this.relaySends.remember(line);
-		this.rustplus.sendTeamMessage(line);
+		if (this._sendRaw(line)) this.relaySends.remember(line);
 	}
 
 	// True (and forgets it) if `content` is a line we just relayed from Discord, so

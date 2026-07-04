@@ -75,7 +75,12 @@ function makeBot(captures) {
 		playerId: "BOT_STEAM",
 		relaySends: new RecentMessages(20),
 		botSends: new RecentMessages(50),
-		rustplus: { sendTeamMessage: (text) => captures.game.push(text) },
+		outboundSent: new Map(),
+		rustplus: {
+			sendTeamMessage: (text) => captures.game.push(text),
+			websocket: {}, // _sendRaw's connected-check needs a live-looking socket
+			isConnected: () => true,
+		},
 		botManager: {
 			sendMessageToBoundChannels: (_c, msg) => captures.discord.push(msg),
 			getTrackedPlayers: async () => "",
@@ -83,6 +88,7 @@ function makeBot(captures) {
 		},
 	};
 	bot.replyDual = RustPlusBot.prototype.replyDual;
+	bot._sendRaw = RustPlusBot.prototype._sendRaw;
 	bot.consumeRelayedEcho = RustPlusBot.prototype.consumeRelayedEcho;
 	bot.consumeBotEcho = RustPlusBot.prototype.consumeBotEcho;
 	bot.playerTracker = new PlayerTracker(bot);
@@ -193,6 +199,53 @@ test("resolveServer falls back to name+seed when connect-IP != BM-listed IP (pro
 		const tracker = new PlayerTracker(bot);
 		await tracker.resolveServer();
 		assert.equal(tracker.bmServerId, "RIGHT", "seed+size must disambiguate same-named servers");
+	} finally {
+		axios.get = realGet;
+	}
+});
+
+test("poll: one roster read announces joins/leaves; first read after a gap seeds silently", { skip }, async () => {
+	const captures = { game: [], discord: [], persisted: 0 };
+	const bot = makeBot(captures);
+	const tracker = bot.playerTracker;
+	tracker.bmServerId = "S1";
+	tracker.serverResolved = true;
+	tracker.tracked.set("1", { name: "Alice", online: false });
+	tracker.tracked.set("2", { name: "Bob", online: true });
+
+	const realGet = axios.get;
+	let roster = ["1"]; // Alice online, Bob gone
+	let calls = 0;
+	axios.get = async (url) => {
+		calls++;
+		assert.match(url, /\/servers\/S1$/, "poll must hit the server roster endpoint only");
+		return {
+			data: {
+				data: { id: "S1", type: "server" },
+				included: roster.map((id) => ({ type: "player", id })),
+			},
+		};
+	};
+	try {
+		// Unseeded (e.g. loaded during a BM outage): adopt states, announce nothing.
+		tracker.stateSeeded = false;
+		await tracker.poll();
+		assert.equal(captures.game.length, 0, "seed pass must not announce");
+		assert.equal(tracker.tracked.get("1").online, true);
+		assert.equal(tracker.tracked.get("2").online, false);
+
+		// Seeded: a roster change announces exactly the transitions, in one API call.
+		const before = calls;
+		roster = ["2"]; // Alice left, Bob joined
+		await tracker.poll();
+		assert.equal(calls - before, 1, "one poll pass = one BM call");
+		assert.deepEqual(captures.game, ["Alice left the server.", "Bob joined the server."]);
+
+		// While blocked, poll makes no calls at all.
+		tracker.bmBlockedUntil = Date.now() + 60000;
+		const blockedBefore = calls;
+		await tracker.poll();
+		assert.equal(calls, blockedBefore, "no BM calls during backoff");
 	} finally {
 		axios.get = realGet;
 	}

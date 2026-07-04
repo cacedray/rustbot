@@ -74,7 +74,20 @@ class BotManager {
 		this.wss.sendStatusUpdate(this.getStatus());
 	}
 
+	// The backend re-pushes /bots/start for every cached running bot each time its
+	// websocket to us reconnects. Starting must therefore be idempotent: stacking a
+	// second RustPlusBot for the same botId leaves the old one's timers running
+	// forever — every event/announcement sent N times (the server dedupes the copies,
+	// which reads as "messages get refused"), Discord mirrored N times, and
+	// BattleMetrics polled N times over (which got this host IP-banned).
 	startServer(botId, serverIp, serverPort, steam, token, discordChannelId) {
+		const existing = this.runningServers[botId];
+		if (existing) {
+			console.log(`Bot ${botId} already running — keeping existing instance`);
+			if (discordChannelId) existing.setDiscordChannel(discordChannelId);
+			this.sendStatusUpdate();
+			return;
+		}
 		this.runningServers[botId] = new RustPlusBot(
 			botId,
 			serverIp,
@@ -88,6 +101,11 @@ class BotManager {
 	}
 
 	initServer(botId, serverIp, serverPort, steam, token) {
+		const existing = this.runningServers[botId];
+		if (existing) {
+			console.log(`Bot ${botId} already running — keeping existing instance`);
+			return existing.serverName;
+		}
 		this.runningServers[botId] = new RustPlusBot(
 			botId,
 			serverIp,
