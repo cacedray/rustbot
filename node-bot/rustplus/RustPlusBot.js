@@ -13,6 +13,7 @@ const {
 const { buildStatusEmbed, formatRustTime } = require("./statusPanel.js");
 const { RecentMessages } = require("./recentMessages.js");
 const { shouldSend } = require("./outboundGate.js");
+const { splitForChat } = require("./chatSplit.js");
 const { clearInterval } = require("timers");
 const e = require("express");
 const itemPath = "./rustItems.json";
@@ -338,10 +339,13 @@ class RustPlusBot {
 	}
 
 	sendTeamMessage(message, callback) {
-		const text = sanitizeForChat(message);
-		// Remember the bot's own outgoing line (only if it really went out) so its echo
-		// is labelled "BOT" (not the owner's name, whose Steam identity the bot shares).
-		if (this._sendRaw(text, callback)) this.botSends.remember(text);
+		// The server truncates past 128 chars (silently — response still "ok"), so long
+		// lines go out as word-boundary chunks. Each chunk echoes separately, so each
+		// is remembered (only if it really went out) for the "BOT" labelling — the bot
+		// shares the owner's Steam identity, echoes can't be told apart by steamId.
+		for (const text of splitForChat(sanitizeForChat(message))) {
+			if (this._sendRaw(text, callback)) this.botSends.remember(text);
+		}
 	}
 
 	// Reply to a command/tracker action on both surfaces with surface-appropriate text.
@@ -351,9 +355,10 @@ class RustPlusBot {
 	// richer variant. Pass discordText=null to skip Discord; gameText=null to skip in-game.
 	replyDual(gameText, discordText, callback) {
 		if (gameText != null) {
-			const text = sanitizeForChat(gameText);
-			// Suppress this line's mirror — Discord receives discordText below, unfiltered.
-			if (this._sendRaw(text, callback)) this.relaySends.remember(text);
+			// Suppress these lines' mirror — Discord receives discordText below, unfiltered.
+			for (const text of splitForChat(sanitizeForChat(gameText))) {
+				if (this._sendRaw(text, callback)) this.relaySends.remember(text);
+			}
 		}
 		if (discordText != null && this.discordChannel) {
 			this.botManager.sendMessageToBoundChannels(
@@ -367,8 +372,9 @@ class RustPlusBot {
 	// Remembered (as a relay, not a bot line) so the mirror-back drops it instead of
 	// echoing Discord → Discord, and it doesn't read as "BOT".
 	relayChatToGame(discordUser, text) {
-		const line = sanitizeForChat(`${discordUser}: ${text}`);
-		if (this._sendRaw(line)) this.relaySends.remember(line);
+		for (const line of splitForChat(sanitizeForChat(`${discordUser}: ${text}`))) {
+			if (this._sendRaw(line)) this.relaySends.remember(line);
+		}
 	}
 
 	// True (and forgets it) if `content` is a line we just relayed from Discord, so
