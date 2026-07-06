@@ -33,6 +33,14 @@ class RestHandler {
 	createRoutes() {
 		this.app.use("/bots", addServerRoute(this.botManager));
 		this.app.use("/user", addUserRoute(this.botManager));
+		// Runtime snapshot for the admin panel (proxied by the backend's /admin/runtime).
+		this.app.get("/stats", (req, res) => {
+			try {
+				res.json(this.botManager.getRuntimeStats());
+			} catch (err) {
+				res.status(500).json({ error: "stats failed" });
+			}
+		});
 	}
 
 	startListen(port) {

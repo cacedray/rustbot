@@ -1,0 +1,115 @@
+package nrck.rustplusBackend.service;
+
+import nrck.rustplusBackend.BackendConfig;
+import nrck.rustplusBackend.model.RustPlusBot;
+import nrck.rustplusBackend.model.User;
+import nrck.rustplusBackend.repo.BotRepository;
+import nrck.rustplusBackend.repo.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Aggregations for the admin panel. The backend stays the single API the SPA
+ * talks to: node-bot runtime stats and bm-gateway ledger stats are proxied
+ * through here (both live on the internal compose network), everything else
+ * comes straight from Mongo.
+ */
+@Service
+public class AdminService {
+
+    private final BotRepository botRepository;
+    private final UserRepository userRepository;
+    private final RustPlusService rustPlusService;
+    private final RestTemplate restTemplate;
+    private final BackendConfig.BotConfig botConfig;
+
+    @Value("${bm-gateway.url:}")
+    private String bmGatewayUrl;
+
+    public AdminService(BotRepository botRepository, UserRepository userRepository,
+                        RustPlusService rustPlusService, RestTemplate restTemplate,
+                        BackendConfig.BotConfig botConfig) {
+        this.botRepository = botRepository;
+        this.userRepository = userRepository;
+        this.rustPlusService = rustPlusService;
+        this.restTemplate = restTemplate;
+        this.botConfig = botConfig;
+    }
+
+    /**
+     * Every bot and user in the system with running state. Deliberately a
+     * hand-picked DTO: the bot documents carry Rust+ tokens, which must never
+     * leave the backend.
+     */
+    public ResponseEntity<Map<String, Object>> overview() {
+        List<String> running = rustPlusService.getRunningBots();
+
+        List<Map<String, Object>> bots = new ArrayList<>();
+        for (RustPlusBot bot : botRepository.findAll()) {
+            Map<String, Object> b = new LinkedHashMap<>();
+            b.put("id", bot.getId());
+            b.put("name", bot.getName());
+            b.put("ip", bot.getIp());
+            b.put("port", bot.getPort());
+            b.put("ownerName", bot.getOwnerName());
+            b.put("running", running.contains(bot.getId()));
+            b.put("discordBound", bot.getDiscordChannelId() != null && !bot.getDiscordChannelId().isBlank());
+            b.put("sharedWith", bot.getAllowedUsers() == null ? 0 : bot.getAllowedUsers().size());
+            b.put("trackedCount", bot.getTrackedPlayers() == null ? 0 : bot.getTrackedPlayers().size());
+            bots.add(b);
+        }
+
+        List<Map<String, Object>> users = new ArrayList<>();
+        for (User user : userRepository.findAll()) {
+            Map<String, Object> u = new LinkedHashMap<>();
+            u.put("id", user.getId());
+            u.put("username", user.getUsername());
+            u.put("authorities", user.getGrantedAuthorities() == null
+                    ? List.of()
+                    : user.getGrantedAuthorities().stream().map(GrantedAuthority::getAuthority).toList());
+            users.add(u);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("bots", bots);
+        out.put("users", users);
+        out.put("runningCount", running.size());
+        return ResponseEntity.ok(out);
+    }
+
+    /** node-bot runtime stats (running bots, ws states, feeds, FCM/Discord). */
+    public ResponseEntity<String> runtimeStats() {
+        return proxyJson(botConfig.REST_URL() + "/stats", "node-bot");
+    }
+
+    /** bm-gateway ledger (budget, breaker, counters, recent upstream calls). */
+    public ResponseEntity<String> bmStats() {
+        if (bmGatewayUrl == null || bmGatewayUrl.isBlank()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"error\":\"bm-gateway not configured (BM_GATEWAY_URL)\"}");
+        }
+        return proxyJson(bmGatewayUrl + "/stats", "bm-gateway");
+    }
+
+    private ResponseEntity<String> proxyJson(String url, String what) {
+        try {
+            String body = restTemplate.getForObject(url, String.class);
+            return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"error\":\"" + what + " unreachable\"}");
+        }
+    }
+}

@@ -1,4 +1,6 @@
+import { useNavigate } from "react-router-dom";
 import UserSettings from "./UserSettings";
+import { useAuth } from "../context/AuthContext";
 import rustLogo from '../assets/rust.jpg';
 
 interface HeaderProps {
@@ -19,6 +21,8 @@ const openDiscordInvite = () => {
 };
 
 const Header: React.FC<HeaderProps> = ({ user, isBotSystemOn, handleLogOut }) => {
+    const { isSystemAdmin } = useAuth();
+    const navigate = useNavigate();
     return (
         <div id="dashboard-header">
             <div id='login-header'>
@@ -42,6 +46,11 @@ const Header: React.FC<HeaderProps> = ({ user, isBotSystemOn, handleLogOut }) =>
                     <span>Add to Discord</span>
                 </button>
                 <h2>{user}</h2>
+                {isSystemAdmin && (
+                    <button id='admin-link' onClick={() => navigate('/admin')} title='System admin panel'>
+                        Admin
+                    </button>
+                )}
                 <UserSettings/>
                 <button id='logout' onClick={() => handleLogOut()}>Logout</button>
             </div>

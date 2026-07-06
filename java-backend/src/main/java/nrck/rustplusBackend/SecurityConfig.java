@@ -34,6 +34,9 @@ public class SecurityConfig {
                         .requestMatchers("/auth/**").permitAll()
                         .requestMatchers("/dev/**").permitAll()
                         .requestMatchers("/ws**").permitAll()
+                        // Admin panel API — requires the "admin" authority
+                        // (granted via ADMIN_USERS / StartupBootstrap).
+                        .requestMatchers("/admin/**").hasAuthority("admin")
                         .requestMatchers("/bots/**").authenticated()
                         .anyRequest().authenticated()
                 )

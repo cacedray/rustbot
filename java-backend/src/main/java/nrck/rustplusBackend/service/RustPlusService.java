@@ -160,10 +160,17 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
-    //Check if usr is owner or in allowed user list
+    //Check if usr is owner or in allowed user list (admins pass for any bot —
+    //the admin panel's kill switch)
     private Optional<RustPlusBot> hasBotAccessNew(Authentication auth, String botId) {
         UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
-        return botRepository.findById(botId).filter(bot -> bot.hasAccess(usrDetails.usrId()));
+        return botRepository.findById(botId)
+                .filter(bot -> isAdmin(usrDetails) || bot.hasAccess(usrDetails.usrId()));
+    }
+
+    private boolean isAdmin(UsrDetails usrDetails) {
+        return usrDetails.getAuthorities() != null && usrDetails.getAuthorities().stream()
+                .anyMatch(a -> "admin".equals(a.getAuthority()));
     }
 
     private Optional<RustPlusBot> isBotOwner(Authentication auth, String botId) {

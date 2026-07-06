@@ -10,6 +10,9 @@ type AuthResult = {
 
 // Authority that lets a user generate registration tokens / manage onboarding.
 const ADMIN_PERMISSION = "generateRegistrationToken";
+// Authority for the system admin panel (/admin) — granted via the backend's
+// ADMIN_USERS bootstrap.
+const SYSTEM_ADMIN_PERMISSION = "admin";
 
 interface AuthContextType {
   isAuthenticated: boolean;
@@ -17,6 +20,7 @@ interface AuthContextType {
   user: string | null;
   permissions: string[];
   isAdmin: boolean;
+  isSystemAdmin: boolean;
   getBotsFromLogin: () => BotData[];
   login: (userName: string, password: string) => Promise<AuthResult>;
   register: (userName: string, password: string, authCode: string) => Promise<AuthResult>;
@@ -106,9 +110,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const isAdmin = permissions.includes(ADMIN_PERMISSION);
+  const isSystemAdmin = permissions.includes(SYSTEM_ADMIN_PERMISSION);
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, token, user, permissions, isAdmin, getBotsFromLogin, login, register, logout }}>
+    <AuthContext.Provider value={{ isAuthenticated, token, user, permissions, isAdmin, isSystemAdmin, getBotsFromLogin, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

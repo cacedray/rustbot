@@ -6,7 +6,6 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 
-//TODO: BAD CODE STYLE FIX
 @Service
 public class CacheService {
 
@@ -25,13 +24,15 @@ public class CacheService {
         runningBots.remove(botId);
     }
 
+    // These used to write into runningBots — FCM users leaked into the
+    // running-bot set (and were re-"started" as bots on reconnect).
     public void addFcmUser(String userId) {
-        if(!runningBots.contains(userId)) {
-            runningBots.add(userId);
+        if(!runningFcmUsers.contains(userId)) {
+            runningFcmUsers.add(userId);
         }
     }
 
     public void removeFcmUser(String userId) {
-        runningBots.remove(userId);
+        runningFcmUsers.remove(userId);
     }
 }

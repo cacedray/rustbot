@@ -130,6 +130,45 @@ class BotManager {
 		return botIds;
 	}
 
+	// Runtime snapshot for the admin panel (backend proxies GET /stats here).
+	// Everything read-only and cheap: no Rust+ or gateway calls are made.
+	getRuntimeStats() {
+		const bots = Object.entries(this.runningServers)
+			.filter(([, bot]) => bot)
+			.map(([botId, bot]) => {
+				const tracker = bot.playerTracker;
+				return {
+					botId,
+					server: `${bot.server}:${bot.port}`,
+					serverName: bot.serverName,
+					wsConnected: !!(
+						bot.rustplus &&
+						bot.rustplus.websocket &&
+						bot.rustplus.isConnected()
+					),
+					discordBound: !!bot.discordChannel,
+					trackedCount: tracker ? tracker.tracked.size : 0,
+					bmServerId: tracker ? tracker.bmServerId : null,
+					bmBlocked: tracker ? tracker.bmBlocked() : false,
+					bmBlockKind: tracker ? tracker.bmBlockKind : null,
+				};
+			});
+		return {
+			now: Date.now(),
+			bots,
+			fcmConnections: Object.keys(this.fcmConnections).length,
+			discord: {
+				enabled: !!this.discord,
+				ready: !!(
+					this.discord &&
+					this.discord.client &&
+					typeof this.discord.client.isReady === "function" &&
+					this.discord.client.isReady()
+				),
+			},
+		};
+	}
+
 	sendNameUpdate(botId, newName) {
 		this.rest.sendNameUpdate(botId, newName);
 	}

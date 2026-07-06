@@ -1,0 +1,127 @@
+import { TOKEN } from "../types";
+
+// Admin panel API (backend /admin/**, gated to the "admin" authority).
+// The backend aggregates Mongo state and proxies the node-bot runtime stats
+// and the bm-gateway ledger, so the SPA only ever talks to /api.
+
+const apiURL = "/api";
+
+const authedFetch = (path: string, token: TOKEN, init: RequestInit = {}) =>
+  fetch(`${apiURL}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token ?? ""}`,
+      ...init.headers,
+    },
+  });
+
+export interface AdminBot {
+  id: string;
+  name: string | null;
+  ip: string;
+  port: string;
+  ownerName: string;
+  running: boolean;
+  discordBound: boolean;
+  sharedWith: number;
+  trackedCount: number;
+}
+
+export interface AdminUser {
+  id: string;
+  username: string;
+  authorities: string[];
+}
+
+export interface AdminOverview {
+  bots: AdminBot[];
+  users: AdminUser[];
+  runningCount: number;
+}
+
+export interface RuntimeBot {
+  botId: string;
+  server: string;
+  serverName: string;
+  wsConnected: boolean;
+  discordBound: boolean;
+  trackedCount: number;
+  bmServerId: string | null;
+  bmBlocked: boolean;
+  bmBlockKind: string | null;
+}
+
+export interface RuntimeStats {
+  now: number;
+  bots: RuntimeBot[];
+  fcmConnections: number;
+  discord: { enabled: boolean; ready: boolean };
+}
+
+export interface BmFamilyCounters {
+  upstreamLastMin: number;
+  upstreamLastHour: number;
+  upstreamTotal: number;
+  cacheHits: number;
+  blocked: number;
+  errors: number;
+}
+
+export interface BmStats {
+  now: number;
+  config: { maxRpm: number; burst: number; disabled: boolean; hasToken: boolean };
+  breaker: {
+    blocked: boolean;
+    kind?: string;
+    until?: number | null;
+    detail?: string;
+    since?: number;
+    trips: number;
+  };
+  limiter: { tokens: number; queued: { interactive: number; background: number } };
+  cache: { size: number; hits: number; misses: number };
+  uptimeSec: number;
+  upstreamLastMin: number;
+  upstreamLastHour: number;
+  counters: Record<string, BmFamilyCounters>;
+  recentCalls: { ts: number; family: string; path: string; status: number; ms: number }[];
+  recentErrors: {
+    ts: number;
+    family: string;
+    path: string | null;
+    status: number | null;
+    kind: string | null;
+    detail: string | null;
+  }[];
+}
+
+const getJson = async <T>(path: string, token: TOKEN): Promise<T | null> => {
+  try {
+    const res = await authedFetch(path, token, { method: "GET" });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch (err) {
+    console.error(`GET ${path} failed:`, err);
+    return null;
+  }
+};
+
+export const getAdminOverview = (token: TOKEN) => getJson<AdminOverview>("/admin/overview", token);
+export const getAdminRuntime = (token: TOKEN) => getJson<RuntimeStats>("/admin/runtime", token);
+export const getAdminBm = (token: TOKEN) => getJson<BmStats>("/admin/bm", token);
+
+// Admin kill switch / restart for any bot (not just owned ones).
+export const adminToggleBot = async (
+  botId: string,
+  action: "start" | "stop",
+  token: TOKEN,
+): Promise<boolean> => {
+  try {
+    const res = await authedFetch(`/admin/bots/${botId}/${action}`, token, { method: "POST" });
+    return res.ok;
+  } catch (err) {
+    console.error(`Admin ${action} bot failed:`, err);
+    return false;
+  }
+};
