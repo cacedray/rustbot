@@ -1,0 +1,117 @@
+# Test stack for the rustplus monorepo — runs NEXT TO prod on the same box as a
+# separate compose project (fixed project name below). Everything is renamed and
+# re-ported so the two stacks can't collide:
+#
+#   container        host port            prod equivalent
+#   test-mongodb     (internal only)      mongodb
+#   test-backend     8081 -> 8080         rustplusbackend (8080)
+#   test-app         (internal only)      rustplusapp
+#   test-bmgateway   (internal only)      — (new in v2)
+#   test-web         5174 -> 5173         rustplusweb (5173)
+#
+# Isolation rules (why this file is safe to run next to prod):
+#   * FRESH mongo volume (rustplus-test_mongo_data). Never point this stack at prod
+#     data: prod bot docs would double-connect the same Rust+ accounts and
+#     double-send chat — the zombie-instance problem that got the host banned.
+#   * Discord tokens default to empty — node-bot skips Discord entirely (a second
+#     process on the prod token would double-handle every Discord message).
+#   * BattleMetrics egress goes through test-bmgateway, which starts DISABLED
+#     (BM_DISABLED=true): zero upstream calls until explicitly enabled, and then
+#     capped at BM_MAX_RPM.
+#   * DEV_ENDPOINTS=true so /dev/seedNils can seed the fresh DB. Never set on prod.
+#
+# Secrets come from a sibling .env (gitignored, created on the server):
+#   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD  (fresh random values — not prod's)
+#   BATTLEMETRICS (optional; only used once BM_DISABLED is flipped off)
+#
+# Deploy:  docker compose -f docker-compose.test.yml up -d --build
+#          (project name is pinned below; -p not needed)
+
+name: rustplus-test
+
+services:
+  mongodb:
+    image: mongo:7
+    container_name: test-mongodb
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+    command: ["--bind_ip_all"]
+
+  backend:
+    build:
+      context: ./java-backend
+      dockerfile: dockerfile
+    container_name: test-backend
+    restart: unless-stopped
+    environment:
+      MONGODB_URI: mongodb://test-mongodb:27017/rustplusbot
+      MONGODB_DATABASE: rustplusbot
+      BOT_REST_URL: http://test-app:2266
+      BOT_WS_URL: ws://test-app:7090/ws
+      BM_GATEWAY_URL: http://test-bmgateway:3000
+      JWT_SECRET: ${JWT_SECRET}
+      REGISTER_SECRET: ${REGISTER_SECRET}
+      SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}
+      ADMIN_USERS: Nils
+      DEV_ENDPOINTS: "true"
+      # Be gentle: this JVM shares the box with the prod stack.
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    depends_on:
+      - mongodb
+    ports:
+      - "8081:8080"
+
+  app:
+    build:
+      context: ./node-bot
+      dockerfile: dockerfile
+    container_name: test-app
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://test-backend:8080
+      APPLICATION_PORT: "2266"
+      STATUS_SOCKET_PORT: "7090"
+      BACKEND_USERNAME: server
+      BACKEND_PASSWORD: ${BACKEND_PASSWORD}
+      BM_GATEWAY_URL: http://test-bmgateway:3000
+      # Empty by default: node-bot runs Discord-less (see index.js). Set a token
+      # from a SECOND Discord application if Discord needs testing here.
+      DISCORD_TOKEN: ${DISCORD_TOKEN:-}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      DISCORD_BOT_ID: ${DISCORD_BOT_ID:-}
+    depends_on:
+      - backend
+      - bmgateway
+
+  bmgateway:
+    build:
+      context: ./bm-gateway
+      dockerfile: dockerfile
+    container_name: test-bmgateway
+    restart: unless-stopped
+    environment:
+      BATTLEMETRICS: ${BATTLEMETRICS:-}
+      # Disabled by default while the BM IP ban stands: the gateway answers
+      # "blocked" without making upstream calls. Flip to "false" (and keep the
+      # low budget) for live probes.
+      BM_DISABLED: ${BM_DISABLED:-true}
+      BM_MAX_RPM: ${BM_MAX_RPM:-5}
+      BM_CONTACT: ${BM_CONTACT:-}
+
+  web:
+    build:
+      context: ./web
+      dockerfile: dockerfile
+    container_name: test-web
+    restart: unless-stopped
+    environment:
+      BACKEND_HOST: test-backend
+    depends_on:
+      - backend
+    ports:
+      - "5174:5173"
+
+volumes:
+  # Project-scoped (rustplus-test_mongo_data) — a fresh, disposable test DB.
+  mongo_data:

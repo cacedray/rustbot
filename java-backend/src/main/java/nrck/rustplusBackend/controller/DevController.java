@@ -54,6 +54,7 @@ public class DevController {
         List<GrantedAuthority> grantedAuthorities = new ArrayList<>();
         grantedAuthorities.add(new SimpleGrantedAuthority("generateRegistrationToken"));
         grantedAuthorities.add(new SimpleGrantedAuthority("addAuthorities"));
+        grantedAuthorities.add(new SimpleGrantedAuthority("admin"));
         user.setGrantedAuthorities(grantedAuthorities);
         userRepository.save(user);
 

@@ -73,6 +73,9 @@ services:
       dockerfile: dockerfile
     container_name: rustplusweb
     restart: always
+    environment:
+      # nginx.conf.template renders /api and /ws proxies against this host.
+      BACKEND_HOST: rustplusbackend
     depends_on:
       - backend
     ports:
