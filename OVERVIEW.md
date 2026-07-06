@@ -1,0 +1,118 @@
+# System Overview
+
+How the four apps and the outside world interact. (Diagrams are Mermaid — they
+render on GitHub and in most IDE markdown previews.)
+
+## The big picture
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        WEB["web (React SPA)<br/>dashboard + /admin"]
+    end
+
+    subgraph Stack["docker compose stack"]
+        NGINX["nginx (serves SPA,<br/>proxies /api + /ws)"]
+        BE["java-backend<br/>Spring Boot · source of truth<br/>users · bots · JWT · /admin API"]
+        MONGO[("MongoDB")]
+        BOT["node-bot<br/>bot runtime<br/>one Rust+ WS per bot<br/>one MarkerFeed per game server"]
+        GW["bm-gateway<br/>SOLE BattleMetrics egress<br/>budget · cache · ban breaker · ledger"]
+    end
+
+    RUST["Rust game servers<br/>(Rust+ companion protocol)"]
+    BM["BattleMetrics API"]
+    DISCORD["Discord"]
+    FCM["FCM push<br/>(Companion app pairing/alarms)"]
+
+    WEB -->|"/api + /ws (same-origin)"| NGINX
+    NGINX -->|"REST + status WS"| BE
+    BE <-->|"documents"| MONGO
+    BE -->|"REST: start/stop bots<br/>device + tracked-player persistence"| BOT
+    BOT -->|"WS: running-status updates<br/>login as service account"| BE
+    BE -->|"proxy /admin/bm"| GW
+    BE -.->|"proxy /admin/runtime → /stats"| BOT
+    BOT <-->|"Rust+ websocket per bot<br/>(chat, markers, team, entities)"| RUST
+    BOT -->|"/v1/* (roster, search, players)"| GW
+    GW -->|"budgeted, cached,<br/>breaker-guarded HTTPS"| BM
+    BOT <-->|"two-way chat bridge,<br/>status panel, slash commands"| DISCORD
+    FCM -->|"pairing + smart-alarm pushes"| BOT
+```
+
+Key property: **nothing but `bm-gateway` may talk to BattleMetrics**, and all of a
+game server's bots share **one** marker poll and **one** cached BM roster read.
+
+## What flows where
+
+| Interaction | Transport | What moves |
+|---|---|---|
+| web → backend | REST `/api/**` + WS `/ws` (nginx-proxied, same-origin) | login/JWT, bot CRUD, live running-status pushes, admin panel data |
+| backend → node-bot | REST (`BOT_REST_URL`) | start/stop bot commands (bot docs incl. Rust+ token), server-name queries, `/stats` proxy |
+| node-bot → backend | REST + status WS | service-account login, device/tracked-player persistence, running-bot set |
+| node-bot → Rust server | Rust+ websocket (one per bot) | team chat in/out, map markers (via the shared feed's delegate), team info, entity toggles |
+| node-bot → bm-gateway | REST `/v1/*` (`BM_GATEWAY_URL`) | server resolution, player search/profiles, the 1-per-minute roster read |
+| bm-gateway → BattleMetrics | HTTPS (the only egress) | budgeted upstream calls; everything counted in the `/stats` ledger |
+| node-bot ↔ Discord | discord.js gateway | channel↔team-chat mirror, `!`/slash commands, pinned status panel |
+| Companion app → node-bot | FCM push | server pairing (creates bots), smart-alarm raid alerts |
+
+## Why the bm-gateway exists (the ban story)
+
+```mermaid
+sequenceDiagram
+    participant P as Player (team chat)
+    participant B as node-bot (PlayerTracker)
+    participant G as bm-gateway
+    participant BM as BattleMetrics
+
+    P->>B: !track "name"
+    B->>G: GET /v1/players/search?q=name&serverId=…
+    Note over G: cache miss → breaker closed?<br/>→ budget token (interactive queue)
+    G->>BM: GET /players?filter[search]=…
+    BM-->>G: candidates
+    G-->>B: candidates (cached 60 s)
+    B->>G: GET /v1/players/{id}?include=server (top candidates)
+    G-->>B: per-server stats (30 s cache)
+    B-->>P: "Now tracking X (currently online)."
+
+    loop every 60 s (all bots on this server together)
+        B->>G: GET /v1/servers/{id}/roster
+        Note over G: 55 s TTL → N bots = 1 upstream call
+        G->>BM: GET /servers/{id}?include=player
+        G-->>B: online roster
+        B-->>P: "X joined the server." (on transitions)
+    end
+
+    Note over G,BM: on 403 "error code: 1006" (IP ban):<br/>breaker OPENS for ALL traffic 30 min,<br/>callers get 503 {blocked, kind, until} instantly —<br/>zero further upstream calls.
+```
+
+## Shared per-server polling (MarkerFeed)
+
+```mermaid
+flowchart TB
+    subgraph Server["Game server 1.2.3.4:28082"]
+        MF["MarkerFeed (one per server)<br/>1/s getMapMarkers via delegate socket<br/>heli/cargo/vending/oil state"]
+        B1["Bot A (team 1)"]
+        B2["Bot B (team 2)"]
+    end
+    MF -->|"events fan out"| B1
+    MF -->|"events fan out"| B2
+    B1 -->|"delegate socket<br/>(failover to B if A drops)"| MF
+    B1 -->|"announce to TEAM 1 chat"| T1["Team 1"]
+    B2 -->|"announce to TEAM 2 chat"| T2["Team 2"]
+```
+
+Shared: vending machines, heli, cargo, CH47/oil calls, event history, the BM roster
+(via the gateway cache). **Never shared:** team info, deaths, tracked lists, type-1
+player markers (each account only sees its own team), and the announcements
+themselves — every bot talks only to its own team.
+
+## Deployments
+
+Two independent compose stacks can run on one box:
+
+| | prod (`docker-compose.prod.yml`, branch `main`) | test (`docker-compose.test.yml`, branch `v2`) |
+|---|---|---|
+| containers | `mongodb`, `rustplusbackend`, `rustplusapp`, `rustplusweb`, `bmgateway` | `test-mongodb`, `test-backend`, `test-app`, `test-web`, `test-bmgateway` |
+| web / backend ports | 5173 / 8080 | 5174 / 8081 |
+| database | live data (`rustplusbot`) | fresh disposable volume |
+| Discord | real bot token | disabled (no token) |
+| BattleMetrics | budgeted via gateway | gateway `BM_DISABLED=true` (zero upstream) |

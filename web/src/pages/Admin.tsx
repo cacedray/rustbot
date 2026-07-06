@@ -46,6 +46,13 @@ const BmBanner = ({ bm }: { bm: BmStats | null }) => {
   );
 };
 
+const StateDot = ({ on, labels }: { on: boolean; labels: [string, string] }) => (
+  <span className={`admin-state ${on ? "on" : "off"}`}>
+    <span className="admin-state-dot" />
+    {on ? labels[0] : labels[1]}
+  </span>
+);
+
 const Admin = () => {
   const { token, isSystemAdmin, user } = useAuth();
   const navigate = useNavigate();
@@ -93,61 +100,75 @@ const Admin = () => {
   const counters = bm ? Object.entries(bm.counters) : [];
 
   return (
-    <div className="content">
-      <div id="dashboard-header">
-        <div id="login-header">
-          <img id="dashboard-img" src={rustLogo} alt="" />
-          <p className="rustFont">ADMIN</p>
+    <div className="admin-page">
+      <header className="admin-header">
+        <div className="admin-title">
+          <img src={rustLogo} alt="" />
+          <span className="rustFont">ADMIN</span>
         </div>
-        <div className="admin-refresh">
-          {lastRefresh ? `updated ${fmtTime(lastRefresh)}` : "loading…"}
+        <div className="admin-header-right">
+          <span className="admin-refresh">
+            {lastRefresh ? `updated ${fmtTime(lastRefresh)}` : "loading…"}
+          </span>
+          <span className="admin-user">{user}</span>
+          <button className="admin-btn" onClick={() => navigate("/dashboard")}>
+            Back to Dashboard
+          </button>
         </div>
-        <div className="user-controll">
-          <h2>{user}</h2>
-          <button onClick={() => navigate("/dashboard")}>Back to Dashboard</button>
-        </div>
-      </div>
+      </header>
 
       {/* ---- BattleMetrics gateway ---- */}
-      <div className="admin-panel">
+      <section className="admin-panel">
         <h3>BattleMetrics gateway</h3>
         <BmBanner bm={bm} />
         {bm && (
           <>
             <div className="admin-chips">
-              <span className="admin-chip">budget {bm.config.maxRpm}/min (burst {bm.config.burst})</span>
-              <span className="admin-chip">last min: {bm.upstreamLastMin}</span>
-              <span className="admin-chip">last hour: {bm.upstreamLastHour}</span>
+              <span className="admin-chip">budget {bm.config.maxRpm}/min · burst {bm.config.burst}</span>
+              <span className="admin-chip">last min {bm.upstreamLastMin}</span>
+              <span className="admin-chip">last hour {bm.upstreamLastHour}</span>
               <span className="admin-chip">
-                cache {bm.cache.hits}/{bm.cache.hits + bm.cache.misses} hits ({bm.cache.size} entries)
+                cache {bm.cache.hits}/{bm.cache.hits + bm.cache.misses} hits · {bm.cache.size} entries
               </span>
               <span className="admin-chip">
-                queued: {bm.limiter.queued.interactive + bm.limiter.queued.background}
+                queued {bm.limiter.queued.interactive + bm.limiter.queued.background}
               </span>
-              <span className="admin-chip">breaker trips: {bm.breaker.trips}</span>
-              <span className="admin-chip">token: {bm.config.hasToken ? "set" : "MISSING"}</span>
-              <span className="admin-chip">up {Math.floor(bm.uptimeSec / 3600)}h {Math.floor((bm.uptimeSec % 3600) / 60)}m</span>
+              <span className="admin-chip">breaker trips {bm.breaker.trips}</span>
+              <span className="admin-chip">token {bm.config.hasToken ? "set" : "MISSING"}</span>
+              <span className="admin-chip">
+                up {Math.floor(bm.uptimeSec / 3600)}h {Math.floor((bm.uptimeSec % 3600) / 60)}m
+              </span>
             </div>
-            <div className="admin-tables">
+            <div className="admin-grid">
               <div>
                 <h4>Per endpoint</h4>
-                <table className="bot-table admin-table">
+                <table className="admin-table">
                   <thead>
-                    <tr><th>endpoint</th><th>1m</th><th>1h</th><th>total</th><th>cache</th><th>blocked</th><th>errors</th></tr>
+                    <tr>
+                      <th>endpoint</th>
+                      <th className="num">1m</th>
+                      <th className="num">1h</th>
+                      <th className="num">total</th>
+                      <th className="num">cache</th>
+                      <th className="num">blocked</th>
+                      <th className="num">errors</th>
+                    </tr>
                   </thead>
                   <tbody>
                     {counters.length === 0 && (
-                      <tr><td colSpan={7}>no traffic yet</td></tr>
+                      <tr>
+                        <td colSpan={7} className="admin-empty">no traffic yet</td>
+                      </tr>
                     )}
                     {counters.map(([family, c]) => (
                       <tr key={family}>
                         <td>{family}</td>
-                        <td>{c.upstreamLastMin}</td>
-                        <td>{c.upstreamLastHour}</td>
-                        <td>{c.upstreamTotal}</td>
-                        <td>{c.cacheHits}</td>
-                        <td>{c.blocked}</td>
-                        <td>{c.errors}</td>
+                        <td className="num">{c.upstreamLastMin}</td>
+                        <td className="num">{c.upstreamLastHour}</td>
+                        <td className="num">{c.upstreamTotal}</td>
+                        <td className="num">{c.cacheHits}</td>
+                        <td className="num">{c.blocked}</td>
+                        <td className="num">{c.errors}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -155,20 +176,29 @@ const Admin = () => {
               </div>
               <div>
                 <h4>Recent upstream calls</h4>
-                <table className="bot-table admin-table">
+                <table className="admin-table">
                   <thead>
-                    <tr><th>time</th><th>path</th><th>status</th><th>ms</th></tr>
+                    <tr>
+                      <th className="admin-col-time">time</th>
+                      <th>path</th>
+                      <th className="num">status</th>
+                      <th className="num">ms</th>
+                    </tr>
                   </thead>
                   <tbody>
                     {bm.recentCalls.length === 0 && (
-                      <tr><td colSpan={4}>none — nothing has left for BattleMetrics</td></tr>
+                      <tr>
+                        <td colSpan={4} className="admin-empty">
+                          none — nothing has left for BattleMetrics
+                        </td>
+                      </tr>
                     )}
                     {bm.recentCalls.slice(0, 10).map((c, i) => (
                       <tr key={i}>
-                        <td>{fmtTime(c.ts)}</td>
-                        <td className="admin-path">{c.path}</td>
-                        <td>{c.status}</td>
-                        <td>{c.ms}</td>
+                        <td className="admin-col-time">{fmtTime(c.ts)}</td>
+                        <td className="admin-path" title={c.path}>{c.path}</td>
+                        <td className="num">{c.status}</td>
+                        <td className="num">{c.ms}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -176,16 +206,20 @@ const Admin = () => {
                 {bm.recentErrors.length > 0 && (
                   <>
                     <h4>Recent errors</h4>
-                    <table className="bot-table admin-table">
+                    <table className="admin-table">
                       <thead>
-                        <tr><th>time</th><th>kind</th><th>detail</th></tr>
+                        <tr>
+                          <th className="admin-col-time">time</th>
+                          <th>kind</th>
+                          <th>detail</th>
+                        </tr>
                       </thead>
                       <tbody>
                         {bm.recentErrors.slice(0, 5).map((e, i) => (
                           <tr key={i}>
-                            <td>{fmtTime(e.ts)}</td>
+                            <td className="admin-col-time">{fmtTime(e.ts)}</td>
                             <td>{e.kind ?? e.status ?? "?"}</td>
-                            <td className="admin-path">{e.detail}</td>
+                            <td className="admin-path" title={e.detail ?? ""}>{e.detail}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -196,43 +230,64 @@ const Admin = () => {
             </div>
           </>
         )}
-      </div>
+      </section>
 
       {/* ---- Bots ---- */}
-      <div className="admin-panel">
+      <section className="admin-panel">
         <h3>
-          Bots {overview ? `(${overview.runningCount} running / ${overview.bots.length} total)` : ""}
+          Bots
+          {overview && (
+            <span className="admin-subcount">
+              {overview.runningCount} running / {overview.bots.length} total
+            </span>
+          )}
         </h3>
         {!overview ? (
-          <p>Backend overview unavailable.</p>
+          <p className="admin-empty">Backend overview unavailable.</p>
         ) : (
-          <table className="bot-table admin-table">
+          <table className="admin-table">
             <thead>
               <tr>
-                <th>server</th><th>owner</th><th>address</th><th>state</th><th>ws</th>
-                <th>discord</th><th>BM listening</th><th>tracked</th><th>shared</th><th></th>
+                <th>server</th>
+                <th>owner</th>
+                <th>address</th>
+                <th>state</th>
+                <th>ws</th>
+                <th>discord</th>
+                <th>BM listening</th>
+                <th className="num">tracked</th>
+                <th className="num">shared</th>
+                <th className="admin-col-action"></th>
               </tr>
             </thead>
             <tbody>
+              {overview.bots.length === 0 && (
+                <tr>
+                  <td colSpan={10} className="admin-empty">no bots in the system</td>
+                </tr>
+              )}
               {overview.bots.map((bot) => {
                 const rt = runtimeByBot.get(bot.id);
                 return (
-                  <tr key={bot.id} className={`bot-row ${bot.running ? "on" : "off"}`}>
+                  <tr key={bot.id}>
                     <td>{bot.name || "(unnamed)"}</td>
                     <td>{bot.ownerName}</td>
-                    <td>{bot.ip}:{bot.port}</td>
-                    <td>{bot.running ? "running" : "stopped"}</td>
-                    <td>{rt ? (rt.wsConnected ? "✔" : "✖") : "—"}</td>
+                    <td className="admin-path">{bot.ip}:{bot.port}</td>
+                    <td>
+                      <StateDot on={bot.running} labels={["running", "stopped"]} />
+                    </td>
+                    <td>{rt ? (rt.wsConnected ? "connected" : "down") : "—"}</td>
                     <td>{bot.discordBound ? "bound" : "—"}</td>
                     <td>
                       {rt?.bmServerId
                         ? `BM ${rt.bmServerId}${rt.bmBlocked ? ` (${rt.bmBlockKind || "blocked"})` : ""}`
                         : "—"}
                     </td>
-                    <td>{rt ? rt.trackedCount : bot.trackedCount}</td>
-                    <td>{bot.sharedWith}</td>
-                    <td>
+                    <td className="num">{rt ? rt.trackedCount : bot.trackedCount}</td>
+                    <td className="num">{bot.sharedWith}</td>
+                    <td className="admin-col-action">
                       <button
+                        className={`admin-btn ${bot.running ? "danger" : ""}`}
                         disabled={busyBot === bot.id}
                         onClick={() => toggle(bot.id, bot.running ? "stop" : "start")}
                       >
@@ -245,32 +300,40 @@ const Admin = () => {
             </tbody>
           </table>
         )}
-      </div>
+      </section>
 
       {/* ---- Runtime + users ---- */}
-      <div className="admin-tables admin-bottom">
-        <div className="admin-panel">
+      <div className="admin-grid">
+        <section className="admin-panel">
           <h3>Runtime</h3>
           {!runtime ? (
-            <p>node-bot runtime unreachable.</p>
+            <p className="admin-empty">node-bot runtime unreachable.</p>
           ) : (
             <div className="admin-chips">
-              <span className="admin-chip">running bots: {runtime.bots.length}</span>
+              <span className="admin-chip">running bots {runtime.bots.length}</span>
               <span className="admin-chip">
-                discord: {runtime.discord.enabled ? (runtime.discord.ready ? "ready" : "connecting") : "disabled"}
+                discord{" "}
+                {runtime.discord.enabled
+                  ? runtime.discord.ready
+                    ? "ready"
+                    : "connecting"
+                  : "disabled"}
               </span>
-              <span className="admin-chip">FCM listeners: {runtime.fcmConnections}</span>
+              <span className="admin-chip">FCM listeners {runtime.fcmConnections}</span>
             </div>
           )}
-        </div>
-        <div className="admin-panel">
+        </section>
+        <section className="admin-panel">
           <h3>Users</h3>
           {!overview ? (
-            <p>—</p>
+            <p className="admin-empty">—</p>
           ) : (
-            <table className="bot-table admin-table">
+            <table className="admin-table">
               <thead>
-                <tr><th>username</th><th>authorities</th></tr>
+                <tr>
+                  <th>username</th>
+                  <th>authorities</th>
+                </tr>
               </thead>
               <tbody>
                 {overview.users.map((u) => (
@@ -282,7 +345,7 @@ const Admin = () => {
               </tbody>
             </table>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

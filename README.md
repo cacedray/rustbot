@@ -1,5 +1,8 @@
 # RustPlus
 
+> **[OVERVIEW.md](OVERVIEW.md)** — diagrams of how the systems interact (architecture,
+> BattleMetrics flow, shared polling, prod vs test stacks).
+
 Monorepo for a self-hostable Rust+ companion platform. Four apps work together to
 run automated bots on Rust game servers, expose a control API/dashboard (with an
 admin panel), gate all BattleMetrics traffic through one budgeted egress, and bridge
