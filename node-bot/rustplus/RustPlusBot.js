@@ -14,8 +14,9 @@ const { buildStatusEmbed, formatRustTime } = require("./statusPanel.js");
 const { RecentMessages } = require("./recentMessages.js");
 const { shouldSend } = require("./outboundGate.js");
 const { splitForChat } = require("./chatSplit.js");
+const { seedIds, diffMarkers, oilRigCalls } = require("./markerDiff.js");
+const { markerPosition } = require("./mapCoords.js");
 const { clearInterval } = require("timers");
-const e = require("express");
 const itemPath = "./rustItems.json";
 const paymentPath = "./paymentIds.json";
 
@@ -467,11 +468,11 @@ class RustPlusBot {
 	initMapMarkers() {
 		this.rustplus.getMapMarkers((message) => {
 			if (message.response.mapMarkers != null) {
-				for (let marker of message.response.mapMarkers.markers) {
-					//So cargo and heli stil trigger if rust bot started while already out
-					if (marker.type != 8 && marker.type != 5) {
-						this.markers.add(marker.id);
-					}
+				// Adds into the existing set (never replaces): on a reconnect the ids
+				// from the previous session must survive, or an ongoing heli/cargo
+				// would re-announce "spawned" after every socket rebuild.
+				for (const id of seedIds(message.response.mapMarkers.markers)) {
+					this.markers.add(id);
 				}
 			}
 		});
@@ -574,27 +575,15 @@ class RustPlusBot {
 		}
 	}
 
-	isRigCH4(rig, marker) {
-		if (!rig || !marker) return false;
-
-		const dx = rig.x - marker.x;
-		const dy = rig.y - marker.y;
-		const distance = Math.sqrt(dx * dx + dy * dy);
-
-		return distance <= 600;
-	}
-
 	checkOilCall(marker) {
-		const large = this.map.monuments.find((m) => m.token === "large_oil_rig");
+		const calls = oilRigCalls(this.map && this.map.monuments, marker);
 
-		if (this.isRigCH4(large, marker)) {
+		if (calls.large) {
 			this.sendTeamMessage("Large rig getting called.");
 			this.lastLarge = Date.now();
 		}
 
-		const small = this.map.monuments.find((m) => m.token === "oil_rig_small");
-
-		if (this.isRigCH4(small, marker)) {
+		if (calls.small) {
 			this.sendTeamMessage("Small rig getting called.");
 			this.lastSmall = Date.now();
 		}
@@ -612,42 +601,38 @@ class RustPlusBot {
 			}
 
 			this.playerDiedCheck();
-			for (let marker of message.response.mapMarkers.markers) {
-				if (!this.markers.has(marker.id)) {
-					if (marker.type === 3) {
-						this.sendTeamMessage(
-							"New Vendy placed in " + this.mapCoords(marker),
-						);
-					}
-					if (marker.type === 8) {
-						this.sendTeamMessage("Heli spawned in " + this.mapCoords(marker));
-						this.heliLeft = null;
-						this.lastHeli = Date.now();
-					}
-					if (marker.type === 5) {
-						this.sendTeamMessage("Cargo spawned in " + this.mapCoords(marker));
-						this.cargoLeft = null;
-						this.lastCargo = Date.now();
-					}
-					if (marker.type === 4) {
-						this.checkOilCall(marker);
-					}
-				}
+			const markers = message.response.mapMarkers.markers;
+			const { events, nextIds, heliMarker, cargoMarker } = diffMarkers(
+				this.markers,
+				markers,
+			);
 
-				if (marker.type === 8) {
-					this.heliMarker = marker;
+			for (const { kind, marker } of events) {
+				if (kind === "vending") {
+					this.sendTeamMessage("New Vendy placed in " + this.mapCoords(marker));
 				}
-				if (marker.type === 5) {
-					this.cargoMarker = marker;
+				if (kind === "heli") {
+					this.sendTeamMessage("Heli spawned in " + this.mapCoords(marker));
+					this.heliLeft = null;
+					this.lastHeli = Date.now();
+				}
+				if (kind === "cargo") {
+					this.sendTeamMessage("Cargo spawned in " + this.mapCoords(marker));
+					this.cargoLeft = null;
+					this.lastCargo = Date.now();
+				}
+				if (kind === "ch47") {
+					this.checkOilCall(marker);
 				}
 			}
 
-			this.markers = new Set();
-			for (let marker of message.response.mapMarkers.markers) {
-				this.markers.add(marker.id);
-			}
+			// Current markers when present; heliDownCheck/cargoLeftCheck below handle
+			// the vanished case against the fresh id set (original semantics).
+			if (heliMarker) this.heliMarker = heliMarker;
+			if (cargoMarker) this.cargoMarker = cargoMarker;
+			this.markers = nextIds;
 
-			this.checkWatchedItems(message.response.mapMarkers.markers);
+			this.checkWatchedItems(markers);
 
 			this.heliDownCheck(this.markers);
 			this.cargoLeftCheck(this.markers);
@@ -1137,55 +1122,10 @@ class RustPlusBot {
 		}, 1000);
 	}
 
-	mapCoordsInMap(x, y, mapSize) {
-		//Not magic since rust grids always 150x150
-		let cellsize = 150.0;
-		let col = Math.floor(x / cellsize);
-		let row = Math.floor(y / cellsize);
-
-		let letter = "";
-
-		if (col > 25) {
-			letter += "A";
-		}
-		letter += String.fromCharCode(65 + (col % 26));
-
-		let grds = Math.floor(mapSize / cellsize);
-		return (letter += grds - 1 - row);
-	}
-
-	mapCoordsOutMap(x, y, mapSize) {
-		let pos;
-
-		if (y < mapSize * 0.2) {
-			pos = "Bottom";
-		} else if (y < mapSize * 0.8) {
-			pos = "Middle";
-		} else {
-			pos = "Top";
-		}
-
-		if (x < mapSize * 0.2) {
-			pos += " Left";
-		} else if (x < mapSize * 0.8) {
-			pos += " Middle";
-		} else {
-			pos += " Right";
-		}
-
-		return pos;
-	}
-
+	// World coords -> "G12" grid ref (or off-map sector). Logic lives in
+	// mapCoords.js (snapshot-tested).
 	mapCoords(marker) {
-		let x = parseFloat(marker.x);
-		let y = parseFloat(marker.y);
-		let mapSize = parseInt(this.serverInfo.mapSize);
-
-		if (0 < y && y < mapSize && 0 < x && x < mapSize) {
-			return this.mapCoordsInMap(x, y, mapSize);
-		} else {
-			return this.mapCoordsOutMap(x, y, mapSize);
-		}
+		return markerPosition(marker, this.serverInfo.mapSize);
 	}
 }
 
