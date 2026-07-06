@@ -24,6 +24,10 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # Spring's forwarded-header handling resets the port to the scheme
+        # default when X-Forwarded-Proto arrives alone — forward the original
+        # host:port too or same-origin detection breaks again.
+        proxy_set_header X-Forwarded-Host $http_host;
     }
 
     location /ws/ {
@@ -35,5 +39,6 @@ server {
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
     }
 }
