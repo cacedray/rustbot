@@ -4,49 +4,47 @@ const assert = require("node:assert/strict");
 // End-to-end wiring test for the exact path a Discord (or in-game) "!track Тазалаг"
 // travels: RustCommandHandler.dispatch → rustBot.trackPlayer → PlayerTracker.track →
 // resolveByName (BM search + per-server stats: online / hours / last-seen) → replyDual.
-// Only the two real edges are stubbed — the BattleMetrics HTTP calls (axios) and the
-// rustplus/Discord sinks — everything between runs production code. Skips if deps absent.
+// Only the two real edges are stubbed — the bm-gateway client and the rustplus/Discord
+// sinks — everything between runs production code. Skips if deps absent.
 
-let axios, RustPlusBot, RustCommandHandler, PlayerTracker, RecentMessages;
+let RustPlusBot, RustCommandHandler, PlayerTracker, RecentMessages;
 let depsOk = true;
 try {
-	axios = require("axios");
 	RustPlusBot = require("../rustplus/RustPlusBot.js");
 	RustCommandHandler = require("../rustplus/RustCommandHandler.js");
 	PlayerTracker = require("./PlayerTracker.js");
 	({ RecentMessages } = require("../rustplus/recentMessages.js"));
-	process.env.BATTLEMETRICS = "test-token"; // read by PlayerTracker ctor; axios is stubbed
+	process.env.BM_GATEWAY_URL = "http://gateway.test"; // read by PlayerTracker ctor; client is stubbed
 } catch {
 	depsOk = false; // node_modules not installed — nothing to test here
 }
 const skip = depsOk ? false : "deps not installed (run npm install)";
 
 const SERVER_IP = "1.2.3.4";
-const BM = "https://api.battlemetrics.com";
 const DAY = 86400000;
 
-// Stub axios from a scenario: { search:[{id,name}], players:{ id:{name,online,hours,daysAgo} } }.
+const ok = (body) => ({ ok: true, status: 200, body });
+
+// Fake bm-gateway client from a scenario:
+// { search:[{id,name}], players:{ id:{name,online,hours,daysAgo} } }.
 // hours -> per-server timePlayed (seconds); daysAgo -> lastSeen relative to now.
-function installBmStub(scenario) {
-	const realGet = axios.get;
-	axios.get = async (url) => {
-		if (url.endsWith("/servers"))
-			return {
-				data: { data: [{ id: "S1", attributes: { ip: SERVER_IP, status: "online" } }] },
-			};
-		if (url.endsWith("/players"))
-			return {
-				data: {
+function makeFakeBm(scenario) {
+	return {
+		get: async (path, params) => {
+			if (path === "/v1/servers/search")
+				return ok({
+					data: [{ id: "S1", attributes: { ip: SERVER_IP, status: "online" } }],
+				});
+			if (path === "/v1/players/search")
+				return ok({
 					data: scenario.search.map((p) => ({ id: p.id, attributes: { name: p.name } })),
-				},
-			};
-		const m = url.match(/\/players\/(\d+)$/);
-		if (m) {
-			const p = scenario.players[m[1]] || {};
-			const lastSeen =
-				p.daysAgo != null ? new Date(Date.now() - p.daysAgo * DAY).toISOString() : undefined;
-			return {
-				data: {
+				});
+			const m = path.match(/^\/v1\/players\/(\d+)$/);
+			if (m) {
+				const p = scenario.players[m[1]] || {};
+				const lastSeen =
+					p.daysAgo != null ? new Date(Date.now() - p.daysAgo * DAY).toISOString() : undefined;
+				return ok({
 					data: { id: m[1], attributes: { name: p.name } },
 					included: [
 						{
@@ -55,19 +53,17 @@ function installBmStub(scenario) {
 							meta: { online: !!p.online, timePlayed: (p.hours || 0) * 3600, lastSeen },
 						},
 					],
-				},
-			};
-		}
-		throw new Error("unexpected GET " + url);
-	};
-	return () => {
-		axios.get = realGet;
+				});
+			}
+			throw new Error("unexpected GET " + path);
+		},
+		post: async () => ok({ data: [] }),
 	};
 }
 
 // A RustPlusBot stand-in using the *real* replyDual / echo helpers but capturing outgoing
 // game-chat and Discord messages instead of hitting sockets.
-function makeBot(captures) {
+function makeBot(captures, bmClient) {
 	const bot = {
 		server: SERVER_IP,
 		botId: "bot-1",
@@ -91,7 +87,7 @@ function makeBot(captures) {
 	bot._sendRaw = RustPlusBot.prototype._sendRaw;
 	bot.consumeRelayedEcho = RustPlusBot.prototype.consumeRelayedEcho;
 	bot.consumeBotEcho = RustPlusBot.prototype.consumeBotEcho;
-	bot.playerTracker = new PlayerTracker(bot);
+	bot.playerTracker = new PlayerTracker(bot, bmClient);
 	bot.trackPlayer = function (args) {
 		this._pending = this.playerTracker.track(args);
 	};
@@ -100,18 +96,13 @@ function makeBot(captures) {
 
 // Drive the shared entry point and wait for the async tracker work to finish.
 async function runTrack(scenario, arg = "Тазалаг") {
-	const restore = installBmStub(scenario);
 	const captures = { game: [], discord: [], persisted: 0 };
-	const bot = makeBot(captures);
-	try {
-		const handler = new RustCommandHandler(bot.rustplus, bot, bot.botManager);
-		await bot.playerTracker.resolveServer();
-		handler.dispatch(`!track ${arg}`, "someDiscordUser");
-		await bot._pending;
-		return { bot, captures, handler };
-	} finally {
-		restore();
-	}
+	const bot = makeBot(captures, makeFakeBm(scenario));
+	const handler = new RustCommandHandler(bot.rustplus, bot, bot.botManager);
+	await bot.playerTracker.resolveServer();
+	handler.dispatch(`!track ${arg}`, "someDiscordUser");
+	await bot._pending;
+	return { bot, captures, handler };
 }
 
 test("auto-tracks the ONLINE duplicate and replies on both surfaces", { skip }, async () => {
@@ -174,81 +165,105 @@ test("resolveServer falls back to name+seed when connect-IP != BM-listed IP (pro
 	// list, so the IP search finds nothing. The name search returns the real server plus a
 	// same-named decoy in another region — map seed+size from Rust+ getInfo picks the right one.
 	const PROXY_IP = "108.61.205.238";
-	const realGet = axios.get;
-	axios.get = async (url, cfg) => {
-		if (!url.endsWith("/servers")) throw new Error("unexpected GET " + url);
-		const search = cfg.params["filter[search]"];
-		if (search === PROXY_IP)
-			// IP search: only unrelated junk, none at the proxy IP -> no exact-IP match.
-			return { data: { data: [{ id: "X", attributes: { ip: "9.9.9.9", status: "online", name: "Unrelated" } }] } };
-		return {
-			data: {
+	const fake = {
+		get: async (path, params) => {
+			if (path !== "/v1/servers/search") throw new Error("unexpected GET " + path);
+			if (params.q === PROXY_IP)
+				// IP search: only unrelated junk, none at the proxy IP -> no exact-IP match.
+				return ok({ data: [{ id: "X", attributes: { ip: "9.9.9.9", status: "online", name: "Unrelated" } }] });
+			return ok({
 				data: [
 					{ id: "WRONG", attributes: { ip: "208.103.169.220", port: 28010, status: "online", name: "Rustoria.co - US Medium Premium", details: { rust_world_seed: 111, rust_world_size: 4250 } } },
 					{ id: "RIGHT", attributes: { ip: "208.103.169.113", port: 28010, status: "online", name: "Rustoria.co - US Medium Premium", details: { rust_world_seed: 69262, rust_world_size: 4250 } } },
 				],
-			},
-		};
+			});
+		},
+		post: async () => ok({ data: [] }),
 	};
-	try {
-		const bot = {
-			server: PROXY_IP,
-			serverName: "Rustoria.co - US Medium Premium",
-			serverInfo: { name: "Rustoria.co - US Medium Premium", seed: 69262, mapSize: 4250 },
-		};
-		const tracker = new PlayerTracker(bot);
-		await tracker.resolveServer();
-		assert.equal(tracker.bmServerId, "RIGHT", "seed+size must disambiguate same-named servers");
-	} finally {
-		axios.get = realGet;
-	}
+	const bot = {
+		server: PROXY_IP,
+		serverName: "Rustoria.co - US Medium Premium",
+		serverInfo: { name: "Rustoria.co - US Medium Premium", seed: 69262, mapSize: 4250 },
+	};
+	const tracker = new PlayerTracker(bot, fake);
+	await tracker.resolveServer();
+	assert.equal(tracker.bmServerId, "RIGHT", "seed+size must disambiguate same-named servers");
 });
 
 test("poll: one roster read announces joins/leaves; first read after a gap seeds silently", { skip }, async () => {
+	let roster = ["1"]; // Alice online, Bob gone
+	let calls = 0;
+	const fake = {
+		get: async (path) => {
+			calls++;
+			assert.equal(path, "/v1/servers/S1/roster", "poll must hit the roster endpoint only");
+			return ok({
+				data: { id: "S1", type: "server" },
+				included: roster.map((id) => ({ type: "player", id })),
+			});
+		},
+		post: async () => ok({ data: [] }),
+	};
 	const captures = { game: [], discord: [], persisted: 0 };
-	const bot = makeBot(captures);
+	const bot = makeBot(captures, fake);
 	const tracker = bot.playerTracker;
 	tracker.bmServerId = "S1";
 	tracker.serverResolved = true;
 	tracker.tracked.set("1", { name: "Alice", online: false });
 	tracker.tracked.set("2", { name: "Bob", online: true });
 
-	const realGet = axios.get;
-	let roster = ["1"]; // Alice online, Bob gone
-	let calls = 0;
-	axios.get = async (url) => {
-		calls++;
-		assert.match(url, /\/servers\/S1$/, "poll must hit the server roster endpoint only");
-		return {
-			data: {
-				data: { id: "S1", type: "server" },
-				included: roster.map((id) => ({ type: "player", id })),
-			},
-		};
+	// Unseeded (e.g. loaded during a BM outage): adopt states, announce nothing.
+	tracker.stateSeeded = false;
+	await tracker.poll();
+	assert.equal(captures.game.length, 0, "seed pass must not announce");
+	assert.equal(tracker.tracked.get("1").online, true);
+	assert.equal(tracker.tracked.get("2").online, false);
+
+	// Seeded: a roster change announces exactly the transitions, in one API call.
+	const before = calls;
+	roster = ["2"]; // Alice left, Bob joined
+	await tracker.poll();
+	assert.equal(calls - before, 1, "one poll pass = one gateway call");
+	assert.deepEqual(captures.game, ["Alice left the server.", "Bob joined the server."]);
+
+	// While blocked, poll makes no calls at all.
+	tracker.bmBlockedUntil = Date.now() + 60000;
+	const blockedBefore = calls;
+	await tracker.poll();
+	assert.equal(calls, blockedBefore, "no gateway calls during backoff");
+});
+
+test("gateway 503 blocked answer sets the local quiet window and the reply explains it", { skip }, async () => {
+	const bannedUntil = Date.now() + 30 * 60 * 1000;
+	const fake = {
+		get: async (path) => {
+			if (path === "/v1/servers/S1/roster")
+				return {
+					ok: false,
+					status: 503,
+					body: { blocked: true, kind: "ip-ban", until: bannedUntil, detail: "Cloudflare IP ban" },
+				};
+			throw new Error("unexpected GET " + path);
+		},
+		post: async () => ok({ data: [] }),
 	};
-	try {
-		// Unseeded (e.g. loaded during a BM outage): adopt states, announce nothing.
-		tracker.stateSeeded = false;
-		await tracker.poll();
-		assert.equal(captures.game.length, 0, "seed pass must not announce");
-		assert.equal(tracker.tracked.get("1").online, true);
-		assert.equal(tracker.tracked.get("2").online, false);
+	const captures = { game: [], discord: [], persisted: 0 };
+	const bot = makeBot(captures, fake);
+	const tracker = bot.playerTracker;
+	tracker.bmServerId = "S1";
+	tracker.serverResolved = true;
+	tracker.tracked.set("1", { name: "Alice", online: false });
+	tracker.stateSeeded = true;
 
-		// Seeded: a roster change announces exactly the transitions, in one API call.
-		const before = calls;
-		roster = ["2"]; // Alice left, Bob joined
-		await tracker.poll();
-		assert.equal(calls - before, 1, "one poll pass = one BM call");
-		assert.deepEqual(captures.game, ["Alice left the server.", "Bob joined the server."]);
+	await tracker.poll(); // hits the 503 -> adopts the gateway's until
+	assert.equal(tracker.bmBlocked(), true);
+	assert.equal(tracker.bmBlockedUntil, bannedUntil);
+	assert.equal(tracker.bmBlockKind, "ip-ban");
+	assert.equal(captures.game.length, 0, "no transitions fabricated while blocked");
 
-		// While blocked, poll makes no calls at all.
-		tracker.bmBlockedUntil = Date.now() + 60000;
-		const blockedBefore = calls;
-		await tracker.poll();
-		assert.equal(calls, blockedBefore, "no BM calls during backoff");
-	} finally {
-		axios.get = realGet;
-	}
+	// !track while blocked: resolvePlayer short-circuits and the reply explains.
+	await tracker.track("Alice");
+	assert.match(captures.game.at(-1), /BattleMetrics is blocking requests from this host/);
 });
 
 test("stale: name matches but nobody seen here in 30 days -> not tracked", { skip }, async () => {

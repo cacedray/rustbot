@@ -29,17 +29,22 @@ var wss = new StatusSocket(botManager);
 
 var fcm = new FCMListener(botManager);
 
-const client = new Client({
-	intents: [
-		GatewayIntentBits.Guilds,
-		GatewayIntentBits.GuildMessages,
-		GatewayIntentBits.MessageContent,
-	],
-});
-
-const bot = new DiscordBot(client, process.env.DISCORD_TOKEN, botManager);
-
-bot.startup();
+// Discord is optional: without a token (e.g. the test stack, which must never
+// share prod's token — two clients would double-handle every message) the bot
+// runs game-only and BotManager's discord hooks no-op.
+if (process.env.DISCORD_TOKEN) {
+	const client = new Client({
+		intents: [
+			GatewayIntentBits.Guilds,
+			GatewayIntentBits.GuildMessages,
+			GatewayIntentBits.MessageContent,
+		],
+	});
+	const bot = new DiscordBot(client, process.env.DISCORD_TOKEN, botManager);
+	bot.startup();
+} else {
+	console.log("Discord disabled: no DISCORD_TOKEN set");
+}
 
 process.on("unhandledRejection", (reason) => {
 	// Log the actual reason — "typeof reason" hid a fleet of real errors (e.g. sends

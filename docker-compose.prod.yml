@@ -61,11 +61,28 @@ services:
       DISCORD_TOKEN: ${DISCORD_TOKEN}
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
       DISCORD_BOT_ID: ${DISCORD_BOT_ID}
-      BATTLEMETRICS: ${BATTLEMETRICS}
+      # All BattleMetrics traffic goes through the gateway — node-bot no longer
+      # holds the BM token or talks to api.battlemetrics.com itself.
+      BM_GATEWAY_URL: http://bmgateway:3000
     depends_on:
       - backend
+      - bmgateway
     # Ports 2266 (REST) and 7090 (status WS) are internal — reached by the
     # backend over the compose network as rustplusapp.
+
+  bmgateway:
+    build:
+      context: ./bm-gateway
+      dockerfile: dockerfile
+    container_name: bmgateway
+    restart: always
+    environment:
+      BATTLEMETRICS: ${BATTLEMETRICS}
+      BM_MAX_RPM: ${BM_MAX_RPM:-25}
+      BM_DISABLED: ${BM_DISABLED:-false}
+      BM_CONTACT: ${BM_CONTACT:-}
+    # Port 3000 is internal — the single BattleMetrics egress for the stack,
+    # with a hard global request budget, cache, ban breaker and /stats ledger.
 
   web:
     build:

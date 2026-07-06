@@ -12,12 +12,10 @@
   "description": "",
   "dependencies": {
     "@liamcottle/rustplus.js": "^2.5.0",
-    "axios": "^1.11.0",
     "cors": "^2.8.5",
     "discord.js": "^14.18.0",
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
-    "gamedig": "^3.0.6",
     "push-receiver": "^2.1.1",
     "ws": "^8.18.3"
   }

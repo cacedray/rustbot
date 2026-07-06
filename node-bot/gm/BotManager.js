@@ -1,14 +1,4 @@
 const RustPlusBot = require("../rustplus/RustPlusBot.js");
-const DiscordBot = require("../discord/DiscordBot.js");
-const { Client, GatewayIntentBits } = require("discord.js");
-
-const client = new Client({
-	intents: [
-		GatewayIntentBits.Guilds,
-		GatewayIntentBits.GuildMessages,
-		GatewayIntentBits.MessageContent,
-	],
-});
 
 class BotManager {
 	runningServers = {};
@@ -204,7 +194,8 @@ class BotManager {
 	}
 
 	sendMessageToBoundChannels(channelId, message) {
-		this.discord.sendMessageToBoundChannel(channelId, message);
+		// No-op when Discord is disabled (no DISCORD_TOKEN, e.g. the test stack).
+		if (this.discord) this.discord.sendMessageToBoundChannel(channelId, message);
 	}
 
 	getBotByChannel(channelId) {

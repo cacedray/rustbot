@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { parseOnlineSet, diffOnline, classifyBmError } = require("./bmPoll.js");
+const { parseOnlineSet, diffOnline } = require("./bmPoll.js");
 
 test("parseOnlineSet: extracts online player ids from include=player", () => {
 	const set = parseOnlineSet({
@@ -43,33 +43,6 @@ test("diffOnline: announces joins and leaves, updates state, ignores no-ops", ()
 	assert.deepEqual(diffOnline(tracked, new Set(["1", "3"])), []);
 });
 
-test("classifyBmError: Cloudflare IP ban backs off 30m", () => {
-	const c = classifyBmError({ response: { status: 403, data: "error code: 1006" } });
-	assert.equal(c.kind, "ip-ban");
-	assert.equal(c.backoffMs, 30 * 60 * 1000);
-	assert.match(c.detail, /IP/);
-});
-
-test("classifyBmError: 401/403 without CF marker is auth trouble (30m)", () => {
-	assert.equal(classifyBmError({ response: { status: 401, data: {} } }).kind, "auth");
-	assert.equal(classifyBmError({ response: { status: 403, data: { errors: [] } } }).backoffMs, 30 * 60 * 1000);
-});
-
-test("classifyBmError: 429 honors Retry-After, else 5m", () => {
-	const ra = classifyBmError({ response: { status: 429, data: {}, headers: { "retry-after": "120" } } });
-	assert.equal(ra.backoffMs, 120 * 1000);
-	const noRa = classifyBmError({ response: { status: 429, data: {}, headers: {} } });
-	assert.equal(noRa.backoffMs, 5 * 60 * 1000);
-});
-
-test("classifyBmError: 404 is an answer, not API trouble (no backoff)", () => {
-	const c = classifyBmError({ response: { status: 404, data: {} } });
-	assert.equal(c.kind, "notfound");
-	assert.equal(c.backoffMs, 0);
-});
-
-test("classifyBmError: network errors back off 2m", () => {
-	const c = classifyBmError(new Error("socket hang up"));
-	assert.equal(c.kind, "net");
-	assert.equal(c.backoffMs, 2 * 60 * 1000);
-});
+// Error classification (ip-ban / auth / 429 / net backoff) moved into the
+// bm-gateway with the rest of the BattleMetrics egress — its semantics are
+// locked in bm-gateway/lib/breaker.test.js.
