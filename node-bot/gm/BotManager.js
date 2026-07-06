@@ -1,11 +1,30 @@
 const RustPlusBot = require("../rustplus/RustPlusBot.js");
+const MarkerFeed = require("./MarkerFeed.js");
 
 class BotManager {
 	runningServers = {};
 	fcmConnections = {};
 	discordConnections = {};
+	// serverKey (ip:port) -> shared MarkerFeed. One marker poll per GAME
+	// SERVER regardless of how many bots run on it.
+	markerFeeds = {};
 
 	constructor() {}
+
+	getMarkerFeed(serverKey) {
+		if (!this.markerFeeds[serverKey]) {
+			this.markerFeeds[serverKey] = new MarkerFeed(serverKey);
+		}
+		return this.markerFeeds[serverKey];
+	}
+
+	releaseMarkerFeed(bot) {
+		const key = `${bot.server}:${bot.port}`;
+		const feed = this.markerFeeds[key];
+		if (!feed) return;
+		feed.unsubscribe(bot);
+		if (feed.size === 0) delete this.markerFeeds[key];
+	}
 
 	setWss(wss) {
 		this.wss = wss;
@@ -156,6 +175,12 @@ class BotManager {
 		return {
 			now: Date.now(),
 			bots,
+			feeds: Object.entries(this.markerFeeds).map(([serverKey, feed]) => ({
+				serverKey,
+				subscribers: feed.size,
+				delegateBotId: feed.delegateId,
+				initialized: feed.initialized,
+			})),
 			fcmConnections: Object.keys(this.fcmConnections).length,
 			discord: {
 				enabled: !!this.discord,

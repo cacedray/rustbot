@@ -14,7 +14,6 @@ const { buildStatusEmbed, formatRustTime } = require("./statusPanel.js");
 const { RecentMessages } = require("./recentMessages.js");
 const { shouldSend } = require("./outboundGate.js");
 const { splitForChat } = require("./chatSplit.js");
-const { seedIds, diffMarkers, oilRigCalls } = require("./markerDiff.js");
 const { markerPosition } = require("./mapCoords.js");
 const { clearInterval } = require("timers");
 const itemPath = "./rustItems.json";
@@ -42,16 +41,11 @@ class RustPlusBot {
 	upkeepInterval;
 	// Live Discord status panel (pinned, self-editing embed) — see startStatusPanel.
 	statusInterval;
-	mapInterval;
+	// Teammate-death polling (team-specific, so per bot — unlike map markers).
+	deathInterval;
 	connectionInterval;
 	connectionTimeout;
-	lastHeli = 0;
-	heliMarker;
 	serverInfo;
-	markers = new Set();
-	playerMarkers = new Set();
-	run = 0;
-	size = 0;
 	teamInfo;
 
 	constructor(
@@ -70,6 +64,12 @@ class RustPlusBot {
 		this.playerToken = playerToken;
 		this.botManager = botManager;
 		this.discordChannel = discordChannelId;
+		// Server-global map events (heli/cargo/vending/oil) come from the shared
+		// per-server feed — one marker poll per GAME SERVER, not per bot.
+		this.feed =
+			botManager && botManager.getMarkerFeed
+				? botManager.getMarkerFeed(`${server}:${port}`)
+				: null;
 		this.rustplus = new RustPlus(server, port, playerId, playerToken);
 
 		this.RustCommandHandler = new RustCommandHandler(
@@ -92,11 +92,10 @@ class RustPlusBot {
 	startUp() {
 		this.allItems = this.initItems();
 		this.paymentItems = this.initPayment();
-		this.run = 0;
 
 		this.handleTeamCommands();
-		this.initMapMarkers();
-		this.mapEvents();
+		if (this.feed) this.feed.subscribe(this); // idempotent across reconnects
+		this.startDeathChecker();
 		this.setServerInfo();
 		this.setTeamInfo();
 		this.startConnectionChecker();
@@ -157,7 +156,8 @@ class RustPlusBot {
 			}
 
 			this.lastConnectAttempt = Date.now();
-			clearInterval(this.mapInterval);
+			// The shared feed keeps running — pickDelegate() skips this bot while
+			// its socket is down and reads through another bot on the same server.
 
 			this.cleanupRustplusInstance();
 
@@ -266,9 +266,17 @@ class RustPlusBot {
 	}
 
 	stop() {
-		if (this.mapInterval) {
-			clearInterval(this.mapInterval);
-			this.mapInterval = null;
+		if (this.feed) {
+			if (this.botManager && this.botManager.releaseMarkerFeed) {
+				this.botManager.releaseMarkerFeed(this);
+			} else {
+				this.feed.unsubscribe(this);
+			}
+		}
+
+		if (this.deathInterval) {
+			clearInterval(this.deathInterval);
+			this.deathInterval = null;
 		}
 
 		if (this.connectionInterval) {
@@ -465,19 +473,6 @@ class RustPlusBot {
 		});
 	}
 
-	initMapMarkers() {
-		this.rustplus.getMapMarkers((message) => {
-			if (message.response.mapMarkers != null) {
-				// Adds into the existing set (never replaces): on a reconnect the ids
-				// from the previous session must survive, or an ongoing heli/cargo
-				// would re-announce "spawned" after every socket rebuild.
-				for (const id of seedIds(message.response.mapMarkers.markers)) {
-					this.markers.add(id);
-				}
-			}
-		});
-	}
-
 	initItems() {
 		try {
 			const raw = fs.readFileSync(itemPath, "utf8");
@@ -498,50 +493,52 @@ class RustPlusBot {
 		}
 	}
 
+	// Event history for these lives in the shared per-server feed — a bot
+	// started mid-heli inherits it from whichever bot saw the spawn.
 	heliInfo() {
-		if (this.lastHeli == 0) {
+		if (!this.feed || this.feed.lastHeli == 0) {
 			this.sendTeamMessage("Patrol Helicopter hasnt been seen yet.");
 		} else {
-			if (this.heliMarker) {
+			if (this.feed.heliMarker) {
 				this.sendTeamMessage(
 					"Patrol helicopter is currently in " +
-						this.mapCoords(this.heliMarker),
+						this.mapCoords(this.feed.heliMarker),
 				);
 			} else {
-				if (this.heliLeft) {
-					let minutes = Math.floor((Date.now() - this.heliLeft) / 1000 / 60);
+				if (this.feed.heliLeft) {
+					let minutes = Math.floor((Date.now() - this.feed.heliLeft) / 1000 / 60);
 					this.sendTeamMessage("Last Heli left " + minutes + " minutes ago.");
 					return;
 				}
-				let minutes = Math.floor((Date.now() - this.lastHeli) / 1000 / 60);
+				let minutes = Math.floor((Date.now() - this.feed.lastHeli) / 1000 / 60);
 				this.sendTeamMessage("Last heli spawned " + minutes + " minutes ago.");
 			}
 		}
 	}
 
 	cargoInfo() {
-		if (!this.lastCargo) {
+		if (!this.feed || !this.feed.lastCargo) {
 			this.sendTeamMessage("Cargo hasnt been seen yet.");
 		} else {
-			if (this.cargoMarker) {
+			if (this.feed.cargoMarker) {
 				this.sendTeamMessage(
-					"Cargo is currently in " + this.mapCoords(this.cargoMarker),
+					"Cargo is currently in " + this.mapCoords(this.feed.cargoMarker),
 				);
 			} else {
-				if (this.cargoLeft) {
-					let minutes = Math.floor((Date.now() - this.cargoLeft) / 1000 / 60);
+				if (this.feed.cargoLeft) {
+					let minutes = Math.floor((Date.now() - this.feed.cargoLeft) / 1000 / 60);
 					this.sendTeamMessage("Last Cargo left " + minutes + " minutes ago.");
 					return;
 				}
-				let minutes = Math.floor((Date.now() - this.lastCargo) / 1000 / 60);
+				let minutes = Math.floor((Date.now() - this.feed.lastCargo) / 1000 / 60);
 				this.sendTeamMessage("Cargo spawned " + minutes + " minutes ago.");
 			}
 		}
 	}
 
 	largeInfo() {
-		if (this.lastLarge) {
-			let minutes = Math.floor((Date.now() - this.lastLarge) / 1000 / 60);
+		if (this.feed && this.feed.lastLarge) {
+			let minutes = Math.floor((Date.now() - this.feed.lastLarge) / 1000 / 60);
 			this.sendTeamMessage("Last Large called " + minutes + " minutes ago.");
 		} else {
 			this.sendTeamMessage("Large hasnt been called yet");
@@ -549,94 +546,57 @@ class RustPlusBot {
 	}
 
 	smallInfo() {
-		if (this.lastSmall) {
-			let minutes = Math.floor((Date.now() - this.lastSmall) / 1000 / 60);
+		if (this.feed && this.feed.lastSmall) {
+			let minutes = Math.floor((Date.now() - this.feed.lastSmall) / 1000 / 60);
 			this.sendTeamMessage("Last Small called " + minutes + " minutes ago.");
 		} else {
 			this.sendTeamMessage("Small hasnt been called yet");
 		}
 	}
 
-	heliDownCheck(markers) {
-		if (this.heliMarker && !markers.has(this.heliMarker.id)) {
-			this.sendTeamMessage(
-				"Patrol Helicopter down in " + this.mapCoords(this.heliMarker),
-			);
-			this.heliLeft = Date.now();
-			this.heliMarker = null;
+	// The shared feed's fan-out: render this server-global event into THIS
+	// team's chat (coords use this bot's own serverInfo).
+	onFeedEvent({ kind, marker }) {
+		if (kind === "vending") {
+			this.sendTeamMessage("New Vendy placed in " + this.mapCoords(marker));
 		}
-	}
-
-	cargoLeftCheck(markers) {
-		if (this.cargoMarker && !this.markers.has(this.cargoMarker.id)) {
-			this.sendTeamMessage("Cargo left.");
-			this.cargoLeft = Date.now();
-			this.cargoMarker = null;
+		if (kind === "heli") {
+			this.sendTeamMessage("Heli spawned in " + this.mapCoords(marker));
 		}
-	}
-
-	checkOilCall(marker) {
-		const calls = oilRigCalls(this.map && this.map.monuments, marker);
-
-		if (calls.large) {
+		if (kind === "cargo") {
+			this.sendTeamMessage("Cargo spawned in " + this.mapCoords(marker));
+		}
+		if (kind === "large-called") {
 			this.sendTeamMessage("Large rig getting called.");
-			this.lastLarge = Date.now();
 		}
-
-		if (calls.small) {
+		if (kind === "small-called") {
 			this.sendTeamMessage("Small rig getting called.");
-			this.lastSmall = Date.now();
+		}
+		if (kind === "heli-down") {
+			this.sendTeamMessage(
+				"Patrol Helicopter down in " + this.mapCoords(marker),
+			);
+		}
+		if (kind === "cargo-left") {
+			this.sendTeamMessage("Cargo left.");
 		}
 	}
 
-	refreshMapMarkers() {
-		if (this.run === 0) {
-			this.run = 1;
-			return;
-		}
+	// Per-tick marker snapshot (type-1 filtered) — this bot's own watch list.
+	onFeedMarkers(markers) {
+		this.checkWatchedItems(markers);
+	}
 
-		this.rustplus.getMapMarkers((message) => {
-			if (!message.response.mapMarkers) {
+	// Team-death polling stays PER BOT (each bot watches its own team) at the
+	// same 1/s cadence the old marker loop gave it.
+	startDeathChecker() {
+		if (this.deathInterval) clearInterval(this.deathInterval);
+		this.deathInterval = setInterval(() => {
+			if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
 				return;
 			}
-
 			this.playerDiedCheck();
-			const markers = message.response.mapMarkers.markers;
-			const { events, nextIds, heliMarker, cargoMarker } = diffMarkers(
-				this.markers,
-				markers,
-			);
-
-			for (const { kind, marker } of events) {
-				if (kind === "vending") {
-					this.sendTeamMessage("New Vendy placed in " + this.mapCoords(marker));
-				}
-				if (kind === "heli") {
-					this.sendTeamMessage("Heli spawned in " + this.mapCoords(marker));
-					this.heliLeft = null;
-					this.lastHeli = Date.now();
-				}
-				if (kind === "cargo") {
-					this.sendTeamMessage("Cargo spawned in " + this.mapCoords(marker));
-					this.cargoLeft = null;
-					this.lastCargo = Date.now();
-				}
-				if (kind === "ch47") {
-					this.checkOilCall(marker);
-				}
-			}
-
-			// Current markers when present; heliDownCheck/cargoLeftCheck below handle
-			// the vanished case against the fresh id set (original semantics).
-			if (heliMarker) this.heliMarker = heliMarker;
-			if (cargoMarker) this.cargoMarker = cargoMarker;
-			this.markers = nextIds;
-
-			this.checkWatchedItems(markers);
-
-			this.heliDownCheck(this.markers);
-			this.cargoLeftCheck(this.markers);
-		});
+		}, 1000);
 	}
 
 	getItemIdbyName(itemName) {
@@ -669,6 +629,11 @@ class RustPlusBot {
 	playerDiedCheck() {
 		this.rustplus.getTeamInfo((msg) => {
 			if (msg.response.teamInfo) {
+				if (!this.teamInfo) {
+					// First read: adopt state silently (no baseline to diff against).
+					this.teamInfo = msg.response.teamInfo;
+					return;
+				}
 				for (let member of msg.response.teamInfo.members) {
 					if (
 						!member.isAlive &&
@@ -681,6 +646,22 @@ class RustPlusBot {
 				}
 				this.teamInfo = msg.response.teamInfo;
 			}
+		});
+	}
+
+	// Vending lookups read the shared feed's latest snapshot (≤1s old) instead
+	// of issuing their own getMapMarkers; direct call only as a cold-start
+	// fallback before the feed's first pass.
+	withMarkers(fn) {
+		const snapshot = this.feed && this.feed.latestMarkers;
+		if (snapshot) {
+			fn(snapshot);
+			return;
+		}
+		this.rustplus.getMapMarkers((message) => {
+			const markers =
+				(message.response.mapMarkers && message.response.mapMarkers.markers) || [];
+			fn(markers);
 		});
 	}
 
@@ -711,9 +692,7 @@ class RustPlusBot {
 			return;
 		}
 
-		this.rustplus.getMapMarkers((message) => {
-			const allMapMarkers = message.response.mapMarkers.markers;
-
+		this.withMarkers((allMapMarkers) => {
 			if (paymentId) {
 				this.specificItemLookup(
 					itemId,
@@ -811,8 +790,7 @@ class RustPlusBot {
 			return;
 		}
 
-		this.rustplus.getMapMarkers((message) => {
-			const markers = message.response.mapMarkers.markers;
+		this.withMarkers((markers) => {
 			const orders = [];
 
 			for (let marker of markers) {
@@ -876,9 +854,7 @@ class RustPlusBot {
 		}
 		this.watchedItems.set(itemId, itemName);
 		// Seed current listings so we only alert on new/restocked ones from here.
-		this.rustplus.getMapMarkers((message) => {
-			const markers =
-				(message.response.mapMarkers && message.response.mapMarkers.markers) || [];
+		this.withMarkers((markers) => {
 			const { nextSeen } = diffWatchedListings(markers, new Set([itemId]), new Set());
 			for (const key of nextSeen) this.watchSeen.add(key);
 			this.sendTeamMessage(
@@ -911,7 +887,7 @@ class RustPlusBot {
 		this.sendTeamMessage("Watching: " + [...this.watchedItems.values()].join(", "));
 	}
 
-	// Per-poll hook (from refreshMapMarkers): announce newly-listed/restocked watched items.
+	// Per-tick hook (from the shared MarkerFeed): announce newly-listed/restocked watched items.
 	checkWatchedItems(markers) {
 		if (this.watchedItems.size === 0) return;
 		const { newListings, nextSeen } = diffWatchedListings(
@@ -1076,17 +1052,23 @@ class RustPlusBot {
 				onlineNames,
 				events: {
 					heli: {
-						activeGrid: this.heliMarker ? this.mapCoords(this.heliMarker) : null,
-						leftAt: this.heliLeft || null,
-						spawnedAt: this.lastHeli || 0,
+						activeGrid:
+							this.feed && this.feed.heliMarker
+								? this.mapCoords(this.feed.heliMarker)
+								: null,
+						leftAt: (this.feed && this.feed.heliLeft) || null,
+						spawnedAt: (this.feed && this.feed.lastHeli) || 0,
 					},
 					cargo: {
-						activeGrid: this.cargoMarker ? this.mapCoords(this.cargoMarker) : null,
-						leftAt: this.cargoLeft || null,
-						spawnedAt: this.lastCargo || 0,
+						activeGrid:
+							this.feed && this.feed.cargoMarker
+								? this.mapCoords(this.feed.cargoMarker)
+								: null,
+						leftAt: (this.feed && this.feed.cargoLeft) || null,
+						spawnedAt: (this.feed && this.feed.lastCargo) || 0,
 					},
-					large: { calledAt: this.lastLarge || null },
-					small: { calledAt: this.lastSmall || null },
+					large: { calledAt: (this.feed && this.feed.lastLarge) || null },
+					small: { calledAt: (this.feed && this.feed.lastSmall) || null },
 				},
 			});
 
@@ -1110,16 +1092,6 @@ class RustPlusBot {
 		for (const a of alerts) {
 			this.sendTeamMessage("LOW UPKEEP " + a.name + " - " + a.message);
 		}
-	}
-
-	mapEvents() {
-		this.rustplus.getMap((message) => {
-			this.map = message.response.map;
-		});
-
-		this.mapInterval = setInterval(() => {
-			this.refreshMapMarkers();
-		}, 1000);
 	}
 
 	// World coords -> "G12" grid ref (or off-map sector). Logic lives in

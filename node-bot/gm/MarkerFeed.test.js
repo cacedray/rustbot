@@ -1,0 +1,191 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const MarkerFeed = require("./MarkerFeed.js");
+
+// Fake RustPlusBot subscribers around a mutable marker list. `markersRef` is a
+// function so tests can swap the "server state" between ticks.
+function fakeBot(id, markersRef, monuments) {
+	const bot = {
+		botId: id,
+		connected: true,
+		markerCalls: 0,
+		events: [],
+		feedMarkers: null,
+	};
+	bot.rustplus = {
+		websocket: {},
+		isConnected: () => bot.connected,
+		getMapMarkers: (cb) => {
+			bot.markerCalls++;
+			cb({ response: { mapMarkers: { markers: markersRef() } } });
+		},
+		getMap: (cb) =>
+			cb({ response: { map: { monuments: monuments || [] } } }),
+	};
+	bot.onFeedEvent = (e) => bot.events.push(e);
+	bot.onFeedMarkers = (m) => (bot.feedMarkers = m);
+	return bot;
+}
+
+const vending = (id) => ({ id, type: 3, x: 100, y: 100 });
+const heli = (id) => ({ id, type: 8, x: 500, y: 500 });
+const player = (id) => ({ id, type: 1, x: 1, y: 1 });
+const ch47 = (id, x, y) => ({ id, type: 4, x, y });
+
+function makeFeed() {
+	const feed = new MarkerFeed("1.2.3.4:28082");
+	// Tests drive tick() manually — never let the real interval race them.
+	feed.subscribeQuiet = (bot) => feed.subscribers.add(bot);
+	return feed;
+}
+
+test("two bots on one server: ONE poll per tick, events fan out to BOTH", () => {
+	let markers = [vending(1)];
+	const a = fakeBot("A", () => markers);
+	const b = fakeBot("B", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.subscribeQuiet(b);
+
+	feed.tick(); // seed pass (id 1 known, no events)
+	markers = [vending(1), vending(2)];
+	feed.tick(); // real diff
+
+	assert.equal(a.markerCalls + b.markerCalls, 2, "exactly one poll per tick, total");
+	assert.equal(a.events.length, 1);
+	assert.equal(b.events.length, 1);
+	assert.equal(a.events[0].kind, "vending");
+	assert.equal(a.events[0].marker.id, 2);
+	assert.equal(feed.delegateId, "A");
+});
+
+test("delegate failover: disconnected delegate is skipped next tick", () => {
+	let markers = [vending(1)];
+	const a = fakeBot("A", () => markers);
+	const b = fakeBot("B", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.subscribeQuiet(b);
+
+	feed.tick(); // A seeds
+	a.connected = false;
+	markers = [vending(1), vending(2)];
+	feed.tick(); // must fall over to B
+
+	assert.equal(b.markerCalls, 1);
+	assert.equal(feed.delegateId, "B");
+	// Continuity: the id-set survived the delegate switch — only vendy 2 announced.
+	assert.equal(b.events.length, 1);
+	assert.equal(b.events[0].marker.id, 2);
+});
+
+test("nobody connected: tick is a no-op until a socket returns", () => {
+	const markers = [vending(1)];
+	const a = fakeBot("A", () => markers);
+	a.connected = false;
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.tick();
+	assert.equal(a.markerCalls, 0);
+	a.connected = true;
+	feed.tick();
+	assert.equal(a.markerCalls, 1);
+});
+
+test("type-1 player markers are filtered from snapshots and never create events", () => {
+	let markers = [vending(1), player(50)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	feed.tick(); // seed
+	markers = [vending(1), player(51)]; // delegate's team changed — must stay invisible
+	feed.tick();
+
+	assert.equal(a.events.length, 0);
+	assert.deepEqual(
+		feed.latestMarkers.map((m) => m.id),
+		[1],
+	);
+	assert.deepEqual(
+		a.feedMarkers.map((m) => m.id),
+		[1],
+	);
+});
+
+test("heli in progress at startup still announces (seed excludes heli/cargo)", () => {
+	const markers = [heli(9)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	feed.tick(); // seed — heli id NOT adopted
+	feed.tick(); // heli reads as new -> spawn event
+	assert.equal(a.events.length, 1);
+	assert.equal(a.events[0].kind, "heli");
+	assert.ok(feed.lastHeli > 0);
+	assert.equal(feed.heliMarker.id, 9);
+});
+
+test("heli-down: vanished heli emits with its last marker and updates state", () => {
+	let markers = [heli(9)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	feed.tick(); // seed
+	feed.tick(); // spawn
+	markers = [];
+	feed.tick(); // down
+
+	const down = a.events.find((e) => e.kind === "heli-down");
+	assert.ok(down, "heli-down event emitted");
+	assert.equal(down.marker.id, 9);
+	assert.equal(feed.heliMarker, null);
+	assert.ok(feed.heliLeft > 0);
+});
+
+test("CH47 near the large rig emits large-called using the shared map", () => {
+	let markers = [];
+	const monuments = [
+		{ token: "large_oil_rig", x: 1000, y: 1000 },
+		{ token: "oil_rig_small", x: 9000, y: 9000 },
+	];
+	const a = fakeBot("A", () => markers, monuments);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	feed.tick(); // seed + map fetch
+	markers = [ch47(70, 1200, 1000)];
+	feed.tick();
+
+	assert.deepEqual(
+		a.events.map((e) => e.kind),
+		["large-called"],
+	);
+	assert.ok(feed.lastLarge > 0);
+	assert.equal(feed.lastSmall, null);
+});
+
+test("unsubscribe to zero stops the interval; one failing subscriber can't starve others", () => {
+	let markers = [vending(1)];
+	const a = fakeBot("A", () => markers);
+	const b = fakeBot("B", () => markers);
+	b.onFeedEvent = () => {
+		throw new Error("boom");
+	};
+	const feed = new MarkerFeed("k");
+	feed.subscribe(a);
+	feed.subscribe(b);
+	assert.ok(feed.interval, "interval running with subscribers");
+
+	feed.tick(); // seed
+	markers = [vending(1), vending(2)];
+	feed.tick();
+	assert.equal(a.events.length, 1, "healthy subscriber still got the event");
+
+	feed.unsubscribe(a);
+	assert.ok(feed.interval, "still one subscriber left");
+	feed.unsubscribe(b);
+	assert.equal(feed.interval, null, "interval stopped at zero subscribers");
+});
