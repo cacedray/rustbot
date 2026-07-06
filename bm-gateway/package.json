@@ -1,0 +1,14 @@
+{
+  "name": "bm-gateway",
+  "version": "1.0.0",
+  "description": "Sole BattleMetrics egress for the rustplus stack: global request budget, cache, ban-aware circuit breaker, request ledger.",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test",
+    "start": "node ./index.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}
