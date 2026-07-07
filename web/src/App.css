@@ -545,41 +545,8 @@
   font-size: var(--fs-sm);
 }
 
-/* File dropzone (manual fallback) */
-.dropzone {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 14px;
-  margin: 10px 0;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-page);
-  cursor: pointer;
-  text-align: center;
-  transition: border-color 0.15s;
-}
-
-.dropzone:hover {
-  border-color: var(--text-faint);
-}
-
-.dropzone-name {
-  color: var(--text-body);
-  font-size: var(--fs-base);
-  font-weight: 500;
-  word-break: break-all;
-}
-
-.dropzone-meta {
-  color: var(--text-faint);
-  font-size: var(--fs-xs);
-}
-
-/* Extension download link inside the status row */
+/* Extension buttons inside the status row (first one pushes the group right) */
 .ext-dl {
-  margin-left: auto;
   flex-shrink: 0;
   padding: 6px 12px;
   background: var(--bg-control);
@@ -591,30 +558,12 @@
   transition: background-color 0.15s;
 }
 
+.cred-status .ext-dl:first-of-type {
+  margin-left: auto;
+}
+
 .ext-dl:hover {
   background: var(--bg-control-hover);
-}
-
-/* Shelved debugging tools — collapsed by default */
-.advanced-tools {
-  margin-top: 12px;
-  border-top: 1px solid var(--border-strong);
-  padding-top: 10px;
-}
-
-.advanced-tools summary {
-  cursor: pointer;
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-  user-select: none;
-}
-
-.advanced-tools summary:hover {
-  color: var(--text-secondary);
-}
-
-.advanced-tools[open] summary {
-  margin-bottom: 10px;
 }
 
 /* Listener row with compact toggle */

@@ -13,13 +13,18 @@ const RUSTPLUS_LOGIN_ORIGIN = "https://companion-rust.facepunch.com";
 // "installed" survives reloads. Purely informational — never trusted for logic.
 const EXT_SEEN_KEY = "rustplusLinkExtensionSeen";
 
+// Store-hosted alternative to our unpacked extension: shows the token after the
+// Steam login so it can be pasted into the manual field (it does not speak our
+// handshake, so one-click handoff only works with the bundled Rust+ Link).
+const CHROME_STORE_EXT_URL =
+    "https://chromewebstore.google.com/detail/rust-companion-authentica/idihpaljmebenfolkfibmdpefgcgcddd";
+
 const UserSettings: React.FC = () => {
     const [open, setOpen] = useState(false);
     const [listenState, setListenState] = useState(false);
-    const { uploadJson, savedJson, startListen, getFcmState } = useBots();
+    const { savedJson, startListen, getFcmState } = useBots();
     const { token, isAdmin } = useAuth();
 
-    const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [savedConfig, setSavedConfig] = useState<SavedConfig | null>(null);
     const [regToken, setRegToken] = useState<string | null>(null);
     const [genError, setGenError] = useState(false);
@@ -67,21 +72,6 @@ const UserSettings: React.FC = () => {
     useEffect(() => {
         if (open) loadSaved();
     }, [open, loadSaved]);
-
-    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-        setSelectedFile(e.target.files?.[0] || null);
-    };
-
-    const handleUpload = () => {
-        if (!selectedFile) return;
-        const reader = new FileReader();
-        reader.onload = async () => {
-            await uploadJson(reader.result as string, token);
-            setSelectedFile(null);
-            loadSaved();
-        };
-        reader.readAsText(selectedFile);
-    };
 
     const toggleListen = async () => {
         if (!savedConfig) return; // need credentials on file to listen
@@ -155,9 +145,6 @@ const UserSettings: React.FC = () => {
         setExtHint(false);
         setLinkState("waiting");
     };
-
-    const formatSize = (bytes: number) =>
-        bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 
     return (
         <>
@@ -270,12 +257,12 @@ const UserSettings: React.FC = () => {
                             {linkState === "error" && linkError && (
                                 <p className="settings-error">{linkError}</p>
                             )}
-                            {(linkState === "waiting" || linkState === "error") && (
+                            {linkState !== "registering" && linkState !== "success" && (
                                 <div className="manual-token-row">
                                     <input
                                         className="manual-token-input"
                                         type="text"
-                                        placeholder="…or paste the token from the popup"
+                                        placeholder="…or paste a Rust+ auth token manually"
                                         value={manualToken}
                                         onChange={(e) => setManualToken(e.target.value)}
                                     />
@@ -301,44 +288,27 @@ const UserSettings: React.FC = () => {
                                                 : "Not detected yet — it only runs on the Rust+ login page"}
                                     </div>
                                 </div>
+                                <a
+                                    className="ext-dl"
+                                    href={CHROME_STORE_EXT_URL}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    title="Rust Companion Authenticator — shows the token after Steam login; paste it into the field above"
+                                >
+                                    Web Store
+                                </a>
                                 <a className="ext-dl" href="/rustplus-link-extension.zip" download>
                                     Download
                                 </a>
                             </div>
-                            <div className="cred-sub">
-                                Install once: unzip → <code>chrome://extensions</code> → Developer mode →
-                                Load unpacked. Re-load it there after updates.
-                            </div>
-
-                            {/* Manual config.json upload — shelved in favor of the link flow,
-                                kept for debugging. */}
-                            <details className="advanced-tools">
-                                <summary>Advanced: manual credentials upload (debug)</summary>
-                                <input
-                                    id="cred-file-input"
-                                    type="file"
-                                    accept=".json"
-                                    onChange={handleFileSelect}
-                                    hidden
-                                />
-                                <label htmlFor="cred-file-input" className="dropzone">
-                                    {selectedFile ? (
-                                        <>
-                                            <span className="dropzone-name">{selectedFile.name}</span>
-                                            <span className="dropzone-meta">{formatSize(selectedFile.size)} · click to change</span>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <span className="dropzone-name">{savedConfig ? "Replace config file" : "Select config file"}</span>
-                                            <span className="dropzone-meta">manual fallback: .json from rustplus.js fcm-register</span>
-                                        </>
-                                    )}
-                                </label>
-
-                                <button className="primary-btn" onClick={handleUpload} disabled={!selectedFile}>
-                                    {savedConfig ? "Update Credentials" : "Upload Credentials"}
-                                </button>
-                            </details>
+                            {!(extLive || extSeen) && (
+                                <div className="cred-sub">
+                                    <strong>Download</strong> (one-click linking): unzip →{" "}
+                                    <code>chrome://extensions</code> → Developer mode → Load unpacked.{" "}
+                                    <strong>Web Store</strong> (quick install): shows the token after the
+                                    Steam login — paste it into the field above.
+                                </div>
+                            )}
                         </section>
 
                         <section className="settings-card listener-card">
