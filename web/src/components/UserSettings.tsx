@@ -9,6 +9,10 @@ type LinkState = "idle" | "waiting" | "registering" | "success" | "error";
 
 const RUSTPLUS_LOGIN_ORIGIN = "https://companion-rust.facepunch.com";
 
+// Set (with a timestamp) the first time the extension answers the handshake, so
+// "installed" survives reloads. Purely informational — never trusted for logic.
+const EXT_SEEN_KEY = "rustplusLinkExtensionSeen";
+
 const UserSettings: React.FC = () => {
     const [open, setOpen] = useState(false);
     const [listenState, setListenState] = useState(false);
@@ -24,6 +28,9 @@ const UserSettings: React.FC = () => {
     const [linkState, setLinkState] = useState<LinkState>("idle");
     const [linkError, setLinkError] = useState<string | null>(null);
     const [manualToken, setManualToken] = useState("");
+    const [extSeen, setExtSeen] = useState<boolean>(() => !!localStorage.getItem(EXT_SEEN_KEY));
+    const [extLive, setExtLive] = useState(false);
+    const [extHint, setExtHint] = useState(false);
     const loginPopup = useRef<Window | null>(null);
 
     const handleGenerateToken = async () => {
@@ -98,23 +105,39 @@ const UserSettings: React.FC = () => {
     }, [token, loadSaved]);
 
     // While a login popup is open, wait for the browser extension to hand the
-    // auth token back via postMessage (see browser-extension/shim.js).
+    // auth token back via postMessage (see browser-extension/shim.js). A repeated
+    // "hello" handshake tells the shim which origin to deliver the token to; its
+    // "ready" reply doubles as presence detection for the extension.
     useEffect(() => {
         if (linkState !== "waiting") return;
         const onMessage = (e: MessageEvent) => {
             if (e.origin !== RUSTPLUS_LOGIN_ORIGIN) return;
-            const data = e.data as { source?: string; token?: string };
-            if (data?.source !== "rustplus-mono-link" || typeof data.token !== "string") return;
+            const data = e.data as { source?: string; token?: string; ready?: boolean };
+            if (data?.source !== "rustplus-mono-link") return;
+            if (data.ready) {
+                setExtLive(true);
+                setExtSeen(true);
+                localStorage.setItem(EXT_SEEN_KEY, String(Date.now()));
+                return;
+            }
+            if (typeof data.token !== "string") return;
             loginPopup.current?.close();
             completeLink(data.token);
         };
         window.addEventListener("message", onMessage);
+        const helloTimer = window.setInterval(() => {
+            loginPopup.current?.postMessage({ source: "rustplus-mono-link-hello" }, "*");
+        }, 700);
+        // No "ready" after a few seconds -> the extension is probably missing.
+        const hintTimer = window.setTimeout(() => setExtHint(true), 6000);
         // popup closed without logging in -> back to idle
         const closedPoll = window.setInterval(() => {
             if (loginPopup.current?.closed) setLinkState("idle");
         }, 1000);
         return () => {
             window.removeEventListener("message", onMessage);
+            window.clearInterval(helloTimer);
+            window.clearTimeout(hintTimer);
             window.clearInterval(closedPoll);
         };
     }, [linkState, completeLink]);
@@ -128,6 +151,8 @@ const UserSettings: React.FC = () => {
         }
         loginPopup.current = popup;
         setLinkError(null);
+        setExtLive(false);
+        setExtHint(false);
         setLinkState("waiting");
     };
 
@@ -231,8 +256,14 @@ const UserSettings: React.FC = () => {
                             </button>
                             <div className="cred-sub">
                                 Sign in through the popup — needs the one-time <strong>Rust+ Link</strong> browser
-                                extension (<code>browser-extension/</code> in the repo).
+                                extension (below).
                             </div>
+                            {linkState === "waiting" && extHint && !extLive && (
+                                <p className="settings-error">
+                                    Extension not detected in the login window — install it below and reopen the
+                                    popup, or paste the token manually.
+                                </p>
+                            )}
                             {linkState === "success" && (
                                 <div className="cred-sub">✔ Linked — credentials saved and listener started.</div>
                             )}
@@ -258,30 +289,56 @@ const UserSettings: React.FC = () => {
                                 </div>
                             )}
 
-                            <input
-                                id="cred-file-input"
-                                type="file"
-                                accept=".json"
-                                onChange={handleFileSelect}
-                                hidden
-                            />
-                            <label htmlFor="cred-file-input" className="dropzone">
-                                {selectedFile ? (
-                                    <>
-                                        <span className="dropzone-name">{selectedFile.name}</span>
-                                        <span className="dropzone-meta">{formatSize(selectedFile.size)} · click to change</span>
-                                    </>
-                                ) : (
-                                    <>
-                                        <span className="dropzone-name">{savedConfig ? "Replace config file" : "Select config file"}</span>
-                                        <span className="dropzone-meta">manual fallback: .json from rustplus.js fcm-register</span>
-                                    </>
-                                )}
-                            </label>
+                            <div className={`cred-status ${extLive || extSeen ? "saved" : "empty"}`}>
+                                <span className="cred-dot" />
+                                <div>
+                                    <strong>Rust+ Link extension</strong>
+                                    <div className="cred-sub">
+                                        {extLive
+                                            ? "Detected in the login popup ✔"
+                                            : extSeen
+                                                ? "Detected on an earlier link from this browser"
+                                                : "Not detected yet — it only runs on the Rust+ login page"}
+                                    </div>
+                                </div>
+                                <a className="ext-dl" href="/rustplus-link-extension.zip" download>
+                                    Download
+                                </a>
+                            </div>
+                            <div className="cred-sub">
+                                Install once: unzip → <code>chrome://extensions</code> → Developer mode →
+                                Load unpacked. Re-load it there after updates.
+                            </div>
 
-                            <button className="primary-btn" onClick={handleUpload} disabled={!selectedFile}>
-                                {savedConfig ? "Update Credentials" : "Upload Credentials"}
-                            </button>
+                            {/* Manual config.json upload — shelved in favor of the link flow,
+                                kept for debugging. */}
+                            <details className="advanced-tools">
+                                <summary>Advanced: manual credentials upload (debug)</summary>
+                                <input
+                                    id="cred-file-input"
+                                    type="file"
+                                    accept=".json"
+                                    onChange={handleFileSelect}
+                                    hidden
+                                />
+                                <label htmlFor="cred-file-input" className="dropzone">
+                                    {selectedFile ? (
+                                        <>
+                                            <span className="dropzone-name">{selectedFile.name}</span>
+                                            <span className="dropzone-meta">{formatSize(selectedFile.size)} · click to change</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <span className="dropzone-name">{savedConfig ? "Replace config file" : "Select config file"}</span>
+                                            <span className="dropzone-meta">manual fallback: .json from rustplus.js fcm-register</span>
+                                        </>
+                                    )}
+                                </label>
+
+                                <button className="primary-btn" onClick={handleUpload} disabled={!selectedFile}>
+                                    {savedConfig ? "Update Credentials" : "Upload Credentials"}
+                                </button>
+                            </details>
                         </section>
 
                         <section className="settings-card listener-card">
@@ -289,7 +346,7 @@ const UserSettings: React.FC = () => {
                                 <h3 className="listener-title">Notification Listener</h3>
                                 <div className="cred-sub">
                                     {!savedConfig
-                                        ? "Upload credentials to enable"
+                                        ? "Link Rust+ to enable"
                                         : listenState
                                             ? "Listening for pairings & alarms"
                                             : "Currently off"}

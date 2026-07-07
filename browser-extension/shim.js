@@ -19,6 +19,18 @@
     // and don't double-install if the script somehow runs twice.
     if (window.ReactNativeWebView) return;
 
+    // Handshake: the dashboard that opened this popup announces itself with a
+    // "hello" message. The browser stamps the true origin on that event, so the
+    // token can later be delivered to exactly that origin instead of "*".
+    // The "ready" reply doubles as presence detection for the dashboard UI.
+    let dashboardOrigin = null;
+    window.addEventListener("message", (e) => {
+        if (!window.opener || e.source !== window.opener) return;
+        if (!e.data || e.data.source !== "rustplus-mono-link-hello") return;
+        dashboardOrigin = e.origin;
+        window.opener.postMessage({ source: "rustplus-mono-link", ready: true }, dashboardOrigin);
+    });
+
     const showResult = (auth) => {
         const box = document.createElement("div");
         box.style.cssText =
@@ -34,7 +46,9 @@
 
         const note = document.createElement("p");
         note.textContent = window.opener
-            ? "The token was handed to your dashboard — this window can be closed."
+            ? dashboardOrigin
+                ? `The token was handed to ${dashboardOrigin} — if that is your dashboard, this window can be closed.`
+                : "The token was handed to the window that opened this popup — this window can be closed."
             : "This window wasn't opened by the dashboard, so the token could not be delivered automatically. Copy it below and paste it into User Settings → “paste token”.";
         inner.appendChild(note);
 
@@ -64,11 +78,11 @@
             if (!auth || typeof auth.Token !== "string" || auth.Token.length === 0) return;
 
             if (window.opener) {
-                // The dashboard validates event.origin (this page's origin) and the
-                // source marker before accepting the token.
+                // Deliver to the handshaken dashboard origin when known; "*" only
+                // as a fallback for dashboards that predate the handshake.
                 window.opener.postMessage(
                     { source: "rustplus-mono-link", token: auth.Token, steamId: auth.SteamId },
-                    "*"
+                    dashboardOrigin || "*"
                 );
             }
             showResult(auth);

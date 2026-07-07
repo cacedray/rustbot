@@ -22,9 +22,15 @@ Rust Companion API) server-side.
 
 Chrome / Edge / Brave:
 
-1. Open `chrome://extensions` (Edge: `edge://extensions`).
-2. Enable **Developer mode** (toggle, top right).
-3. Click **Load unpacked** and select this `browser-extension/` folder.
+1. Get the files: **User Settings → Rust+ Credentials → Download** on the
+   dashboard (serves `web/public/rustplus-link-extension.zip` — rebuild that zip
+   whenever this folder changes: `Compress-Archive -Path browser-extension\*
+   -DestinationPath web\public\rustplus-link-extension.zip -Force`), or use this
+   folder from a repo checkout directly.
+2. Open `chrome://extensions` (Edge: `edge://extensions`).
+3. Enable **Developer mode** (toggle, top right).
+4. Click **Load unpacked** and select the (unzipped) folder. After updating the
+   files, hit the reload icon on the extension card.
 
 Firefox 128+: `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on**
 → pick `manifest.json` (temporary add-ons are removed when Firefox closes).
@@ -47,8 +53,13 @@ directly instead of via the dashboard button), paste the token into the
 
 - The content script only runs on `companion-rust.facepunch.com` and only reacts
   to the login page's own token callback.
-- The token is posted to `window.opener` — i.e. to whichever page opened the login
-  popup. Start the flow from your own dashboard; don't complete Rust+ Steam logins
-  in popups opened by sites you don't trust while this extension is installed.
+- Since 1.1.0 the dashboard performs a handshake ("hello" → "ready"): the token is
+  delivered only to the browser-verified origin that initiated the handshake, and
+  the confirmation page names that origin. `"*"` delivery remains only as a
+  fallback for pre-handshake dashboards.
+- Residual risk: any page you visit could open the login popup and handshake as
+  itself. It gets a token only if you then complete a full Steam login inside that
+  popup — so treat unexpected Rust+ login popups as phishing and close them. The
+  confirmation page always shows who received the token.
 - The token is a Rust+ companion auth token (valid ~2 weeks). It is not your Steam
   password; the Steam login itself happens on steamcommunity.com as usual.
