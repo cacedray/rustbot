@@ -17,6 +17,12 @@ in-game events to Discord.
 | [`bm-gateway/`](bm-gateway/) | BattleMetrics gateway | Node.js (Express) | The stack's ONLY BattleMetrics egress: holds the BM token, enforces a global request budget, caches/dedupes (N bots on one server = 1 upstream roster call), trips a global ban-aware circuit breaker, and exposes a `/stats` request ledger. |
 | [`web/`](web/) | Dashboard | React 19 + Vite + TypeScript | User-facing dashboard + `/admin` panel (bots overview, BM ledger, runtime state) that talks to the backend. |
 
+Side piece: [`browser-extension/`](browser-extension/) — a tiny MV3 extension for the
+dashboard's per-user **Link with Rust+** Steam-login flow. It captures the auth token
+Facepunch only hands to the mobile app's WebView and gives it to the dashboard, which
+then registers FCM/Expo/Rust+ server-side (no more `fcm-register` CLI + config.json
+upload). See its [README](browser-extension/README.md).
+
 ## How they fit together
 
 ```
