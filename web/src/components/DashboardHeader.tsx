@@ -23,7 +23,7 @@ const Header: React.FC<HeaderProps> = ({ user, isBotSystemOn, handleLogOut }) =>
     const { isSystemAdmin } = useAuth();
     const navigate = useNavigate();
     return (
-        <header id="dashboard-header">
+        <header className="topbar">
             <div className="topbar-left">
                 <div className="logo-tile">R</div>
                 <span className="wordmark">Rustbot</span>

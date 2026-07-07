@@ -99,24 +99,25 @@ const Admin = () => {
   const counters = bm ? Object.entries(bm.counters) : [];
 
   return (
-    <div className="admin-page">
-      <header className="admin-header">
-        <div className="admin-title">
+    <div className="content">
+      <header className="topbar">
+        <div className="topbar-left">
           <div className="logo-tile">R</div>
           <span className="wordmark">Rustbot</span>
           <span className="admin-badge">Admin</span>
         </div>
-        <div className="admin-header-right">
+        <div className="user-controll">
           <span className="admin-refresh">
             {lastRefresh ? `updated ${fmtTime(lastRefresh)}` : "loading…"}
           </span>
-          <span className="admin-user">{user}</span>
-          <button className="admin-btn" onClick={() => navigate("/dashboard")}>
+          <span className="topbar-user">{user}</span>
+          <button className="ghost-btn" onClick={() => navigate("/dashboard")}>
             Back to Dashboard
           </button>
         </div>
       </header>
 
+      <main className="admin-page">
       {/* ---- BattleMetrics gateway ---- */}
       <section className="admin-panel">
         <h3>BattleMetrics gateway</h3>
@@ -351,6 +352,7 @@ const Admin = () => {
       <footer className="page-footer">
         <span>Rustbot · Rust+ bot hosting</span>
       </footer>
+      </main>
     </div>
   );
 };

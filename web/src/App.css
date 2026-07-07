@@ -68,8 +68,8 @@
   margin: 0;
 }
 
-/* ---------- Top bar (dashboard) ---------- */
-#dashboard-header {
+/* ---------- Top bar (dashboard + admin) ---------- */
+.topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -923,29 +923,16 @@
    alignment relies on the dashboard's per-column bt-* classes). */
 
 .admin-page {
-  width: min(1200px, 94vw);
-  min-height: 100vh;
+  width: 100%;
+  max-width: 1200px;
   box-sizing: border-box;
   margin: 0 auto;
-  padding: 24px 0 30px;
+  padding: 24px 24px 30px;
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 16px;
   color: var(--text-body);
-}
-
-.admin-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.admin-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 
 .admin-badge {
@@ -957,17 +944,6 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   padding: 2px 7px;
-}
-
-.admin-header-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.admin-user {
-  font-weight: 500;
-  font-size: var(--fs-base);
 }
 
 .admin-refresh {
@@ -1192,19 +1168,21 @@
     grid-template-columns: 1fr;
   }
   .admin-page {
-    width: auto;
     padding: 16px 14px 24px;
   }
 }
 
 @media screen and (max-width: 720px) {
-  #dashboard-header {
+  .topbar {
     padding: 10px 14px;
   }
   .page-main {
     padding: 20px 14px 24px;
   }
   #discord-invite span {
+    display: none;
+  }
+  .admin-refresh {
     display: none;
   }
   .user-controll {
