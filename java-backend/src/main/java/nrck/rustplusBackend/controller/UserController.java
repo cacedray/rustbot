@@ -1,6 +1,7 @@
 package nrck.rustplusBackend.controller;
 
 import nrck.rustplusBackend.model.RustPlusCredentials;
+import nrck.rustplusBackend.model.RustPlusLinkRequest;
 import nrck.rustplusBackend.service.UserService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -34,6 +35,11 @@ public class UserController {
     @PostMapping("/upCred")
     public ResponseEntity<String> uploadRustPlusCred(Authentication authentication, @RequestBody RustPlusCredentials credentials) {
         return userService.uploadCredentials(authentication, credentials);
+    }
+
+    @PostMapping("/linkRustPlus")
+    public ResponseEntity<String> linkRustPlus(Authentication authentication, @RequestBody RustPlusLinkRequest request) {
+        return userService.linkRustPlus(authentication, request.getAuthToken());
     }
 
     @GetMapping("/getCred")

@@ -1,7 +1,23 @@
 const express = require('express');
+const { registerRustPlusCredentials } = require('../../fcm/fcmRegister');
 
 module.exports = function (botManager) {
   const router = express.Router();
+
+  // Full `fcm-register` equivalent, driven by the dashboard "Link with Rust+" flow.
+  // Expects: { authToken } in body — the Rust+ auth token from the Steam login popup.
+  // Returns the rustplus.config.json-shaped credential blob (the backend persists it).
+  router.post('/fcmRegister', async (req, res) => {
+    const { authToken } = req.body;
+    if (!authToken) { return res.status(400).json({ error: 'authToken required' }); }
+    try {
+      const credentials = await registerRustPlusCredentials(authToken);
+      res.json(credentials);
+    } catch (err) {
+      res.status(500).json({ error: 'fcm register failed' });
+      console.log(err);
+    }
+  });
 
   router.post('/fcmListen', async (req, res) => {
     const { androidId, securityToken, userId } = req.body;
