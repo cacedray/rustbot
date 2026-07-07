@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import rustLogo from '../assets/rust.jpg';
 
 const Login: React.FC = () => {
   const [isRegister, setIsRegister] = useState(false);
@@ -55,10 +54,10 @@ const Login: React.FC = () => {
   };
 
   return (
-    <div className='content'>
+    <div className='content login-page'>
       <div id='login-header' className='login-spacing'>
-        <img id='login-img' src={rustLogo} alt="" />
-        <p className='rustFont'>RUSTBOT</p>
+        <div className='logo-tile lg'>R</div>
+        <p className='wordmark lg'>Rustbot</p>
       </div>
 
       <form onSubmit={handleSubmit}>
@@ -97,7 +96,7 @@ const Login: React.FC = () => {
           </>
         )}
         <button type="submit" disabled={loading}>{isRegister ? "Register" : "Log in"}</button>
-        {errorMessage && <p style={{ color: 'red' }}>{errorMessage}</p>}
+        {errorMessage && <p className='login-error'>{errorMessage}</p>}
       </form>
       <p className='login-register-switch'>
         {isRegister ? "Already got an Acc?" : "Dont have an Acc?"}

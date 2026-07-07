@@ -1,21 +1,21 @@
 .switch {
   position: relative;
-  width: 44px;
-  height: 24px;
-  border-radius: 999px;
+  width: 34px;
+  height: 19px;
+  border-radius: 10px; /* the one allowed pill shape */
   border: none;
   padding: 0;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.25s ease;
+  transition: background-color 0.2s ease;
 }
 
 .switch.on {
-  background-color: #2ea043;
+  background-color: var(--ok);
 }
 
 .switch.off {
-  background-color: #5a5a5a;
+  background-color: var(--bg-control);
 }
 
 .switch:disabled {
@@ -25,15 +25,16 @@
 
 .switch-knob {
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 18px;
-  height: 18px;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
-  background: #fff;
-  transition: transform 0.25s ease;
+  background: var(--text-muted);
+  transition: transform 0.2s ease, background-color 0.2s ease;
 }
 
 .switch.on .switch-knob {
-  transform: translateX(20px);
+  transform: translateX(15px);
+  background: #fff;
 }

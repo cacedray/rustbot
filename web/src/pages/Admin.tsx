@@ -10,7 +10,6 @@ import {
   getAdminOverview,
   getAdminRuntime,
 } from "../services/adminService";
-import rustLogo from "../assets/rust.jpg";
 
 const POLL_MS = 10000;
 
@@ -103,8 +102,9 @@ const Admin = () => {
     <div className="admin-page">
       <header className="admin-header">
         <div className="admin-title">
-          <img src={rustLogo} alt="" />
-          <span className="rustFont">ADMIN</span>
+          <div className="logo-tile">R</div>
+          <span className="wordmark">Rustbot</span>
+          <span className="admin-badge">Admin</span>
         </div>
         <div className="admin-header-right">
           <span className="admin-refresh">
@@ -347,6 +347,10 @@ const Admin = () => {
           )}
         </section>
       </div>
+
+      <footer className="page-footer">
+        <span>Rustbot · Rust+ bot hosting</span>
+      </footer>
     </div>
   );
 };

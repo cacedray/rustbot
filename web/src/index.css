@@ -1,61 +1,94 @@
-:root{
-  --darker-bg: #181818;
-  --primary-bg: #222;
-  --lighter-bg: #303030;
-  --text-color: #fff;
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
-  background-color: var(--primary-bg);
+/* ============================================================
+   Design tokens — single source of truth for the redesign.
+   Accent is reserved for the logo tile and primary/destructive
+   actions; everything else is neutral surfaces + text hierarchy.
+   ============================================================ */
+:root {
+  /* Surfaces */
+  --bg-page: #131416;
+  --bg-header: #17181b;          /* top bar, table headers, cards, modals */
+  --bg-raised: #1d1f22;          /* row hover, chips, inputs */
+  --bg-control: #2c2f33;         /* neutral buttons, toggle track (off) */
+  --bg-control-hover: #343940;
+  --bg-row-running: #1a2018;     /* subtle green tint for running rows */
+  --bg-row-running-hover: #20261d;
+
+  /* Borders */
+  --border: #26282c;             /* structural: tables, cards, modals */
+  --border-soft: #1d1f22;        /* row separators, footer rule */
+  --border-strong: #2c2f33;      /* inputs, chips */
+  --focus-ring: rgba(143, 148, 152, 0.35); /* neutral focus — never red */
+
+  /* Text */
+  --text-primary: #f2f0ed;
+  --text-body: #e8e6e3;
+  --text-secondary: #c9c7c3;
+  --text-muted: #8f9498;
+  --text-faint: #4a4e53;
+  --text-danger: #e0705c;        /* error copy (readable accent tint) */
+
+  /* Accent & semantic */
+  --accent: #cd412b;             /* logo + primary/destructive actions ONLY */
+  --accent-hover: #d94f37;
+  --ok: #3fbf6f;                 /* running: dot, status text, toggle-on */
+  --warn: #d9a53d;               /* admin-only banners/markers */
+  --discord: #5865f2;            /* Discord brand — icon color only */
+
+  /* Radius (pills: toggle only) */
+  --radius-sm: 4px;              /* buttons, chips, inputs, logo tile */
+  --radius-md: 6px;              /* tables, cards, modals */
+
+  /* Typography */
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fs-xs: 11.5px;               /* table column labels, footer, hints */
+  --fs-sm: 12.5px;               /* status text, counts, chips */
+  --fs-base: 13.5px;             /* cells, buttons, body */
+  --fs-md: 15px;                 /* section headings, wordmark */
+  --fs-lg: 18px;                 /* modal titles */
+
+  /* Layout */
+  --page-max: 960px;
+  --shadow-modal: 0 12px 40px rgba(0, 0, 0, 0.5);
+
+  color-scheme: dark;
+  background-color: var(--bg-page);
 }
 
 body, html {
   margin: 0;
   padding: 0;
-  height: 100%;
-  font-family: sans-serif;
-  color: var(--text-color);
+  min-height: 100%;
+  background-color: var(--bg-page);
+  color: var(--text-body);
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  -webkit-font-smoothing: antialiased;
 }
 
-form {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 10vh;
-  background-color: var(--lighter-bg);
-  padding: 24px;
-  border-radius: 8px;
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+button, input, select, textarea {
+  font-family: inherit;
 }
 
-input[type="password"], .login-text{
-  padding: 10px 14px;
-  border: none;
-  border-radius: 4px;
-  font-size: 1rem;
-  width: 220px;
+/* Neutral focus everywhere — never a red ring */
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
-button[type="submit"], .login-register-switch button{
-  padding: 10px 14px;
-  background-color: #f24c27;
-  color: #fff;
-  border: none;
-  border-radius: 4px;
-  font-size: 1rem;
-  cursor: pointer;
-  transition: background-color 0.2s ease-in-out;
+input:focus {
+  outline: none;
 }
 
-button[type="submit"]:hover, .login-register-switch button:hover {
-  background-color: #d93e1e;
+input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
-form p {
-  margin: 0;
-  font-size: 0.9rem;
-}
-
-.flex{
+.flex {
   display: flex;
   justify-self: center;
   align-items: center;

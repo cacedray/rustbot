@@ -46,6 +46,24 @@ export const uploadJson = async (jsonData: string, token: TOKEN): Promise<boolea
   }
 };
 
+/**
+ * Completes the "Link with Rust+" flow: sends the Steam-login auth token (captured
+ * by the browser extension) to the backend, which registers with FCM/Expo/Rust+
+ * via the node-bot, stores the credentials and (re)starts the FCM listener.
+ */
+export const linkRustPlus = async (authToken: string, token: TOKEN): Promise<boolean> => {
+  try {
+    const res = await authedFetch("/user/linkRustPlus", token, {
+      method: "POST",
+      body: JSON.stringify({ authToken }),
+    });
+    return res.ok;
+  } catch (err) {
+    console.error("Link Rust+ failed:", err);
+    return false;
+  }
+};
+
 export const savedJson = async (token: TOKEN): Promise<string> => {
   try {
     const res = await authedFetch("/user/getCred", token, { method: "GET" });

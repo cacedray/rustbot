@@ -1,5 +1,4 @@
 import Header from '../components/DashboardHeader';
-import BotForm from '../components/BotFrom';
 import BotTable from '../components/BotTable';
 import BotSettings from '../components/BotSettings';
 import { useBots } from '../context/BotsContext';
@@ -11,7 +10,7 @@ import { useEffect, useMemo } from 'react';
 const STATUS_POLL_MS = 5000;
 
 const Dashboard = () => {
-  const { bots, addBot, toggleBot, setSettingsState, setBots, setSystemStatus, systemStatus } = useBots();
+  const { bots, toggleBot, setSettingsState, setBots, setSystemStatus, systemStatus } = useBots();
   const { token, user, getBotsFromLogin, logout } = useAuth();
 
   useEffect(() => {
@@ -42,27 +41,31 @@ const Dashboard = () => {
   return (
     <div className='content'>
       <Header user={user} isBotSystemOn={systemStatus} handleLogOut={logout} />
-      <BotForm submit={addBot} />
-      <BotTable
-        title="My Bots"
-        bots={ownedBots}
-        toggleBot={toggleBot}
-        onOpenSettings={setSettingsState}
-        botSystemOn={systemStatus}
-        emptyMessage="You don't own any bots yet. Add one above."
-        showOwner={false}
-        showSettings
-      />
-      <BotTable
-        title="Shared With Me"
-        bots={sharedBots}
-        toggleBot={toggleBot}
-        onOpenSettings={setSettingsState}
-        botSystemOn={systemStatus}
-        emptyMessage="No bots have been shared with you."
-        showOwner
-        showSettings={false}
-      />
+      <main className="page-main">
+        <BotTable
+          title="My bots"
+          bots={ownedBots}
+          toggleBot={toggleBot}
+          onOpenSettings={setSettingsState}
+          botSystemOn={systemStatus}
+          emptyMessage="No bots yet — pair a server through Rust+ and it will show up here."
+          showOwner={false}
+          showSettings
+        />
+        <BotTable
+          title="Shared with me"
+          bots={sharedBots}
+          toggleBot={toggleBot}
+          onOpenSettings={setSettingsState}
+          botSystemOn={systemStatus}
+          emptyMessage="No bots have been shared with you."
+          showOwner
+          showSettings={false}
+        />
+        <footer className="page-footer">
+          <span>Rustbot · Rust+ bot hosting</span>
+        </footer>
+      </main>
       <BotSettings />
     </div>
   )
