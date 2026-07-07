@@ -31,7 +31,7 @@
         window.opener.postMessage({ source: "rustplus-mono-link", ready: true }, dashboardOrigin);
     });
 
-    const showResult = (auth) => {
+    const showResult = () => {
         const box = document.createElement("div");
         box.style.cssText =
             "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;" +
@@ -41,7 +41,7 @@
         inner.style.cssText = "max-width:560px;";
 
         const title = document.createElement("h2");
-        title.textContent = "Steam account linked ✔";
+        title.textContent = window.opener ? "Steam account linked ✔" : "Nothing was linked";
         inner.appendChild(title);
 
         const note = document.createElement("p");
@@ -49,19 +49,8 @@
             ? dashboardOrigin
                 ? `The token was handed to ${dashboardOrigin} — if that is your dashboard, this window can be closed.`
                 : "The token was handed to the window that opened this popup — this window can be closed."
-            : "This window wasn't opened by the dashboard, so the token could not be delivered automatically. Copy it below and paste it into User Settings → “paste token”.";
+            : "This window wasn't opened by the dashboard, so nothing was delivered. Close it and use the “Link with Rust+” button in your dashboard's user settings instead.";
         inner.appendChild(note);
-
-        const copyBtn = document.createElement("button");
-        copyBtn.textContent = "Copy token";
-        copyBtn.style.cssText =
-            "padding:8px 16px;border:0;border-radius:6px;background:#cd412b;color:#fff;cursor:pointer;font-size:14px;";
-        copyBtn.addEventListener("click", () => {
-            navigator.clipboard?.writeText(auth.Token).then(() => {
-                copyBtn.textContent = "Copied!";
-            });
-        });
-        inner.appendChild(copyBtn);
 
         box.appendChild(inner);
         document.body.replaceChildren(box);
@@ -85,7 +74,7 @@
                     dashboardOrigin || "*"
                 );
             }
-            showResult(auth);
+            showResult();
         },
     };
 })();

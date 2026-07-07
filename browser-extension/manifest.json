@@ -1,8 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Rust+ Link (rustplus-mono)",
-  "version": "1.1.0",
-  "description": "Hands the Rust+ auth token from the Facepunch Steam login to the rustplus-mono dashboard tab that opened the popup.",
+  "version": "1.2.0",
+  "description": "Hands the Rust+ auth token from the Facepunch Steam login to the Rustbot dashboard that opened the popup.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "content_scripts": [
     {
       "matches": ["https://companion-rust.facepunch.com/*"],

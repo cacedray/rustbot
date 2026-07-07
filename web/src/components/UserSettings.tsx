@@ -13,11 +13,10 @@ const RUSTPLUS_LOGIN_ORIGIN = "https://companion-rust.facepunch.com";
 // "installed" survives reloads. Purely informational — never trusted for logic.
 const EXT_SEEN_KEY = "rustplusLinkExtensionSeen";
 
-// Store-hosted alternative to our unpacked extension: shows the token after the
-// Steam login so it can be pasted into the manual field (it does not speak our
-// handshake, so one-click handoff only works with the bundled Rust+ Link).
-const CHROME_STORE_EXT_URL =
-    "https://chromewebstore.google.com/detail/rust-companion-authentica/idihpaljmebenfolkfibmdpefgcgcddd";
+// "Add to Chrome" appears once OUR extension is published to the Chrome Web
+// Store: set VITE_EXT_STORE_URL at build time, or hardcode the listing URL here
+// after publishing (see browser-extension/README.md).
+const EXT_STORE_URL = (import.meta.env.VITE_EXT_STORE_URL as string | undefined) || "";
 
 const UserSettings: React.FC = () => {
     const [open, setOpen] = useState(false);
@@ -32,7 +31,6 @@ const UserSettings: React.FC = () => {
     const [pairError, setPairError] = useState(false);
     const [linkState, setLinkState] = useState<LinkState>("idle");
     const [linkError, setLinkError] = useState<string | null>(null);
-    const [manualToken, setManualToken] = useState("");
     const [extSeen, setExtSeen] = useState<boolean>(() => !!localStorage.getItem(EXT_SEEN_KEY));
     const [extLive, setExtLive] = useState(false);
     const [extHint, setExtHint] = useState(false);
@@ -85,7 +83,6 @@ const UserSettings: React.FC = () => {
         setLinkState("registering");
         setLinkError(null);
         if (await linkRustPlus(authToken, token)) {
-            setManualToken("");
             setLinkState("success");
             await loadSaved();
         } else {
@@ -145,6 +142,8 @@ const UserSettings: React.FC = () => {
         setExtHint(false);
         setLinkState("waiting");
     };
+
+    const extActive = extLive || extSeen;
 
     return (
         <>
@@ -241,14 +240,9 @@ const UserSettings: React.FC = () => {
                                             ? "Re-link with Rust+ (Steam)"
                                             : "Link with Rust+ (Steam)"}
                             </button>
-                            <div className="cred-sub">
-                                Sign in through the popup — needs the one-time <strong>Rust+ Link</strong> browser
-                                extension (below).
-                            </div>
                             {linkState === "waiting" && extHint && !extLive && (
                                 <p className="settings-error">
-                                    Extension not detected in the login window — install it below and reopen the
-                                    popup, or paste the token manually.
+                                    Extension not detected — install it (below), then try again.
                                 </p>
                             )}
                             {linkState === "success" && (
@@ -257,57 +251,35 @@ const UserSettings: React.FC = () => {
                             {linkState === "error" && linkError && (
                                 <p className="settings-error">{linkError}</p>
                             )}
-                            {linkState !== "registering" && linkState !== "success" && (
-                                <div className="manual-token-row">
-                                    <input
-                                        className="manual-token-input"
-                                        type="text"
-                                        placeholder="…or paste a Rust+ auth token manually"
-                                        value={manualToken}
-                                        onChange={(e) => setManualToken(e.target.value)}
-                                    />
-                                    <button
-                                        className="primary-btn"
-                                        disabled={!manualToken.trim()}
-                                        onClick={() => completeLink(manualToken.trim())}
-                                    >
-                                        Use token
-                                    </button>
-                                </div>
-                            )}
 
-                            <div className={`cred-status ${extLive || extSeen ? "saved" : "empty"}`}>
+                            <div className={`cred-status ${extActive ? "saved" : "empty"}`}>
                                 <span className="cred-dot" />
-                                <div>
-                                    <strong>Rust+ Link extension</strong>
-                                    <div className="cred-sub">
-                                        {extLive
-                                            ? "Detected in the login popup ✔"
-                                            : extSeen
-                                                ? "Detected on an earlier link from this browser"
-                                                : "Not detected yet — it only runs on the Rust+ login page"}
-                                    </div>
-                                </div>
-                                <a
-                                    className="ext-dl"
-                                    href={CHROME_STORE_EXT_URL}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    title="Rust Companion Authenticator — shows the token after Steam login; paste it into the field above"
-                                >
-                                    Web Store
-                                </a>
-                                <a className="ext-dl" href="/rustplus-link-extension.zip" download>
-                                    Download
-                                </a>
+                                <strong>Rust+ Link extension</strong>
+                                <span className={`ext-state ${extActive ? "on" : "off"}`}>
+                                    {extActive ? "Active" : "Not active"}
+                                </span>
+                                {EXT_STORE_URL && !extActive && (
+                                    <a className="ext-dl" href={EXT_STORE_URL} target="_blank" rel="noreferrer">
+                                        Add to Chrome
+                                    </a>
+                                )}
                             </div>
-                            {!(extLive || extSeen) && (
-                                <div className="cred-sub">
-                                    <strong>Download</strong> (one-click linking): unzip →{" "}
-                                    <code>chrome://extensions</code> → Developer mode → Load unpacked.{" "}
-                                    <strong>Web Store</strong> (quick install): shows the token after the
-                                    Steam login — paste it into the field above.
-                                </div>
+                            {!extActive && (
+                                <details className="install-fold">
+                                    <summary>Manual install</summary>
+                                    <ol className="install-steps">
+                                        <li>
+                                            <a href="/rustplus-link-extension.zip" download>Download the extension</a>{" "}
+                                            and unzip it.
+                                        </li>
+                                        <li>
+                                            Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.
+                                        </li>
+                                        <li>
+                                            Click <strong>Load unpacked</strong> and pick the unzipped folder.
+                                        </li>
+                                    </ol>
+                                </details>
                             )}
                         </section>
 

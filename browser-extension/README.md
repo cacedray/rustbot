@@ -22,11 +22,11 @@ Rust Companion API) server-side.
 
 Chrome / Edge / Brave:
 
-1. Get the files: **User Settings → Rust+ Credentials → Download** on the
-   dashboard (serves `web/public/rustplus-link-extension.zip` — rebuild that zip
-   whenever this folder changes: `Compress-Archive -Path browser-extension\*
-   -DestinationPath web\public\rustplus-link-extension.zip -Force`), or use this
-   folder from a repo checkout directly.
+1. Get the files: **User Settings → Rust+ Credentials → Manual install →
+   Download the extension** (serves `web/public/rustplus-link-extension.zip` —
+   rebuild that zip whenever this folder changes: `Compress-Archive -Path
+   browser-extension\* -DestinationPath web\public\rustplus-link-extension.zip
+   -Force`), or use this folder from a repo checkout directly.
 2. Open `chrome://extensions` (Edge: `edge://extensions`).
 3. Enable **Developer mode** (toggle, top right).
 4. Click **Load unpacked** and select the (unzipped) folder. After updating the
@@ -35,8 +35,29 @@ Chrome / Edge / Brave:
 Firefox 128+: `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on**
 → pick `manifest.json` (temporary add-ons are removed when Firefox closes).
 
-No icons, no background worker, no permissions beyond running its content script
-on `companion-rust.facepunch.com`.
+No background worker, no permissions beyond running its content script on
+`companion-rust.facepunch.com`. Icons live in `icons/` (regenerate with the
+jimp script if the brand color changes).
+
+## Publish to the Chrome Web Store (own listing)
+
+One-time setup, then the dashboard's "Add to Chrome" button lights up:
+
+1. Register as a Chrome Web Store developer (one-time **$5**):
+   https://chrome.google.com/webstore/devconsole
+2. **New item** → upload `web/public/rustplus-link-extension.zip` (the same zip
+   the dashboard serves — it already contains manifest 1.2.x + icons).
+3. Listing: name "Rust+ Link", the description from the manifest, the 128px icon
+   is bundled; add one screenshot (the User Settings card works).
+4. Privacy tab: single purpose = "hand the Rust+ companion auth token from the
+   Facepunch login page to the user's own dashboard"; host permission
+   justification = the content script must run on companion-rust.facepunch.com
+   to receive the token callback; data use = no collection, token goes only to
+   the user's own dashboard window. No remote code.
+5. Submit for review (typically 1–3 days for a scope this small).
+6. After approval, point the dashboard at the listing: set `VITE_EXT_STORE_URL`
+   when building the web app, or hardcode `EXT_STORE_URL` in
+   `web/src/components/UserSettings.tsx`.
 
 ## Use
 
@@ -45,9 +66,9 @@ on `companion-rust.facepunch.com`.
 3. The popup confirms, the dashboard registers and stores your credentials, and
    the notification listener starts. Pair servers from the in-game menu as usual.
 
-If the popup shows a **Copy token** fallback (e.g. you opened the login page
-directly instead of via the dashboard button), paste the token into the
-"paste token" field in User Settings.
+The whole flow is background-only: no token copying, no config uploads. If the
+login page is opened directly (not via the dashboard button), the popup just
+says nothing was linked and points back to the dashboard.
 
 ## Security notes
 

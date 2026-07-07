@@ -522,30 +522,17 @@
   margin: 8px 0 10px;
 }
 
-.manual-token-row {
-  display: flex;
-  gap: 8px;
-  margin: 0 0 10px;
-}
-
-.manual-token-row .primary-btn {
-  width: auto;
-  padding: 0 12px;
-  flex-shrink: 0;
-}
-
-.manual-token-input {
-  flex: 1;
-  min-width: 0;
-  padding: 8px 10px;
-  background: var(--bg-page);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--text-body);
+/* Extension status row: [dot] label ......... Active/Not active [Add to Chrome] */
+.ext-state {
+  margin-left: auto;
   font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
 }
 
-/* Extension buttons inside the status row (first one pushes the group right) */
+.ext-state.on { color: var(--ok); }
+.ext-state.off { color: var(--text-muted); }
+
 .ext-dl {
   flex-shrink: 0;
   padding: 6px 12px;
@@ -558,12 +545,43 @@
   transition: background-color 0.15s;
 }
 
-.cred-status .ext-dl:first-of-type {
-  margin-left: auto;
-}
-
 .ext-dl:hover {
   background: var(--bg-control-hover);
+}
+
+/* Manual-install fallback, collapsed by default */
+.install-fold {
+  margin-top: 2px;
+}
+
+.install-fold summary {
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.install-fold summary:hover {
+  color: var(--text-secondary);
+}
+
+.install-fold[open] summary {
+  margin-bottom: 8px;
+}
+
+.install-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+
+.install-steps a {
+  color: var(--text-primary);
+  text-decoration: underline;
 }
 
 /* Listener row with compact toggle */
@@ -712,8 +730,7 @@
   cursor: not-allowed;
 }
 
-.bs-input::placeholder,
-.manual-token-input::placeholder {
+.bs-input::placeholder {
   color: var(--text-faint);
 }
 
