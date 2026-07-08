@@ -1219,7 +1219,9 @@ class RustPlusBot {
 		}
 	}
 
-	// Upkeep alerts from an existing scan (diffUpkeepAlerts ignores non-TC payloads).
+	// Upkeep alerts from an existing scan (diffUpkeepAlerts ignores non-TC
+	// payloads). Two tiers: crossing below 24h warns once, actually running OUT
+	// escalates once more — the base is decaying at that point.
 	applyUpkeepAlerts(monitors) {
 		if (!monitors || monitors.length === 0) return;
 		const { alerts, nextAlerted } = diffUpkeepAlerts(
@@ -1230,7 +1232,11 @@ class RustPlusBot {
 		);
 		this.upkeepAlerted = nextAlerted;
 		for (const a of alerts) {
-			this.sendTeamMessage("LOW UPKEEP " + a.name + " - " + a.message);
+			this.sendTeamMessage(
+				a.tier === "expired"
+					? "UPKEEP EXPIRED " + a.name + " - base is decaying, refill the TC!"
+					: "LOW UPKEEP " + a.name + " - " + a.message,
+			);
 		}
 	}
 

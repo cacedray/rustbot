@@ -37,27 +37,61 @@ function upkeepMessage(payload, itemName, now = nowSeconds()) {
 	return "Upkeep: " + time + (stock ? " | " + stock : "");
 }
 
-// Per-poll alert diff (mirrors vendingWatch): given the current TC monitors and the set
-// of monitor ids already alerted, return the monitors that just crossed to/below the
-// threshold and the next alerted-set. A monitor re-arms (can alert again) once it climbs
-// back above the threshold (e.g. after the TC is refilled).
+// Per-poll alert diff, two tiers per TC:
+//   "low"     — upkeep dropped to/below the threshold (default 24h)
+//   "expired" — upkeep ran OUT: the base is decaying right now
+// Each tier fires ONCE; a TC re-arms fully once it climbs back above the
+// threshold, and an expired TC that gets a small top-up (back under the
+// threshold but > 0) fires "low" again — that's a meaningful state change.
+//
+// State container: Map<id, "low"|"expired">. A legacy Set (the pre-escalation
+// shape, still what RustPlusBot seeds with) is accepted and read as all-"low".
+//
+// Edge cases handled deliberately:
+//   * payload null (entity-info timeout) -> keep the previous state untouched;
+//     lag must neither alert nor re-arm anything.
+//   * A decayed TC might report hasProtection=false instead of an expiry in the
+//     past — if an id we were tracking as low/expired stops looking like a TC
+//     while still answering, that IS the expiry.
 //   monitors: [{ id, name, payload }]
-//   -> { alerts: [{ id, name, payload, message }], nextAlerted: Set<string> }
+//   -> { alerts: [{ id, name, payload, tier, message }], nextAlerted: Map }
 function diffUpkeepAlerts(monitors, thresholdSecs, alerted, itemName, now = nowSeconds()) {
-	const next = new Set();
+	const prev =
+		alerted instanceof Map
+			? alerted
+			: new Map([...(alerted instanceof Set ? alerted : [])].map((id) => [String(id), "low"]));
+	const next = new Map();
 	const alerts = [];
-	const seen = alerted instanceof Set ? alerted : new Set();
 	for (const m of monitors || []) {
-		if (!m || !isToolCupboard(m.payload)) continue;
+		if (!m) continue;
 		const key = String(m.id);
-		const below = upkeepSecondsLeft(m.payload, now) <= thresholdSecs;
-		if (!below) continue; // above threshold -> drops out of next -> re-arms
-		next.add(key);
-		if (!seen.has(key)) {
+		const before = prev.get(key);
+
+		if (!m.payload) {
+			// Timeout/no answer: carry the state forward silently.
+			if (before) next.set(key, before);
+			continue;
+		}
+
+		let tier = null;
+		if (isToolCupboard(m.payload)) {
+			const left = upkeepSecondsLeft(m.payload, now);
+			if (left === 0) tier = "expired";
+			else if (left <= thresholdSecs) tier = "low";
+		} else if (before) {
+			// Previously a low/expired TC, still answering but no longer reporting
+			// protection -> it decayed out.
+			tier = "expired";
+		}
+
+		if (!tier) continue; // healthy (or never a TC) -> drops out -> re-arms
+		next.set(key, tier);
+		if (before !== tier) {
 			alerts.push({
 				id: m.id,
 				name: m.name,
 				payload: m.payload,
+				tier,
 				message: upkeepMessage(m.payload, itemName, now),
 			});
 		}

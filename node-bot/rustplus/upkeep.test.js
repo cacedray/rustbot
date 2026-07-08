@@ -108,3 +108,88 @@ test("diffUpkeepAlerts ignores non-TC payloads and bad input", () => {
 	assert.equal(r.nextAlerted.size, 0);
 	assert.deepEqual(diffUpkeepAlerts(null, 86400, new Set(), nameOf, NOW).alerts, []);
 });
+
+// --- expiry escalation (tier 2) ---
+
+test("running out of upkeep escalates: low fires, then expired fires once", () => {
+	const threshold = 86400;
+	// 1h left -> low
+	let r = diffUpkeepAlerts(
+		[{ id: "a", name: "Main TC", payload: tc(3600) }],
+		threshold, new Map(), nameOf, NOW,
+	);
+	assert.equal(r.alerts.length, 1);
+	assert.equal(r.alerts[0].tier, "low");
+	// ran out -> expired alert
+	r = diffUpkeepAlerts(
+		[{ id: "a", name: "Main TC", payload: tc(-10) }],
+		threshold, r.nextAlerted, nameOf, NOW,
+	);
+	assert.equal(r.alerts.length, 1);
+	assert.equal(r.alerts[0].tier, "expired");
+	// still expired -> silent
+	r = diffUpkeepAlerts(
+		[{ id: "a", name: "Main TC", payload: tc(-3600) }],
+		threshold, r.nextAlerted, nameOf, NOW,
+	);
+	assert.equal(r.alerts.length, 0);
+	assert.equal(r.nextAlerted.get("a"), "expired");
+});
+
+test("a small top-up after expiry re-alerts LOW; full refill re-arms everything", () => {
+	const threshold = 86400;
+	let r = diffUpkeepAlerts(
+		[{ id: "a", name: "Main TC", payload: tc(-10) }],
+		threshold, new Map([["a", "low"]]), nameOf, NOW,
+	);
+	assert.equal(r.alerts[0].tier, "expired");
+	// topped up to 2h -> still under threshold, but no longer decaying: LOW again
+	r = diffUpkeepAlerts(
+		[{ id: "a", name: "Main TC", payload: tc(7200) }],
+		threshold, r.nextAlerted, nameOf, NOW,
+	);
+	assert.equal(r.alerts.length, 1);
+	assert.equal(r.alerts[0].tier, "low");
+	// filled properly -> above threshold -> re-armed, no alert
+	r = diffUpkeepAlerts(
+		[{ id: "a", name: "Main TC", payload: tc(5 * 86400) }],
+		threshold, r.nextAlerted, nameOf, NOW,
+	);
+	assert.equal(r.alerts.length, 0);
+	assert.equal(r.nextAlerted.size, 0);
+});
+
+test("a tracked TC that stops reporting protection (decayed out) counts as expired", () => {
+	const r = diffUpkeepAlerts(
+		[{ id: "a", name: "Main TC", payload: { hasProtection: false, items: [] } }],
+		86400, new Map([["a", "low"]]), nameOf, NOW,
+	);
+	assert.equal(r.alerts.length, 1);
+	assert.equal(r.alerts[0].tier, "expired");
+	// but a box that was never a TC stays invisible
+	const r2 = diffUpkeepAlerts(
+		[{ id: "b", name: "Box", payload: { hasProtection: false, items: [] } }],
+		86400, new Map(), nameOf, NOW,
+	);
+	assert.equal(r2.alerts.length, 0);
+});
+
+test("an entity-info timeout neither alerts nor re-arms (state carried)", () => {
+	const prev = new Map([["a", "low"]]);
+	const r = diffUpkeepAlerts(
+		[{ id: "a", name: "Main TC", payload: null }],
+		86400, prev, nameOf, NOW,
+	);
+	assert.equal(r.alerts.length, 0);
+	assert.equal(r.nextAlerted.get("a"), "low", "lag must not re-arm the alert");
+});
+
+test("legacy Set state (pre-escalation) is read as all-low", () => {
+	// Still below threshold and previously alerted via the old Set shape -> silent.
+	const r = diffUpkeepAlerts(
+		[{ id: "a", name: "Main TC", payload: tc(3600) }],
+		86400, new Set(["a"]), nameOf, NOW,
+	);
+	assert.equal(r.alerts.length, 0);
+	assert.equal(r.nextAlerted.get("a"), "low");
+});
