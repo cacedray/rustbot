@@ -51,7 +51,7 @@ services:
     logging: *default-logging
     healthcheck:
       # temurin-alpine runtime: busybox wget (no curl)
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -77,7 +77,7 @@ services:
     restart: always
     logging: *default-logging
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:2266/healthz || exit 1"]
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:2266/healthz || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -108,7 +108,7 @@ services:
     restart: always
     logging: *default-logging
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:3000/stats || exit 1"]
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:3000/stats || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -130,7 +130,7 @@ services:
     logging: *default-logging
     healthcheck:
       # nginx:alpine: busybox wget
-      test: ["CMD-SHELL", "wget -qO- http://localhost:5173/ >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5173/ >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
