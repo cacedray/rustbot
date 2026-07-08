@@ -44,6 +44,9 @@ public class SecurityConfig {
                         .requestMatchers("/auth/**").permitAll()
                         .requestMatchers("/dev/**").permitAll()
                         .requestMatchers("/ws**").permitAll()
+                        // Liveness only (no details without auth) — for the compose
+                        // healthcheck and uptime monitors.
+                        .requestMatchers("/actuator/health").permitAll()
                         // Admin panel API — requires the "admin" authority
                         // (granted via ADMIN_USERS / StartupBootstrap).
                         .requestMatchers("/admin/**").hasAuthority("admin")

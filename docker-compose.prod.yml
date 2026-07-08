@@ -16,14 +16,29 @@
 #
 # Deploy:  docker compose -f docker-compose.prod.yml up -d --build
 
+# Log rotation for every service — without it docker's json-file logs grow
+# unbounded and a chatty bot can fill the disk.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   mongodb:
     image: mongo:7
     container_name: mongodb
     restart: always
+    logging: *default-logging
     volumes:
       - mongo_data:/data/db
     command: ["--bind_ip_all"]
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval \"db.adminCommand('ping')\" || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     # Internal only — backend reaches it via docker DNS. No host port (the box
     # already has bare-metal mongo on 27017 and the old stack used 27018).
 
@@ -33,6 +48,14 @@ services:
       dockerfile: dockerfile
     container_name: rustplusbackend
     restart: always
+    logging: *default-logging
+    healthcheck:
+      # temurin-alpine runtime: busybox wget (no curl)
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     environment:
       MONGODB_URI: mongodb://mongodb:27017/rustplusbot
       MONGODB_DATABASE: rustplusbot
@@ -52,6 +75,13 @@ services:
       dockerfile: dockerfile
     container_name: rustplusapp
     restart: always
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:2266/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     environment:
       BACKEND_URL: http://rustplusbackend:8080
       APPLICATION_PORT: "2266"
@@ -76,6 +106,13 @@ services:
       dockerfile: dockerfile
     container_name: bmgateway
     restart: always
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:3000/stats || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     environment:
       BATTLEMETRICS: ${BATTLEMETRICS}
       BM_MAX_RPM: ${BM_MAX_RPM:-25}
@@ -90,6 +127,14 @@ services:
       dockerfile: dockerfile
     container_name: rustplusweb
     restart: always
+    logging: *default-logging
+    healthcheck:
+      # nginx:alpine: busybox wget
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5173/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     environment:
       # nginx.conf.template renders /api and /ws proxies against this host.
       BACKEND_HOST: rustplusbackend

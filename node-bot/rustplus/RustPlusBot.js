@@ -216,8 +216,20 @@ class RustPlusBot {
 			if (res.response.info) {
 				this.serverInfo = res.response.info;
 				this.serverName = res.response.info.name;
-				this.botManager.sendNameUpdate(this.botId, this.serverName);
+				this.pushServerName();
 			}
+		});
+	}
+
+	// Right after a container start the backend re-pushes bots BEFORE our own
+	// backend login has finished, so the first name push can fail soft — retry a
+	// few times instead of leaving the dashboard name stale until the next boot.
+	pushServerName(attempt = 0) {
+		Promise.resolve(
+			this.botManager.sendNameUpdate(this.botId, this.serverName),
+		).then((ok) => {
+			if (ok || attempt >= 3) return;
+			setTimeout(() => this.pushServerName(attempt + 1), 15000);
 		});
 	}
 

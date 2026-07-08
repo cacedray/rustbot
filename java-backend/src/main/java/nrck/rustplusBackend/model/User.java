@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -18,6 +19,10 @@ public class User {
     public String id;
     @JsonIgnore
     public String credId;
+    // Looked up on EVERY authenticated request (JWT subject -> user). Non-unique
+    // index on purpose: uniqueness is enforced at registration (existsByUsername),
+    // and a unique index would brick startup if legacy data ever held a duplicate.
+    @Indexed
     public String username;
     public String password;
     public String steamId;

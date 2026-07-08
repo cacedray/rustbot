@@ -220,7 +220,7 @@ class BotManager {
 	}
 
 	sendNameUpdate(botId, newName) {
-		this.rest.sendNameUpdate(botId, newName);
+		return this.rest.sendNameUpdate(botId, newName);
 	}
 
 	// FCM listener control. `desired` "on"/"off" is explicit and idempotent — the

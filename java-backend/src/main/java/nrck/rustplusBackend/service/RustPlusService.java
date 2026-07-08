@@ -217,6 +217,24 @@ public class RustPlusService {
                 .anyMatch(a -> "admin".equals(a.getAuthority()));
     }
 
+    // The node-bot's service account (see StartupBootstrap) — it operates on ANY
+    // bot (device maintenance, wipe purges, FCM routing), so it bypasses the
+    // per-bot access check below.
+    private boolean isServiceAccount(UsrDetails usrDetails) {
+        return "server".equals(usrDetails.getUsername());
+    }
+
+    // Access gate for the bot-scoped data endpoints (devices/wipe state/tracked
+    // players/name/channel): service account, admins, and users with bot access.
+    // Before this, ANY authenticated user could read/write any bot's data by id.
+    private Optional<RustPlusBot> botForServiceOrAccess(Authentication auth, String botId) {
+        UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
+        return botRepository.findById(botId)
+                .filter(bot -> isServiceAccount(usrDetails)
+                        || isAdmin(usrDetails)
+                        || bot.hasAccess(usrDetails.usrId()));
+    }
+
     private Optional<RustPlusBot> isBotOwner(Authentication auth, String botId) {
         UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
         return botRepository.findById(botId).filter(bot -> bot.isBotOwner(usrDetails.usrId()));
@@ -298,71 +316,71 @@ public class RustPlusService {
     }
 
     public ResponseEntity<String> addDevice(Authentication authentication, String botId, RustDevice device) {
-        return botRepository.findById(botId).map(bot -> {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
             bot.addDevice(device);
             botRepository.save(bot);
             return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.notFound().build());
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     public ResponseEntity<?> getDevices(Authentication authentication, String botId) {
-        return botRepository.findById(botId)
+        return botForServiceOrAccess(authentication, botId)
                 .map(bot -> ResponseEntity.ok(bot.getDevices()))
-                .orElseGet(() -> ResponseEntity.notFound().build());
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     public ResponseEntity<String> removeDevice(Authentication authentication, String botId, String deviceId) {
-        return botRepository.findById(botId).map(bot -> {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
             String removed = bot.removeDevice(deviceId);
             if (removed == null) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body("no such device");
             }
             botRepository.save(bot);
             return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.notFound().build());
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     // Wipe cleanup: the node-bot detected a map wipe and every stored entity id is dead.
     public ResponseEntity<String> clearDevices(Authentication authentication, String botId) {
-        return botRepository.findById(botId).map(bot -> {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
             bot.clearDevices();
             botRepository.save(bot);
             return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.notFound().build());
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     public ResponseEntity<?> getWipeState(Authentication authentication, String botId) {
-        return botRepository.findById(botId)
+        return botForServiceOrAccess(authentication, botId)
                 .map(bot -> ResponseEntity.ok(
                         bot.getWipeState() == null ? new HashMap<String, String>() : bot.getWipeState()))
-                .orElseGet(() -> ResponseEntity.notFound().build());
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     // Full-set replace of the wipe fingerprint (wipeTime/seed/mapSize) — the node-bot
     // owns the values and pushes them after every baseline/wipe.
     public ResponseEntity<String> setWipeState(Authentication authentication, String botId, HashMap<String, String> wipeState) {
-        return botRepository.findById(botId).map(bot -> {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
             bot.setWipeState(wipeState == null ? new HashMap<>() : wipeState);
             botRepository.save(bot);
             return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.notFound().build());
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     public ResponseEntity<?> getTrackedPlayers(Authentication authentication, String botId) {
-        return botRepository.findById(botId)
+        return botForServiceOrAccess(authentication, botId)
                 .map(bot -> ResponseEntity.ok(
                         bot.getTrackedPlayers() == null ? new HashMap<String, String>() : bot.getTrackedPlayers()))
-                .orElseGet(() -> ResponseEntity.notFound().build());
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     // Full-set replace of this bot's tracked players (BM playerId -> name); the node-bot
     // tracker owns the list and pushes the whole map on every change.
     public ResponseEntity<String> setTrackedPlayers(Authentication authentication, String botId, HashMap<String, String> trackedPlayers) {
-        return botRepository.findById(botId).map(bot -> {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
             bot.setTrackedPlayers(trackedPlayers == null ? new HashMap<>() : trackedPlayers);
             botRepository.save(bot);
             return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.notFound().build());
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     //Update All
@@ -397,15 +415,20 @@ public class RustPlusService {
     }
 
     public ResponseEntity<?> updateServerName(Authentication authentication, String botId, String serverName) {
-        return botRepository.findById(botId).map(bot -> {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
             bot.updateServername(serverName);
             botRepository.save(bot);
             webSocketUpdate();
             return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.notFound().build());
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
-    public ResponseEntity<?> getIdByServerIpAndUserId(String serverIp, String userId) {
+    // FCM routing (alarm/pairing -> which bot): resolves ARBITRARY users' bots, so
+    // only the node-bot's service account may call it.
+    public ResponseEntity<?> getIdByServerIpAndUserId(Authentication authentication, String serverIp, String userId) {
+        if (!isServiceAccount((UsrDetails) authentication.getPrincipal())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return userRepository.findById(userId).map(user -> {
             String botId = accessibleBots(userId).stream()
                     .filter(bot -> bot.getIp().equals(serverIp))
@@ -416,12 +439,12 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.notFound().build());
     }
 
-    public ResponseEntity<String> addDiscordChannel(String botId, String discordChannelId) {
-        return botRepository.findById(botId).map(bot -> {
+    public ResponseEntity<String> addDiscordChannel(Authentication authentication, String botId, String discordChannelId) {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
             bot.setDiscordChannelId(discordChannelId);
             botRepository.save(bot);
             return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.notFound().build());
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     // Source of truth for the running set is the persisted `running` flag (#8): the

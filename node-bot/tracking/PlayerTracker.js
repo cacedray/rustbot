@@ -4,6 +4,7 @@ const {
 	deserializeTracked,
 } = require("../rustplus/trackedPlayersStore.js");
 const { searchTerm, pickMatch } = require("./playerMatch.js");
+const { makeLog } = require("../util/log.js");
 const { parseOnlineSet, diffOnline } = require("./bmPoll.js");
 const { createGatewayClient } = require("./gatewayClient.js");
 
@@ -42,6 +43,7 @@ class PlayerTracker {
 	// `bmClient` is injectable for tests; defaults to the real gateway client.
 	constructor(rustbot, bmClient = null) {
 		this.rustbot = rustbot;
+		this.log = makeLog("tracker").child(rustbot.botId);
 		this.gatewayUrl = process.env.BM_GATEWAY_URL || "";
 		this.bm = bmClient || createGatewayClient(this.gatewayUrl);
 		this.bmServerId = null; // resolved BM server id for this bot's server
@@ -83,7 +85,7 @@ class PlayerTracker {
 		}
 		if (res.ok) {
 			if (this.bmBlockKind) {
-				console.log("[tracker] BattleMetrics reachable again");
+				this.log.info("BattleMetrics reachable again");
 				this.bmBlockKind = null;
 			}
 			return res.body;
@@ -104,8 +106,8 @@ class PlayerTracker {
 	_setBlock(kind, until, detail) {
 		this.bmBlockedUntil = until;
 		if (kind !== this.bmBlockKind) {
-			console.log(
-				`[tracker] BattleMetrics blocked (${kind}): ${detail}; quiet for ${Math.max(1, Math.round((until - Date.now()) / 60000))}m`,
+			this.log.info(
+				`BattleMetrics blocked (${kind}): ${detail}; quiet for ${Math.max(1, Math.round((until - Date.now()) / 60000))}m`,
 			);
 			this.bmBlockKind = kind;
 		}
@@ -128,13 +130,13 @@ class PlayerTracker {
 	// names render correctly there even when in-game shows them as "?". Discord can also
 	// carry a longer variant (e.g. more candidates) than the cramped in-game line.
 	reply(game, discord) {
-		console.log("[tracker] reply:", game);
+		this.log.info("reply:", game);
 		this.rustbot.replyDual(
 			game,
 			discord === undefined ? game : discord,
 			(resp) => {
 				const err = resp && resp.response && resp.response.error;
-				if (err) console.log("[tracker] chat send rejected:", JSON.stringify(err));
+				if (err) this.log.info("chat send rejected:", JSON.stringify(err));
 			},
 		);
 	}
@@ -143,7 +145,7 @@ class PlayerTracker {
 	// persisted tracked list, then polls.
 	async start() {
 		if (!this.gatewayUrl) {
-			console.log("[tracker] no BM_GATEWAY_URL set; tracking disabled");
+			this.log.info("no BM_GATEWAY_URL set; tracking disabled");
 			return;
 		}
 		await this.resolveServer();
@@ -156,11 +158,22 @@ class PlayerTracker {
 	// (one roster read, not one call per player) so the next poll only announces
 	// genuine transitions. Best-effort: any failure just leaves the list empty or
 	// unseeded (tracking still works, it just didn't survive / seeds on first poll).
-	async load() {
+	async load(attempt = 0) {
 		try {
 			const stored = await this.rustbot.botManager.getTrackedPlayers(
 				this.rustbot.botId,
 			);
+			if (stored === undefined) {
+				// Backend-token race right after a container start: the backend pushes
+				// this bot before OUR backend login has landed. Retry instead of
+				// silently starting with an empty list until the next restart.
+				if (attempt < 5) {
+					setTimeout(() => this.load(attempt + 1), 20000);
+				} else {
+					this.log.warn("tracked-player reload gave up (backend unreachable)");
+				}
+				return;
+			}
 			const entries = deserializeTracked(stored);
 			if (!entries.length) return;
 			const onlineSet = await this.fetchOnlineSet();
@@ -169,12 +182,12 @@ class PlayerTracker {
 				this.tracked.set(id, { name, online });
 			}
 			this.stateSeeded = onlineSet !== null;
-			console.log(
-				`[tracker] reloaded ${entries.length} tracked player(s) from backend` +
+			this.log.info(
+				`reloaded ${entries.length} tracked player(s) from backend` +
 					(onlineSet ? "" : " (online state pending — BM unavailable)"),
 			);
 		} catch (err) {
-			console.log("[tracker] failed to reload tracked players:", err.message);
+			this.log.info("failed to reload tracked players:", err.message);
 		}
 	}
 
@@ -195,7 +208,7 @@ class PlayerTracker {
 				serializeTracked(this.tracked),
 			);
 		} catch (err) {
-			console.log("[tracker] failed to persist tracked players:", err.message);
+			this.log.info("failed to persist tracked players:", err.message);
 		}
 	}
 
@@ -238,8 +251,8 @@ class PlayerTracker {
 		}
 
 		if (this.bmBlocked()) return; // failed because the API is blocked, not missing
-		console.log(
-			`[tracker] no BattleMetrics server found for ${ip}` +
+		this.log.info(
+			`no BattleMetrics server found for ${ip}` +
 				(name ? ` / "${name}"` : "") +
 				"; tracking unavailable",
 		);
@@ -247,8 +260,8 @@ class PlayerTracker {
 
 	useResolvedServer(srv, how) {
 		this.bmServerId = srv.id;
-		console.log(
-			`[tracker] resolved BM server ${srv.id} (${srv.attributes.name}) via ${how}`,
+		this.log.info(
+			`resolved BM server ${srv.id} (${srv.attributes.name}) via ${how}`,
 		);
 	}
 
@@ -427,8 +440,8 @@ class PlayerTracker {
 		}
 
 		const res = await this.resolvePlayer(arg);
-		console.log(
-			`[tracker] !track ${JSON.stringify(arg)} bmServerId=${this.bmServerId} ->`,
+		this.log.info(
+			`!track ${JSON.stringify(arg)} bmServerId=${this.bmServerId} ->`,
 			JSON.stringify(res),
 		);
 		if (!res.ok) {

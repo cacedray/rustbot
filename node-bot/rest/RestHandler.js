@@ -58,6 +58,16 @@ class RestHandler {
 				res.status(500).json({ error: "stats failed" });
 			}
 		});
+		// Liveness for the compose healthcheck / uptime monitors: cheap fields only.
+		this.app.get("/healthz", (req, res) => {
+			res.json({
+				ok: true,
+				uptimeSec: Math.floor(process.uptime()),
+				backendConnected: !!this.token,
+				bots: this.botManager.getStatus().length,
+				fcmConnections: Object.keys(this.botManager.fcmConnections).length,
+			});
+		});
 	}
 
 	startListen(port) {

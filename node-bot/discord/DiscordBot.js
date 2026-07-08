@@ -1,5 +1,7 @@
 require("dotenv").config();
 const DiscordBotCommands = require("./commands/DiscordBotCommands.js");
+const { makeLog } = require("../util/log.js");
+const log = makeLog("discord");
 const {
 	toApplicationCommands,
 	buildInGameCommand,
@@ -35,10 +37,10 @@ class DiscordBot {
 		this.client.application.commands
 			.set(commands)
 			.then(() =>
-				console.log(`Registered ${commands.length} Discord slash commands`),
+				log.info(`Registered ${commands.length} Discord slash commands`),
 			)
 			.catch((err) =>
-				console.log("Failed to register slash commands:", err.message),
+				log.info("Failed to register slash commands:", err.message),
 			);
 	}
 
@@ -57,7 +59,7 @@ class DiscordBot {
 							"This channel isn't linked to a Rust server. Bind it first with `!bind <serverName>`.",
 						ephemeral: true,
 					})
-					.catch((err) => console.log("interaction reply failed:", err.message));
+					.catch((err) => log.info("interaction reply failed:", err.message));
 				return;
 			}
 
@@ -77,13 +79,13 @@ class DiscordBot {
 					content: `Running \`${command}\` — the result posts in this channel.`,
 					ephemeral: true,
 				})
-				.catch((err) => console.log("interaction reply failed:", err.message));
+				.catch((err) => log.info("interaction reply failed:", err.message));
 		});
 	}
 
 	listenToMessages() {
 		this.client.on("messageCreate", (message) => {
-			console.log("Message received:", message.content);
+			log.info("Message received:", message.content);
 			if (message.author.bot) return; // ignore our own + other bots
 
 			// Plain chat (no leading "!") → relay into the bound bot's team chat so
@@ -98,7 +100,7 @@ class DiscordBot {
 				return;
 			}
 
-			console.log("Processing command:", message.content);
+			log.info("Processing command:", message.content);
 			const args = message.content.slice(1).trim().split(/ +/);
 
 			// Discord admin commands (pairAccount / bind / switch / test)
@@ -162,10 +164,10 @@ class DiscordBot {
 			const msg = await channel.send({ embeds: [embed] });
 			this.statusMessages.set(channelId, msg.id);
 			msg.pin().catch((err) =>
-				console.log("Could not pin status panel (need Manage Messages?):", err.message),
+				log.info("Could not pin status panel (need Manage Messages?):", err.message),
 			);
 		} catch (err) {
-			console.log("updateStatusPanel failed:", err.message);
+			log.info("updateStatusPanel failed:", err.message);
 		}
 	}
 
@@ -176,7 +178,7 @@ class DiscordBot {
 				channel.send(message);
 			})
 			.catch((err) => {
-				console.log("Error sending message to bound channel:", err);
+				log.info("Error sending message to bound channel:", err);
 			});
 	}
 }

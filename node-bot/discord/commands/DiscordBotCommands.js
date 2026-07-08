@@ -46,7 +46,7 @@ class DiscordBotCommands {
 				ch.send(content);
 			})
 			.catch((err) => {
-				console.log("Error sending message:", err);
+				log.info("Error sending message:", err);
 			});
 	}
 
@@ -87,7 +87,7 @@ class DiscordBotCommands {
 				);
 			})
 			.catch((err) => {
-				console.log("pairAccount failed:", err);
+				log.info("pairAccount failed:", err);
 				this.sendMessage(
 					"Could not link account. Please try again in a moment.",
 					message,
@@ -143,7 +143,7 @@ class DiscordBotCommands {
 				);
 			})
 			.catch((err) => {
-				console.log("bind failed:", err);
+				log.info("bind failed:", err);
 				this.sendMessage(
 					"Could not bind to server. Please try again in a moment.",
 					message,
