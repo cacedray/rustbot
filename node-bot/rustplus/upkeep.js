@@ -27,12 +27,19 @@ function upkeepSecondsLeft(payload, now = nowSeconds()) {
 
 // One team-chat line for a TC: time left + non-empty stock. `itemName(id)` resolves
 // item ids to display names (injected so this stays pure); falls back to the raw id.
+// The payload lists SLOTS, so quantities are summed per item first — two stacks of
+// 1000 frags read "Metal Fragments 2000", not "Metal Fragments 1000, Metal
+// Fragments 1000". First-seen slot order is kept.
 function upkeepMessage(payload, itemName, now = nowSeconds()) {
 	const left = upkeepSecondsLeft(payload, now);
 	const time = left > 0 ? formatDuration(left * 1000) + " left" : "EXPIRED";
-	const stock = ((payload && payload.items) || [])
-		.filter((i) => i && Number(i.quantity) > 0)
-		.map((i) => (itemName ? itemName(i.itemId) : i.itemId) + " " + i.quantity)
+	const totals = new Map(); // itemId -> summed quantity
+	for (const i of (payload && payload.items) || []) {
+		if (!i || !(Number(i.quantity) > 0)) continue;
+		totals.set(i.itemId, (totals.get(i.itemId) || 0) + Number(i.quantity));
+	}
+	const stock = [...totals]
+		.map(([id, qty]) => (itemName ? itemName(id) : id) + " " + qty)
 		.join(", ");
 	return "Upkeep: " + time + (stock ? " | " + stock : "");
 }

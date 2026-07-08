@@ -193,3 +193,16 @@ test("legacy Set state (pre-escalation) is read as all-low", () => {
 	assert.equal(r.alerts.length, 0);
 	assert.equal(r.nextAlerted.get("a"), "low");
 });
+
+test("upkeepMessage sums multiple slots of the same item", () => {
+	const payload = tc(3600, [
+		{ itemId: 3, quantity: 1000 },
+		{ itemId: 1, quantity: 500 },
+		{ itemId: 3, quantity: 1000 }, // second frags stack -> summed, not repeated
+		{ itemId: 3, quantity: 0 }, // empty slot ignored
+	]);
+	assert.equal(
+		upkeepMessage(payload, nameOf, NOW),
+		"Upkeep: 1h 0m left | Metal Fragments 2000, Wood 500",
+	);
+});
