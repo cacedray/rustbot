@@ -10,13 +10,11 @@ class StatusSocket {
     }
 
     setup() {
+        // Push the current status to every fresh connection. (A server-level
+        // "message" handler used to sit here too — WS.Server never emits that
+        // event, only individual sockets do, so it was dead code.)
         const self = this
         this.wss.on('connection', function connection(ws) {
-            const message = JSON.stringify(self.botManager.getCurrentStatus())
-            ws.send(message)
-        })
-
-        this.wss.on("message", function connection(ws) {
             const message = JSON.stringify(self.botManager.getCurrentStatus())
             ws.send(message)
         })

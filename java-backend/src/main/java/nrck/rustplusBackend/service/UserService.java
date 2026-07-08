@@ -10,6 +10,8 @@ import nrck.rustplusBackend.model.User;
 import nrck.rustplusBackend.repo.RustPlusCredentialsRepository;
 import nrck.rustplusBackend.repo.UserRepository;
 import org.bson.types.ObjectId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -23,6 +25,8 @@ import java.util.Optional;
 
 @Service
 public class UserService {
+
+    private static final Logger log = LoggerFactory.getLogger(UserService.class);
 
     private final BackendConfig.BotConfig botConfig;
     private final RestTemplate restTemplate;
@@ -205,7 +209,7 @@ public class UserService {
                             new FCMCredentials(credentials, user.getId(), "on"), String.class);
                     cacheService.addFcmUser(user.getId());
                 } catch (RestClientException e) {
-                    System.err.println("FCM listener restore failed for " + user.getUsername());
+                    log.warn("FCM listener restore failed for {}: {}", user.getUsername(), e.getMessage());
                 }
             });
         });

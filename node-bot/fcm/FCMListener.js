@@ -1,4 +1,7 @@
 const PushReceiverClient = require("@liamcottle/push-receiver/src/client");
+const { makeLog } = require("../util/log.js");
+
+const log = makeLog("fcm");
 
 class FCMListener {
 	constructor(botmanager) {
@@ -10,22 +13,19 @@ class FCMListener {
 		const client = new PushReceiverClient(androidId, securityToken, []);
 
 		client.on("ON_DATA_RECEIVED", (data) => {
-			this.handeFCMEvents(data, userId);
-		});
-
-		client.on("ON_CONNECTED", () => {
-			//console.log("Connected to FCM successfully!");
+			this.handleFCMEvents(data, userId);
 		});
 
 		client.on("ON_ERROR", (err) => {
-			//console.error("FCM error:", err);
+			log.warn(`push connection error (user ${userId}):`, err && err.message);
 		});
 
 		await client.connect();
+		log.info(`listening for user ${userId}`);
 		return client;
 	}
 
-	handeFCMEvents(data, userId) {
+	handleFCMEvents(data, userId) {
 		const appDataMap = Object.fromEntries(
 			data.appData.map((item) => [item.key, item.value]),
 		);
@@ -53,7 +53,7 @@ class FCMListener {
 		try {
 			body = JSON.parse(appDataMap["body"]);
 		} catch (err) {
-			console.log("FCM pairing body unparsable:", err.message);
+			log.warn("pairing body unparsable:", err.message);
 			return;
 		}
 
@@ -75,7 +75,7 @@ class FCMListener {
 		try {
 			bodyJson = JSON.parse(appDataMap["body"]);
 		} catch (err) {
-			console.log("FCM alarm body unparsable:", err.message);
+			log.warn("alarm body unparsable:", err.message);
 			return;
 		}
 		this.botmanager.sendAlarm(

@@ -1,5 +1,6 @@
 const { seedIds, diffMarkers, oilRigCalls } = require("../rustplus/markerDiff.js");
 const { isOffMap } = require("../rustplus/mapCoords.js");
+const { makeLog } = require("../util/log.js");
 
 // ONE map-marker poller per GAME SERVER (key ip:port), shared by every bot on
 // it. Before this, N bots on the same server each ran their own 1/s
@@ -33,6 +34,7 @@ class MarkerFeed {
 
 	constructor(serverKey) {
 		this.serverKey = serverKey;
+		this.log = makeLog("feed").child(serverKey);
 		this.subscribers = new Set(); // RustPlusBot instances
 		this.markerIds = new Set(); // known marker ids (all types, like the old per-bot set)
 		this.heliMarker = null;
@@ -136,7 +138,7 @@ class MarkerFeed {
 		try {
 			bot.rustplus.getMapMarkers((message) => this.handleMarkers(message));
 		} catch (err) {
-			console.log(`[feed ${this.serverKey}] marker poll failed:`, err.message);
+			this.log.warn("marker poll failed:", err.message);
 		}
 	}
 
@@ -201,7 +203,7 @@ class MarkerFeed {
 			try {
 				sub.onFeedMarkers(this.latestMarkers);
 			} catch (err) {
-				console.log(`[feed ${this.serverKey}] onFeedMarkers failed:`, err.message);
+				this.log.warn("onFeedMarkers failed:", err.message);
 			}
 		}
 
@@ -242,7 +244,7 @@ class MarkerFeed {
 			try {
 				sub.onFeedEvent(event);
 			} catch (err) {
-				console.log(`[feed ${this.serverKey}] onFeedEvent failed:`, err.message);
+				this.log.warn("onFeedEvent failed:", err.message);
 			}
 		}
 	}

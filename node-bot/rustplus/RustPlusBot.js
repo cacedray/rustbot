@@ -26,6 +26,8 @@ const { shouldSend } = require("./outboundGate.js");
 const { splitForChat } = require("./chatSplit.js");
 const { markerPosition, isOffMap } = require("./mapCoords.js");
 const { diffTeamPresence } = require("./teamPresence.js");
+const { specificOrders, direktOrders, findOptions } = require("./shopLookup.js");
+const { makeLog } = require("../util/log.js");
 const { clearInterval } = require("timers");
 const itemPath = "./rustItems.json";
 const paymentPath = "./paymentIds.json";
@@ -80,26 +82,43 @@ class RustPlusBot {
 		this.playerToken = playerToken;
 		this.botManager = botManager;
 		this.discordChannel = discordChannelId;
+		this.log = makeLog("bot").child(botId);
 		// Server-global map events (heli/cargo/vending/oil) come from the shared
 		// per-server feed — one marker poll per GAME SERVER, not per bot.
 		this.feed =
 			botManager && botManager.getMarkerFeed
 				? botManager.getMarkerFeed(`${server}:${port}`)
 				: null;
-		this.rustplus = new RustPlus(server, port, playerId, playerToken);
+		// The tracker survives reconnects (only the socket is rebuilt below).
+		this.playerTracker = new PlayerTracker(this);
+		this.initConnection();
+	}
 
+	// The ONE place a Rust+ socket + its handlers get built — the constructor and
+	// the reconnect path used to carry separate copies of this block, and they had
+	// already drifted once (only one of them guarded connect()).
+	initConnection() {
+		this.lastConnectAttempt = Date.now();
+		this.rustplus = new RustPlus(
+			this.server,
+			this.port,
+			this.playerId,
+			this.playerToken,
+		);
 		this.RustCommandHandler = new RustCommandHandler(
 			this.rustplus,
 			this,
-			botManager,
+			this.botManager,
 		);
-		this.playerTracker = new PlayerTracker(this);
-		this.lastConnectAttempt = Date.now();
-		this.rustplus.connect();
+		try {
+			this.rustplus.connect();
+		} catch (err) {
+			this.log.warn("connect attempt failed, checker retries:", err.message);
+		}
 		this.rustplus.on("connected", () => {
-			// startUp() first so the team-chat listener is attached before the greeting is
-			// sent — otherwise the greeting's echo races the listener and the "BOT: Rustbot
-			// started!" status line is sometimes dropped from the Discord mirror.
+			// startUp() first so the team-chat listener is attached before the greeting
+			// is sent — otherwise the greeting's echo races the listener and the
+			// "Rustbot started!" status line is sometimes dropped from the Discord mirror.
 			this.startUp();
 			this.sendTeamMessage("Rustbot started!");
 		});
@@ -170,41 +189,15 @@ class RustPlusBot {
 			!this.rustplus.websocket ||
 			!this.rustplus.isConnected()
 		) {
-			if (this.rustplus && this.rustplus.websocket) {
-				console.log(this.rustplus.websocket.readyState);
-			} else {
-				console.log("rustplus websocket not initialized or already closed");
-			}
-
-			this.lastConnectAttempt = Date.now();
+			this.log.info(
+				"socket down (readyState:",
+				ws ? ws.readyState : "none",
+				") - rebuilding connection",
+			);
 			// The shared feed keeps running — pickDelegate() skips this bot while
 			// its socket is down and reads through another bot on the same server.
-
 			this.cleanupRustplusInstance();
-
-			this.rustplus = new RustPlus(
-				this.server,
-				this.port,
-				this.playerId,
-				this.playerToken,
-			);
-			this.RustCommandHandler = new RustCommandHandler(
-				this.rustplus,
-				this,
-				this.botManager,
-			);
-			try {
-				this.rustplus.connect();
-			} catch (err) {
-				console.log(this.botId + "timed out. Reconnecting...");
-			}
-
-			this.rustplus.on("connected", () => {
-				// See note above: attach the listener (startUp) before the greeting so the
-				// "BOT: Rustbot started!" status line reliably mirrors to Discord.
-				this.startUp();
-				this.sendTeamMessage("Rustbot started!");
-			});
+			this.initConnection();
 		}
 	}
 
@@ -512,11 +505,11 @@ class RustPlusBot {
 
 	_sendRaw(text, callback) {
 		if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
-			console.log("chat send skipped (disconnected):", JSON.stringify(text));
+			this.log.warn("chat send skipped (disconnected):", JSON.stringify(text));
 			return false;
 		}
 		if (!shouldSend(this.outboundSent, text, Date.now(), RustPlusBot.DUPLICATE_SEND_WINDOW_MS)) {
-			console.log("chat send skipped (duplicate within 5s):", JSON.stringify(text));
+			this.log.info("chat send skipped (duplicate within 5s):", JSON.stringify(text));
 			return false;
 		}
 		const cb =
@@ -524,7 +517,7 @@ class RustPlusBot {
 			((resp) => {
 				const err = resp && resp.response && resp.response.error;
 				if (err)
-					console.log(
+					this.log.warn(
 						"chat send rejected:",
 						JSON.stringify(err),
 						"text:",
@@ -535,7 +528,7 @@ class RustPlusBot {
 			this.rustplus.sendTeamMessage(text, cb);
 			return true;
 		} catch (err) {
-			console.log("chat send failed:", err.message, "text:", JSON.stringify(text));
+			this.log.error("chat send failed:", err.message, "text:", JSON.stringify(text));
 			return false;
 		}
 	}
@@ -673,7 +666,7 @@ class RustPlusBot {
 			const raw = fs.readFileSync(itemPath, "utf8");
 			return JSON.parse(raw);
 		} catch (e) {
-			console.log("No item file found.");
+			this.log.error("No item file found.");
 			return {};
 		}
 	}
@@ -683,7 +676,7 @@ class RustPlusBot {
 			const raw = fs.readFileSync(paymentPath, "utf8");
 			return JSON.parse(raw);
 		} catch (e) {
-			console.log("No item file found.");
+			this.log.error("No item file found.");
 			return {};
 		}
 	}
@@ -943,69 +936,42 @@ class RustPlusBot {
 		});
 	}
 
+	// Order SELECTION lives in rustplus/shopLookup.js (pure, snapshot-tested);
+	// these methods only render the picks into chat lines.
 	specificItemLookup(itemId, paymentId, markers, payment, itemName) {
-		const sellingShops = [];
+		const picks = specificOrders(markers, itemId, paymentId);
 
-		for (let marker of markers) {
-			if (marker.type === 3) {
-				if (marker.sellOrders) {
-					for (let order of marker.sellOrders) {
-						if (
-							order.itemId == itemId &&
-							order.currencyId == paymentId &&
-							order.amountInStock > 0
-						) {
-							sellingShops.push([order, marker]);
-						}
-					}
-				}
-			}
-		}
-		sellingShops.sort((a, b) => a[0].costPerItem - b[0].costPerItem);
-
-		if (sellingShops.length === 0) {
+		if (picks.length === 0) {
 			this.sendTeamMessage(
 				"No shop is selling " + itemName + " for " + payment + ".",
 			);
 			return;
 		}
 
-		for (let order of sellingShops.slice(0, 4)) {
+		for (const { order, marker } of picks) {
 			this.sendTeamMessage(
 				itemName +
 					" selling for " +
-					order[0].costPerItem +
+					order.costPerItem +
 					" " +
 					payment +
 					" in " +
-					this.mapCoords(order[1]),
+					this.mapCoords(marker),
 			);
 		}
 	}
 
 	direktItemLookup(itemId, markers, itemName) {
-		const sellingShops = [];
+		const picks = direktOrders(markers, itemId);
 
-		for (let marker of markers) {
-			if (marker.type === 3) {
-				if (marker.sellOrders) {
-					for (let order of marker.sellOrders) {
-						if (order.itemId == itemId && order.amountInStock > 0) {
-							sellingShops.push([order, marker]);
-						}
-					}
-				}
-			}
-		}
-
-		if (sellingShops.length === 0) {
+		if (picks.length === 0) {
 			this.sendTeamMessage("No shop is selling " + itemName + ".");
 			return;
 		}
 
-		for (let order of sellingShops.slice(0, 6)) {
+		for (const { marker } of picks) {
 			this.sendTeamMessage(
-				itemName + " selling in " + this.mapCoords(order[1]),
+				itemName + " selling in " + this.mapCoords(marker),
 			);
 		}
 	}
@@ -1027,34 +993,16 @@ class RustPlusBot {
 		}
 
 		this.withMarkers((markers) => {
-			const orders = [];
+			// Up to 5 genuinely different buying options (deduped by price+currency,
+			// cheapest first) — selection logic in shopLookup.js.
+			const picks = findOptions(markers, itemId);
 
-			for (let marker of markers) {
-				if (marker.type === 3 && marker.sellOrders) {
-					for (let order of marker.sellOrders) {
-						if (order.itemId == itemId && order.amountInStock > 0) {
-							orders.push([order, marker]);
-						}
-					}
-				}
-			}
-
-			if (orders.length === 0) {
+			if (picks.length === 0) {
 				this.sendTeamMessage("No shop is selling " + itemName + ".");
 				return;
 			}
 
-			orders.sort((a, b) => a[0].costPerItem - b[0].costPerItem);
-
-			// Up to 5, skipping duplicate price+currency combos so each line is a
-			// genuinely different buying option.
-			const seen = new Set();
-			let shown = 0;
-			for (let [order, marker] of orders) {
-				const key = order.costPerItem + "|" + order.currencyId;
-				if (seen.has(key)) continue;
-				seen.add(key);
-
+			for (const { order, marker } of picks) {
 				this.sendTeamMessage(
 					itemName +
 						": " +
@@ -1064,8 +1012,6 @@ class RustPlusBot {
 						" in " +
 						this.mapCoords(marker),
 				);
-
-				if (++shown >= 5) break;
 			}
 		});
 	}
@@ -1153,39 +1099,22 @@ class RustPlusBot {
 	static DEVICE_MAINTENANCE_MS = 10 * 60 * 1000; // 10 min
 	static ENTITY_INFO_TIMEOUT_MS = 8000;
 
-	// Promisified getEntityInfo with a timeout so an unreachable entity can't hang a
-	// scan. Resolves { payload, notFound }: notFound is the server explicitly
-	// answering "not_found" — the entity was destroyed or picked up. An UNPOWERED
-	// device still exists and answers with a payload, so it is NOT notFound; and
-	// timeouts/other errors leave notFound false so lag can never delete anything.
-	entityInfoOnce(id) {
-		return new Promise((resolve) => {
-			let done = false;
-			const finish = (result) => {
-				if (done) return;
-				done = true;
-				resolve(result);
-			};
-			const timer = setTimeout(
-				() => finish({ payload: null, notFound: false }),
-				RustPlusBot.ENTITY_INFO_TIMEOUT_MS,
-			);
-			try {
-				this.rustplus.getEntityInfo(id, (message) => {
-					clearTimeout(timer);
-					const response = (message && message.response) || {};
-					const payload =
-						response.entityInfo && response.entityInfo.payload;
-					finish({
-						payload: payload || null,
-						notFound: !!(response.error && response.error.error === "not_found"),
-					});
-				});
-			} catch (err) {
-				clearTimeout(timer);
-				finish({ payload: null, notFound: false });
-			}
-		});
+	// Promisified getEntityInfo (rpRequest handles the timeout so an unreachable
+	// entity can't hang a scan). Resolves { payload, notFound }: notFound is the
+	// server explicitly answering "not_found" — the entity was destroyed or picked
+	// up. An UNPOWERED device still exists and answers with a payload, so it is
+	// NOT notFound; and timeouts/other errors leave notFound false so lag can
+	// never delete anything.
+	async entityInfoOnce(id) {
+		const message = await this.rpRequest((cb) =>
+			this.rustplus.getEntityInfo(id, cb),
+		);
+		const response = (message && message.response) || {};
+		const payload = response.entityInfo && response.entityInfo.payload;
+		return {
+			payload: payload || null,
+			notFound: !!(response.error && response.error.error === "not_found"),
+		};
 	}
 
 	// One pass over every stored device: read each entity once and share the result
@@ -1254,7 +1183,7 @@ class RustPlusBot {
 			await this.removeDestroyedDevices(scans);
 			this.applyUpkeepAlerts(scans.filter((s) => !s.notFound));
 		} catch (err) {
-			console.log("device maintenance failed:", err.message);
+			this.log.error("device maintenance failed:", err.message);
 		}
 	}
 
@@ -1365,7 +1294,7 @@ class RustPlusBot {
 			);
 			return true;
 		} catch (err) {
-			console.log("wipe check failed:", err.message);
+			this.log.error("wipe check failed:", err.message);
 			return false;
 		} finally {
 			this.wipeCheckInFlight = false;
@@ -1526,7 +1455,7 @@ class RustPlusBot {
 
 			this.botManager.updateStatusPanel(this.discordChannel, embed);
 		} catch (err) {
-			console.log("status panel refresh failed:", err.message);
+			this.log.error("status panel refresh failed:", err.message);
 		}
 	}
 

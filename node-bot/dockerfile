@@ -1,21 +1,21 @@
 # Use official Node.js LTS image
 FROM node:20
 
-# Set working directory
 WORKDIR /app
 
-# Copy package.json and package-lock.json first for caching
+# Dependencies first for layer caching; npm ci = reproducible installs from the
+# committed lockfile (npm install could silently drift versions between builds).
 COPY package*.json ./
+RUN npm ci --omit=dev
 
-# Install dependencies
-RUN npm install
-
-# Copy the rest of the bot code
+# App source (.dockerignore keeps node_modules/.env/tests out of the context)
 COPY . .
 
-# Expose the port your bot uses (if any, optional)
+# 2266 = control REST API, 7090 = status websocket (compose-internal only)
 EXPOSE 2266
 EXPOSE 7090
 
-# Command to run the bot
-CMD ["npm", "run", "start"]
+# patch-proto must run before the app (see package.json "start"), then exec so
+# node becomes PID 1 and docker stop's SIGTERM reaches the graceful shutdown
+# handler in index.js instead of dying inside npm.
+CMD ["sh", "-c", "node ./patch-proto.js && exec node ./index.js"]

@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.util.ArrayList;
@@ -29,7 +30,9 @@ public class RustPlusBot {
 
     @JsonIgnore
     List<String> allowedUsers;
+    // Every dashboard load and pairing resolves bots by owner — indexed.
     @JsonIgnore
+    @Indexed
     String ownerId;
     @JsonIgnore
     String ownerName;

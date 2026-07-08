@@ -21,6 +21,7 @@ function makeBot({
 } = {}) {
 	const bot = Object.create(RustPlusBot.prototype);
 	bot.botId = "b1";
+	bot.log = { info() {}, warn() {}, error() {} }; // constructor normally builds this
 	bot.upkeepAlerted = new Set();
 	bot.watchSeen = new Set();
 	bot.wipeCheckInFlight = false;

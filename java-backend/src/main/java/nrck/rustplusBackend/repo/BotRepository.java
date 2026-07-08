@@ -12,4 +12,7 @@ public interface BotRepository extends MongoRepository<RustPlusBot, String> {
 
     List<RustPlusBot> findByAllowedUsersContaining(String userId);
 
+    // Restart recovery: only the bots that should be running (beats scanning all).
+    List<RustPlusBot> findByRunningTrue();
+
 }

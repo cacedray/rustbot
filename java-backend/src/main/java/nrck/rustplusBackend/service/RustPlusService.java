@@ -7,6 +7,8 @@ import nrck.rustplusBackend.model.*;
 import nrck.rustplusBackend.repo.BotRepository;
 import nrck.rustplusBackend.repo.UserRepository;
 import org.bson.types.ObjectId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
@@ -21,9 +23,17 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 @Service
 public class RustPlusService {
+
+    private static final Logger log = LoggerFactory.getLogger(RustPlusService.class);
+
+    // Deferred server-name fetches (see setServerName) — never on a request thread.
+    private final ScheduledExecutorService nameFetchScheduler = Executors.newSingleThreadScheduledExecutor();
 
     private final BackendConfig.BotConfig botConfig;
     private final RestTemplate restTemplate;
@@ -46,20 +56,7 @@ public class RustPlusService {
         //TODO: Maybe check if bot is correct syntax
 
         if (refreshExistingBot(usrDetails.usrId(), bot)) return ResponseEntity.ok().build();
-
-        bot.setAllowedUsers(new ArrayList<>());
-        bot.setOwnerId(usrDetails.usrId());
-        bot.setOwnerName(usrDetails.getUsername());
-        bot.setId(new ObjectId().toString());
-        bot.setRunning(true);
-        botRepository.save(bot);
-        cacheService.addRunningBot(bot.getId());
-
-        restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
-        //TODO: HERE ANTOHER WEBSOCKET EVENT INCASE THE ONE TRIGGRED BY BOT IS QUICKER (GLAUBE DUMM)
-
-        setServerName(bot.getId());
-
+        persistAndStartNewBot(bot, usrDetails.usrId(), usrDetails.getUsername());
         return ResponseEntity.ok().build();
     }
 
@@ -77,22 +74,25 @@ public class RustPlusService {
 
         return userRepository.findById(userId).map(user -> {
             if (refreshExistingBot(user.getId(), bot)) return ResponseEntity.ok().build();
-
-            bot.setAllowedUsers(new ArrayList<>());
-            bot.setOwnerId(user.getId());
-            bot.setOwnerName(user.getUsername());
-            bot.setId(new ObjectId().toString());
-            bot.setRunning(true);
-            botRepository.save(bot);
-            cacheService.addRunningBot(bot.getId());
-
-            restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
-
-            setServerName(bot.getId());
-
+            persistAndStartNewBot(bot, user.getId(), user.getUsername());
             return ResponseEntity.ok().build();
-
         }).orElse(ResponseEntity.notFound().build());
+    }
+
+    // Shared tail of both create paths: persist with running=true (so a backend
+    // restart recovers it), seed the cache, start it on the node, fetch the name.
+    private void persistAndStartNewBot(RustPlusBot bot, String ownerId, String ownerName) {
+        bot.setAllowedUsers(new ArrayList<>());
+        bot.setOwnerId(ownerId);
+        bot.setOwnerName(ownerName);
+        bot.setId(new ObjectId().toString());
+        bot.setRunning(true);
+        botRepository.save(bot);
+        cacheService.addRunningBot(bot.getId());
+
+        restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
+
+        setServerName(bot.getId());
     }
 
     /**
@@ -120,16 +120,28 @@ public class RustPlusService {
     }
 
 
+    /**
+     * The bot only knows the server's name once its Rust+ socket is up, so fetch it
+     * OFF the request thread after a short delay. (This used to Thread.sleep(2000)
+     * on the HTTP worker — every bot creation blocked a request thread for 2s — and
+     * a fetch error failed the whole create request even though the bot was already
+     * saved and started.) The node-bot also pushes the name itself on connect
+     * (updateName), so this is only the fallback when that push loses the race.
+     */
     public void setServerName(String botId) {
-        try {
-            Thread.sleep(2000);
-            String serverName = Objects.requireNonNull(restTemplate.getForObject(botConfig.REST_URL() + "/bots" + "/name?botId=" + botId, String.class)).replaceAll("^\"|\"$", "");
-            System.out.println(serverName);
-            botRepository.findById(botId).ifPresent(b -> {b.setName(serverName);botRepository.save(b);});
-
-        } catch (InterruptedException e) {
-            System.err.println("Server name could not be set");
-        }
+        nameFetchScheduler.schedule(() -> {
+            try {
+                String serverName = Objects.requireNonNull(
+                        restTemplate.getForObject(botConfig.REST_URL() + "/bots" + "/name?botId=" + botId, String.class))
+                        .replaceAll("^\"|\"$", "");
+                botRepository.findById(botId).ifPresent(b -> {
+                    b.setName(serverName);
+                    botRepository.save(b);
+                });
+            } catch (Exception e) {
+                log.warn("server-name fetch for bot {} failed: {}", botId, e.getMessage());
+            }
+        }, 3, TimeUnit.SECONDS);
     }
 
     //TODO: Trigger Websocket event for the added user if he has an active session
@@ -379,7 +391,7 @@ public class RustPlusService {
             assert runRes != null;
             runningBots.addAll(runRes);
         } catch (Exception e) {
-            System.err.println("Get all running bots failed");
+            log.warn("fetching running bots from the node failed: {}", e.getMessage());
         }
         return runningBots;
     }
@@ -419,11 +431,9 @@ public class RustPlusService {
         List<String> cached = cacheService.getRunningBots();
         if (!cached.isEmpty()) return cached;
         List<String> persisted = new ArrayList<>();
-        botRepository.findAll().forEach(bot -> {
-            if (bot.isRunning()) {
-                persisted.add(bot.getId());
-                cacheService.addRunningBot(bot.getId());
-            }
+        botRepository.findByRunningTrue().forEach(bot -> {
+            persisted.add(bot.getId());
+            cacheService.addRunningBot(bot.getId());
         });
         return persisted;
     }

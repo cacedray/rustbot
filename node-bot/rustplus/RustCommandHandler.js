@@ -14,7 +14,10 @@ class RustCommandHandler {
 		// matching the exact line against what the bot just sent (see RustPlusBot).
 		const fromBotAccount =
 			String(teamMessage.steamId) === String(this.rustBot.playerId);
-		console.log("Received team message:", message.broadcast.teamMessage);
+		this.rustBot.log.info(
+			`team chat <- ${sender} (${teamMessage.steamId}):`,
+			JSON.stringify(commandMessage),
+		);
 		if (discordChannel) {
 			if (fromBotAccount && this.rustBot.consumeRelayedEcho(commandMessage)) {
 				// A line we relayed from Discord echoing back — don't mirror it to Discord

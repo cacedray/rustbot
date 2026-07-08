@@ -10,7 +10,10 @@ module.exports = function (botManager) {
 		}
 
 		try {
-			res.text(botManager.getServerName(botId));
+			// res.send, not res.text — res.text isn't an express method, so this
+			// endpoint 500'd on EVERY call and the backend's post-create name fetch
+			// never worked (names only arrived via the bot's own updateName push).
+			res.send(botManager.getServerName(botId));
 		} catch (err) {
 			res.status(500).json({ error: "couldnt find servername" });
 		}

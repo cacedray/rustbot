@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const { makeLog } = require("../util/log.js");
 
 const addServerRoute = require("./routes/bots");
 const addUserRoute = require("./routes/user");
@@ -9,17 +10,33 @@ const password = process.env.BACKEND_PASSWORD;
 const url = process.env.BACKEND_URL;
 const port = process.env.APPLICATION_PORT;
 
+const log = makeLog("rest");
+
+// A hung backend must never wedge a bot flow that awaits one of these calls.
+const REQUEST_TIMEOUT_MS = 10000;
+
+// Client for the java-backend (source of truth for bots/devices/pairings) plus
+// the express control surface the backend drives.
+//
+// Every backend call goes through request() — one place for auth, JSON,
+// timeout and 401-relogin — and each public method keeps ONE of three
+// contracts, chosen per call site:
+//   tryBool  -> resolves true only when the change persisted (never throws)
+//   tryData  -> resolves the payload or undefined (never throws)
+//   mustData -> resolves the payload or REJECTS (callers reply with the error)
 class RestHandler {
 	token;
 	tokenRefreshInterval = process.env.TOKEN_REFRESH_INTERVAL_HOURS
 		? parseInt(process.env.TOKEN_REFRESH_INTERVAL_HOURS) * 60 * 60 * 1000
 		: 23 * 60 * 60 * 1000; // default 23 hours
 	tokenRefreshTimer = null;
+	reloginInFlight = false;
 
 	constructor(botManager) {
 		this.botManager = botManager;
 		this.app = express();
-		//TODO: CHANGE TO LOCALHOST WHEN DEPLOY
+		// The API is only reachable inside the compose network (no host port);
+		// cors stays permissive for local tooling.
 		this.app.use(cors({ origin: "*" }));
 		this.app.use(express.json());
 		this.createRoutes();
@@ -45,7 +62,7 @@ class RestHandler {
 
 	startListen(port) {
 		this.app.listen(port, () => {
-			console.log(`Botmanger Api active at Port ${port}`);
+			log.info(`control API listening on port ${port}`);
 		});
 	}
 
@@ -79,10 +96,7 @@ class RestHandler {
 				}
 			})
 			.catch((err) => {
-				console.warn(
-					"⚠️ Backend not available, retrying in 5s...",
-					err.message,
-				);
+				log.warn("backend not available, retrying in 5s...", err.message);
 				setTimeout(() => this.attemptLogin(resolve), 5000);
 			});
 	}
@@ -99,468 +113,242 @@ class RestHandler {
 	refreshToken() {
 		this.attemptLogin((token) => {
 			this.token = token;
-			console.log("JWT token refreshed.");
+			log.info("JWT token refreshed");
 			this.startTokenRefreshTimer();
 		});
 	}
 
-	// Resolves true only when the mapping is actually persisted, so callers can
-	// confirm in chat without lying during a backend outage.
-	addDevice(botId, deviceId, deviceName) {
-		if (!this.token) {
-			return Promise.resolve(false);
-		}
-
-		return fetch(url + "/bots/addDevice?botId=" + botId, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: "Bearer " + this.token,
-			},
-			body: JSON.stringify({ deviceId, deviceName }),
-		})
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				return true;
-			})
-			.catch((err) => {
-				console.log("addDevice failed:", err.message);
-				return false;
-			});
+	// The 23h refresh timer can't help when the token dies early (backend redeploy
+	// with a new JWT_SECRET, clock skew): the first rejected call kicks ONE
+	// re-login loop; calls keep failing-soft until it lands.
+	kickRelogin() {
+		if (this.reloginInFlight) return;
+		this.reloginInFlight = true;
+		log.warn("backend rejected our token - re-logging in");
+		this.attemptLogin((token) => {
+			this.token = token;
+			this.reloginInFlight = false;
+			log.info("re-login succeeded");
+			this.startTokenRefreshTimer();
+		});
 	}
 
-	removeDevice(botId, deviceId) {
+	async request(method, path, body) {
 		if (!this.token) {
-			return Promise.resolve(false);
+			throw new Error("backend not connected yet");
 		}
-
-		return fetch(
-			url +
-				"/bots/removeDevice?botId=" +
-				botId +
-				"&deviceId=" +
-				encodeURIComponent(deviceId),
-			{
-				method: "POST",
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+		try {
+			const res = await fetch(url + path, {
+				method,
 				headers: {
 					"Content-Type": "application/json",
 					Authorization: "Bearer " + this.token,
 				},
-			},
-		)
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				return true;
-			})
-			.catch((err) => {
-				console.log("removeDevice failed:", err.message);
-				return false;
+				body: body === undefined ? undefined : JSON.stringify(body),
+				signal: controller.signal,
 			});
+			if (res.status === 401 || res.status === 403) {
+				this.kickRelogin();
+			}
+			if (!res.ok) {
+				throw new Error(`HTTP ${res.status}`);
+			}
+			const contentType = res.headers.get("content-type") || "";
+			return contentType.includes("application/json")
+				? res.json()
+				: res.text();
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	// true only when the call succeeded — callers announce nothing on false.
+	tryBool(method, path, body, opName) {
+		return this.request(method, path, body).then(
+			() => true,
+			(err) => {
+				log.warn(`${opName} failed:`, err.message);
+				return false;
+			},
+		);
+	}
+
+	// payload or undefined — callers treat undefined as "backend unreachable".
+	tryData(method, path, body, opName) {
+		return this.request(method, path, body).catch((err) => {
+			log.warn(`${opName} failed:`, err.message);
+			return undefined;
+		});
+	}
+
+	// payload or reject — for flows that surface the failure to the user.
+	mustData(method, path, body, opName) {
+		return this.request(method, path, body).catch((err) => {
+			log.warn(`${opName} failed:`, err.message);
+			throw err;
+		});
+	}
+
+	// --- bots / devices ---
+
+	addDevice(botId, deviceId, deviceName) {
+		return this.tryBool(
+			"POST",
+			"/bots/addDevice?botId=" + botId,
+			{ deviceId, deviceName },
+			"addDevice",
+		);
+	}
+
+	removeDevice(botId, deviceId) {
+		return this.tryBool(
+			"POST",
+			"/bots/removeDevice?botId=" +
+				botId +
+				"&deviceId=" +
+				encodeURIComponent(deviceId),
+			undefined,
+			"removeDevice",
+		);
 	}
 
 	// Wipe cleanup: drop every stored device for this bot in one call.
 	clearDevices(botId) {
-		if (!this.token) {
-			return Promise.resolve(false);
-		}
-
-		return fetch(url + "/bots/clearDevices?botId=" + botId, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: "Bearer " + this.token,
-			},
-		})
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				return true;
-			})
-			.catch((err) => {
-				console.log("clearDevices failed:", err.message);
-				return false;
-			});
+		return this.tryBool(
+			"POST",
+			"/bots/clearDevices?botId=" + botId,
+			undefined,
+			"clearDevices",
+		);
 	}
 
 	// Per-bot wipe fingerprint (wipeTime/seed/mapSize) — see rustplus/wipeDetect.js.
 	// {} means "no baseline yet"; undefined means the backend couldn't be reached
 	// (callers must NOT purge on undefined).
 	getWipeState(botId) {
-		if (!this.token) {
-			return Promise.resolve(undefined);
-		}
-
-		return fetch(url + "/bots/getWipeState?botId=" + botId, {
-			method: "GET",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: "Bearer " + this.token,
-			},
-		})
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				return res.json();
-			})
-			.catch((err) => {
-				console.log("getWipeState failed:", err.message);
-				return undefined;
-			});
+		return this.tryData(
+			"GET",
+			"/bots/getWipeState?botId=" + botId,
+			undefined,
+			"getWipeState",
+		);
 	}
 
 	setWipeState(botId, wipeState) {
-		if (!this.token) {
-			return Promise.resolve(false);
-		}
-
-		return fetch(url + "/bots/setWipeState?botId=" + botId, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: "Bearer " + this.token,
-			},
-			body: JSON.stringify(wipeState || {}),
-		})
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				return true;
-			})
-			.catch((err) => {
-				console.log("setWipeState failed:", err.message);
-				return false;
-			});
-	}
-
-	addBotFromFCM(ip, port, steam, token, userId) {
-		if (!this.token) {
-			return;
-		}
-
-		this.bot = {
-			ip,
-			port,
-			steam,
-			token,
-		};
-
-		fetch(url + "/bots/newFromFCM?userId=" + userId, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: "Bearer " + this.token,
-			},
-			body: JSON.stringify(this.bot),
-		})
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				return res.text();
-			})
-			.then((data) => {
-				return data;
-			})
-			.catch((err) => {
-				console.log(err.message);
-			});
+		return this.tryBool(
+			"POST",
+			"/bots/setWipeState?botId=" + botId,
+			wipeState || {},
+			"setWipeState",
+		);
 	}
 
 	getDevices(botId) {
-		if (!this.token) {
-			// Always a promise — callers chain .then on this before the backend login lands.
-			return Promise.resolve(undefined);
-		}
-
-		return fetch(url + "/bots/getDevices?botId=" + botId, {
-			method: "GET",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: "Bearer " + this.token,
-			},
-		})
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				return res.json();
-			})
-			.then((data) => {
-				return data;
-			})
-			.catch((err) => {
-				console.log(err.message);
-			});
+		return this.tryData(
+			"GET",
+			"/bots/getDevices?botId=" + botId,
+			undefined,
+			"getDevices",
+		);
 	}
 
 	getTrackedPlayers(botId) {
-		if (!this.token) {
-			return Promise.resolve(undefined);
-		}
-
-		return fetch(url + "/bots/getTrackedPlayers?botId=" + botId, {
-			method: "GET",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: "Bearer " + this.token,
-			},
-		})
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				return res.json();
-			})
-			.catch((err) => {
-				console.log("getTrackedPlayers failed:", err.message);
-				return undefined;
-			});
+		return this.tryData(
+			"GET",
+			"/bots/getTrackedPlayers?botId=" + botId,
+			undefined,
+			"getTrackedPlayers",
+		);
 	}
 
 	saveTrackedPlayers(botId, trackedPlayers) {
-		if (!this.token) {
-			return;
-		}
-
-		fetch(url + "/bots/setTrackedPlayers?botId=" + botId, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: "Bearer " + this.token,
-			},
-			body: JSON.stringify(trackedPlayers || {}),
-		})
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				return res.text();
-			})
-			.catch((err) => {
-				console.log("saveTrackedPlayers failed:", err.message);
-			});
+		return this.tryBool(
+			"POST",
+			"/bots/setTrackedPlayers?botId=" + botId,
+			trackedPlayers || {},
+			"saveTrackedPlayers",
+		);
 	}
 
 	sendNameUpdate(botId, servername) {
-		if (!this.token) {
-			return;
-		}
-
-		this.NameObj = {
-			servername,
-		};
-
-		fetch(url + "/bots/updateName?botId=" + botId, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: "Bearer " + this.token,
-			},
-			body: JSON.stringify(this.NameObj),
-		})
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				return res.text();
-			})
-			.then((data) => {
-				return data;
-			})
-			.catch((err) => {
-				console.log(err);
-			});
+		return this.tryBool(
+			"POST",
+			"/bots/updateName?botId=" + botId,
+			{ servername },
+			"sendNameUpdate",
+		);
 	}
 
+	addBotFromFCM(ip, port, steam, token, userId) {
+		return this.tryBool(
+			"POST",
+			"/bots/newFromFCM?userId=" + userId,
+			{ ip, port, steam, token },
+			"addBotFromFCM",
+		);
+	}
+
+	getBotIdbyServerIpAndUserId(bodyJson, userId) {
+		return this.mustData(
+			"GET",
+			"/bots/getIdByServerAndUserId?serverIp=" +
+				encodeURIComponent(bodyJson.ip) +
+				"&userId=" +
+				userId,
+			undefined,
+			"getBotIdbyServerIpAndUserId",
+		);
+	}
+
+	bindChannelToBot(botId, channelId) {
+		return this.mustData(
+			"POST",
+			"/bots/addDiscordChannel?botId=" +
+				botId +
+				"&discordChannelId=" +
+				channelId,
+			undefined,
+			"bindChannelToBot",
+		);
+	}
+
+	// --- discord pairing ---
+
 	pairAccount(discordId, username) {
-		if (!this.token) {
-			return Promise.reject(new Error("No backend token available"));
-		}
-
-		this.discordPair = {
-			discordId,
-			username,
-		};
-
-		return fetch(url + "/discord/pairAccount", {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: "Bearer " + this.token,
-			},
-			body: JSON.stringify(this.discordPair),
-		})
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				const contentType = res.headers.get("content-type") || "";
-				if (contentType.includes("application/json")) {
-					return res.json();
-				}
-				return res.text();
-			})
-			.then((data) => {
-				return data;
-			})
-			.catch((err) => {
-				console.log(err);
-				throw err;
-			});
+		return this.mustData(
+			"POST",
+			"/discord/pairAccount",
+			{ discordId, username },
+			"pairAccount",
+		);
 	}
 
 	// !pair <token> — consume a one-time pairing token issued from the dashboard and link
 	// this Discord id to its user. Replays/expired tokens reject server-side.
 	pairWithToken(token, discordId) {
-		if (!this.token) {
-			return Promise.reject(new Error("No backend token available"));
-		}
-
-		return fetch(
-			url +
-				"/discord/pair?token=" +
+		return this.mustData(
+			"POST",
+			"/discord/pair?token=" +
 				encodeURIComponent(token) +
 				"&discordId=" +
 				encodeURIComponent(discordId),
-			{
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer " + this.token,
-				},
-			},
-		)
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				const contentType = res.headers.get("content-type") || "";
-				if (contentType.includes("application/json")) {
-					return res.json();
-				}
-				return res.text();
-			})
-			.catch((err) => {
-				console.log("pairWithToken failed:", err.message);
-				throw err;
-			});
+			undefined,
+			"pairWithToken",
+		);
 	}
 
 	getBotIdByServerNameAndDiscordId(serverName, discordId) {
-		if (!this.token) {
-			return Promise.reject(new Error("No backend token available"));
-		}
-
-		return fetch(
-			url +
-				"/discord/getIdByName?serverName=" +
+		return this.mustData(
+			"GET",
+			"/discord/getIdByName?serverName=" +
 				encodeURIComponent(serverName) +
 				"&discordId=" +
 				discordId,
-			{
-				method: "GET",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer " + this.token,
-				},
-			},
-		)
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				const contentType = res.headers.get("content-type") || "";
-				if (contentType.includes("application/json")) {
-					return res.json();
-				}
-				return res.text();
-			})
-			.then((data) => {
-				return data;
-			})
-			.catch((err) => {
-				console.log(err);
-				throw err;
-			});
-	}
-
-	getBotIdbyServerIpAndUserId(bodyJson, userId) {
-		if (!this.token) {
-			return Promise.reject(new Error("No backend token available"));
-		}
-
-		return fetch(
-			url +
-				"/bots/getIdByServerAndUserId?serverIp=" +
-				encodeURIComponent(bodyJson.ip) +
-				"&userId=" +
-				userId,
-			{
-				method: "GET",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer " + this.token,
-				},
-			},
-		)
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				const contentType = res.headers.get("content-type") || "";
-				if (contentType.includes("application/json")) {
-					return res.json();
-				}
-				return res.text();
-			})
-			.then((data) => {
-				return data;
-			})
-			.catch((err) => {
-				console.log(err);
-				throw err;
-			});
-	}
-
-	bindChannelToBot(botId, channelId) {
-		if (!this.token) {
-			return Promise.reject(new Error("No backend token available"));
-		}
-
-		return fetch(
-			url +
-				"/bots/addDiscordChannel?botId=" +
-				botId +
-				"&discordChannelId=" +
-				channelId,
-			{
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer " + this.token,
-				},
-			},
-		)
-			.then((res) => {
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status}`);
-				}
-				return res.text();
-			})
-			.then((data) => {
-				return data;
-			})
-			.catch((err) => {
-				console.log(err);
-				throw err;
-			});
+			undefined,
+			"getBotIdByServerNameAndDiscordId",
+		);
 	}
 }
 

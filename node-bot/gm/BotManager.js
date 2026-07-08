@@ -1,5 +1,8 @@
 const RustPlusBot = require("../rustplus/RustPlusBot.js");
 const MarkerFeed = require("./MarkerFeed.js");
+const { makeLog } = require("../util/log.js");
+
+const log = makeLog("manager");
 
 class BotManager {
 	runningServers = {};
@@ -105,12 +108,12 @@ class BotManager {
 				String(existing.playerId) !== String(steam) ||
 				String(existing.playerToken) !== String(token);
 			if (!credsChanged) {
-				console.log(`Bot ${botId} already running — keeping existing instance`);
+				log.info(`bot ${botId} already running - keeping existing instance`);
 				if (discordChannelId) existing.setDiscordChannel(discordChannelId);
 				this.sendStatusUpdate();
 				return;
 			}
-			console.log(`Bot ${botId} re-paired — restarting with fresh credentials`);
+			log.info(`bot ${botId} re-paired - restarting with fresh credentials`);
 			if (!discordChannelId) discordChannelId = existing.discordChannel;
 			existing.stop();
 		}
@@ -126,33 +129,38 @@ class BotManager {
 		this.sendStatusUpdate();
 	}
 
-	initServer(botId, serverIp, serverPort, steam, token) {
-		const existing = this.runningServers[botId];
-		if (existing) {
-			console.log(`Bot ${botId} already running — keeping existing instance`);
-			return existing.serverName;
-		}
-		this.runningServers[botId] = new RustPlusBot(
-			botId,
-			serverIp,
-			serverPort,
-			steam,
-			token,
-			this,
-			"",
-		);
-		this.sendStatusUpdate();
-		return this.runningServers[botId].getServerName();
-	}
-
 	stopServer(botId) {
 		if (this.runningServers[botId]) {
 			this.runningServers[botId].stop();
 			this.runningServers[botId] = null;
 			this.sendStatusUpdate();
 		} else {
-			console.log("Tried stopping unknowen bot: " + botId);
+			log.warn("tried stopping unknown bot:", botId);
 		}
+	}
+
+	// Graceful shutdown (SIGTERM from docker stop / redeploy): tear down every
+	// Rust+ socket and FCM connection so the game servers see clean disconnects
+	// instead of zombie sessions that linger into the next container's start.
+	shutdown() {
+		log.info("shutting down: stopping all bots and FCM listeners");
+		for (const [botId, bot] of Object.entries(this.runningServers)) {
+			if (!bot) continue;
+			try {
+				bot.stop();
+			} catch (err) {
+				log.warn(`stopping bot ${botId} failed:`, err.message);
+			}
+		}
+		this.runningServers = {};
+		for (const [userId, client] of Object.entries(this.fcmConnections)) {
+			try {
+				client.destroy();
+			} catch (err) {
+				log.warn(`destroying FCM connection for ${userId} failed:`, err.message);
+			}
+		}
+		this.fcmConnections = {};
 	}
 
 	getServerName(botId) {
@@ -337,13 +345,13 @@ class BotManager {
 			.then((botId) => {
 				const bot = botId ? this.runningServers[botId] : null;
 				if (!bot) {
-					console.log(`${kind} for a bot that isn't running (botId: ${botId})`);
+					log.warn(`${kind} for a bot that isn't running (botId: ${botId})`);
 					return null;
 				}
 				return bot;
 			})
 			.catch((err) => {
-				console.log(`${kind} routing failed:`, err.message);
+				log.warn(`${kind} routing failed:`, err.message);
 				return null;
 			});
 	}

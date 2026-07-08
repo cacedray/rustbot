@@ -69,6 +69,7 @@ function makeBot(captures, bmClient) {
 		botId: "bot-1",
 		discordChannel: "chan-1",
 		playerId: "BOT_STEAM",
+		log: { info() {}, warn() {}, error() {} },
 		relaySends: new RecentMessages(20),
 		botSends: new RecentMessages(50),
 		outboundSent: new Map(),
