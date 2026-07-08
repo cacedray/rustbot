@@ -1,4 +1,5 @@
 const { seedIds, diffMarkers, oilRigCalls } = require("../rustplus/markerDiff.js");
+const { isOffMap } = require("../rustplus/mapCoords.js");
 
 // ONE map-marker poller per GAME SERVER (key ip:port), shared by every bot on
 // it. Before this, N bots on the same server each ran their own 1/s
@@ -22,6 +23,13 @@ const { seedIds, diffMarkers, oilRigCalls } = require("../rustplus/markerDiff.js
 
 class MarkerFeed {
 	static TICK_MS = 1000;
+	// Ocean vendys appear in a burst when the deep-sea event spawns. Collect
+	// off-map vending appearances and flush this many ticks after the last one:
+	// >= DEEPSEA_MIN_VENDYS together = one "deepsea" event instead of N
+	// identical "New Vendy placed in Middle Left" lines (which the duplicate
+	// filter half-swallowed anyway).
+	static OFFMAP_VENDY_WINDOW_TICKS = 2;
+	static DEEPSEA_MIN_VENDYS = 2;
 
 	constructor(serverKey) {
 		this.serverKey = serverKey;
@@ -42,6 +50,9 @@ class MarkerFeed {
 		this.initialized = false; // seed pass done
 		this.interval = null;
 		this.delegateId = null; // botId that polled last (admin /stats)
+		this.mapSize = null; // world size, read from the delegate's serverInfo (off-map checks)
+		this.pendingOffMapVendys = []; // burst buffer for the deep-sea heuristic
+		this.offMapVendyFlushIn = 0;
 	}
 
 	get size() {
@@ -87,6 +98,9 @@ class MarkerFeed {
 		this.map = null;
 		this.latestMarkers = null;
 		this.initialized = false;
+		this.mapSize = null; // may change with the new map — re-read from the delegate
+		this.pendingOffMapVendys = [];
+		this.offMapVendyFlushIn = 0;
 	}
 
 	// Any subscriber with a live socket can read the server-global markers.
@@ -103,6 +117,10 @@ class MarkerFeed {
 		const bot = this.pickDelegate();
 		if (!bot) return; // nobody connected — resume when a socket is back
 		this.delegateId = bot.botId;
+		// World size is server-global; any subscriber's serverInfo will do.
+		if (bot.serverInfo && bot.serverInfo.mapSize) {
+			this.mapSize = bot.serverInfo.mapSize;
+		}
 
 		if (!this.map) {
 			try {
@@ -141,7 +159,15 @@ class MarkerFeed {
 		);
 
 		for (const { kind, marker } of events) {
-			if (kind === "vending") this.emit({ kind: "vending", marker });
+			if (kind === "vending") {
+				if (this.mapSize && isOffMap(marker, this.mapSize)) {
+					// Ocean vendy: hold it for the deep-sea burst check below.
+					this.pendingOffMapVendys.push(marker);
+					this.offMapVendyFlushIn = MarkerFeed.OFFMAP_VENDY_WINDOW_TICKS;
+				} else {
+					this.emit({ kind: "vending", marker });
+				}
+			}
 			if (kind === "heli") {
 				this.heliLeft = null;
 				this.lastHeli = Date.now();
@@ -189,6 +215,23 @@ class MarkerFeed {
 			this.cargoMarker = null;
 			this.cargoLeft = Date.now();
 			this.emit({ kind: "cargo-left" });
+		}
+
+		this.flushOffMapVendys();
+	}
+
+	// Deep-sea heuristic: several new vending machines far off the map edge
+	// within a tick or two = the deep-sea event spawning, announced ONCE. A lone
+	// ocean vendy still announces as a normal vendy (just a window later).
+	flushOffMapVendys() {
+		if (this.pendingOffMapVendys.length === 0) return;
+		if (--this.offMapVendyFlushIn > 0) return;
+		const pending = this.pendingOffMapVendys;
+		this.pendingOffMapVendys = [];
+		if (pending.length >= MarkerFeed.DEEPSEA_MIN_VENDYS) {
+			this.emit({ kind: "deepsea", marker: pending[0] });
+		} else {
+			for (const marker of pending) this.emit({ kind: "vending", marker });
 		}
 	}
 

@@ -39,3 +39,27 @@ test("markerPosition: inside the map -> grid ref, outside -> sector", () => {
 	// Exactly on the edge counts as outside (0 < x fails).
 	assert.equal(markerPosition({ x: "0", y: "2000" }, "4500"), "Middle Left");
 });
+
+// --- isOffMap (heli despawn / deep-sea heuristics) ---
+const { isOffMap } = require("./mapCoords.js");
+
+test("isOffMap: inside the playable square is false", () => {
+	assert.equal(isOffMap({ x: 1500, y: 1500 }, 3000), false);
+	assert.equal(isOffMap({ x: 1, y: 2999 }, 3000), false);
+});
+
+test("isOffMap: beyond any edge is true (matches markerPosition's fallback)", () => {
+	assert.equal(isOffMap({ x: -250, y: 1500 }, 3000), true);
+	assert.equal(isOffMap({ x: 3400, y: 1500 }, 3000), true);
+	assert.equal(isOffMap({ x: 1500, y: -10 }, 3000), true);
+	assert.equal(isOffMap({ x: 1500, y: 3001 }, 3000), true);
+	// exactly on the boundary counts as off-map, same as markerPosition
+	assert.equal(isOffMap({ x: 0, y: 1500 }, 3000), true);
+	assert.equal(isOffMap({ x: 1500, y: 3000 }, 3000), true);
+});
+
+test("isOffMap: unknown coords or size never claim off-map", () => {
+	assert.equal(isOffMap(null, 3000), false);
+	assert.equal(isOffMap({ x: 100, y: 100 }, undefined), false);
+	assert.equal(isOffMap({}, 3000), false);
+});

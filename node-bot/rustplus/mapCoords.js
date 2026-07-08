@@ -56,4 +56,18 @@ function markerPosition(marker, mapSize) {
 	return offMapPosition(x, y, size);
 }
 
-module.exports = { gridRef, offMapPosition, markerPosition, CELL_SIZE };
+// True when the marker sits outside the playable square (the ocean margin) —
+// the exact condition under which markerPosition falls back to "Top Left"
+// style. Used to tell a heli flying off the edge (despawn) from a kill, and to
+// spot ocean vending bursts (deep-sea event). Unknown coords/size -> false.
+function isOffMap(marker, mapSize) {
+	const x = parseFloat(marker && marker.x);
+	const y = parseFloat(marker && marker.y);
+	const size = parseInt(mapSize);
+	if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(size)) {
+		return false;
+	}
+	return !(0 < y && y < size && 0 < x && x < size);
+}
+
+module.exports = { gridRef, offMapPosition, markerPosition, isOffMap, CELL_SIZE };

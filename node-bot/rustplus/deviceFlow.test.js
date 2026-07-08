@@ -248,3 +248,48 @@ test("onEntityPaired: re-pairing an already-saved alarm doesn't duplicate it", a
 	assert.match(bot.sent[0], /re-paired \(id 555\)/);
 	assert.match(bot.sent[0], /already saved as "alarm-555"/);
 });
+
+// --- feed-event rendering & presence notifications (same stub harness) ---
+
+test("heli vanishing off the map edge reads as despawn, on-map as down", () => {
+	const bot = makeBot(); // serverInfo.mapSize = 3500
+	bot.onFeedEvent({ kind: "heli-down", marker: { x: -250, y: 1500 } });
+	assert.equal(bot.sent[0], "Patrol Helicopter despawned.");
+	bot.onFeedEvent({ kind: "heli-down", marker: { x: 1500, y: 1500 } });
+	assert.match(bot.sent[1], /^Patrol Helicopter down in [A-Z]+\d+$/);
+});
+
+test("deepsea event announces once with the ocean sector", () => {
+	const bot = makeBot();
+	bot.onFeedEvent({ kind: "deepsea", marker: { x: -250, y: 1500 } });
+	assert.equal(bot.sent[0], "Deepsea has spawned in Middle Left.");
+});
+
+test("teammate join/leave goes to the bound Discord channel only", () => {
+	const bot = makeBot();
+	bot.discordChannel = "chan1";
+	bot.discordMsgs = [];
+	bot.botManager.sendMessageToBoundChannels = (ch, msg) =>
+		bot.discordMsgs.push([ch, msg]);
+
+	const prev = [
+		{ steamId: "76001", name: "Nils", isOnline: false },
+		{ steamId: "76002", name: "Marlo", isOnline: true },
+	];
+	const curr = [
+		{ steamId: "76001", name: "Nils", isOnline: true },
+		{ steamId: "76002", name: "Marlo", isOnline: false },
+	];
+	bot.notifyPresenceChanges(prev, curr);
+	assert.deepEqual(bot.discordMsgs, [
+		["chan1", "🟢 Nils is online"],
+		["chan1", "🔴 Marlo went offline"],
+	]);
+	assert.deepEqual(bot.sent, [], "nothing goes to team chat");
+
+	// Unbound bot: presence changes stay silent.
+	bot.discordChannel = "";
+	bot.discordMsgs = [];
+	bot.notifyPresenceChanges(prev, curr);
+	assert.deepEqual(bot.discordMsgs, []);
+});

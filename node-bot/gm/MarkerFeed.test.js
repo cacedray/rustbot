@@ -11,6 +11,7 @@ function fakeBot(id, markersRef, monuments) {
 		markerCalls: 0,
 		events: [],
 		feedMarkers: null,
+		serverInfo: { mapSize: 3000 }, // feed reads mapSize for off-map checks
 	};
 	bot.rustplus = {
 		websocket: {},
@@ -223,4 +224,66 @@ test("resetForWipe drops all event history and re-seeds the new map silently", (
 	markers = [vending(500), vending(501), vending(502)];
 	feed.tick();
 	assert.equal(a.events.length, 1, "genuinely new markers announce again");
+});
+
+// --- deep-sea heuristic: bursts of ocean vendys coalesce into one event ---
+const oceanVendy = (id, x, y) => ({ id, type: 3, x, y });
+
+test("a burst of ocean vendys becomes ONE deepsea event, not N vendy lines", () => {
+	let markers = [vending(1)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.tick(); // seed (also reads mapSize from the delegate)
+
+	// Three new vending machines far off the map edge in the same tick.
+	markers = [vending(1), oceanVendy(50, -400, 1500), oceanVendy(51, -420, 1600), oceanVendy(52, 3400, 900)];
+	feed.tick();
+	assert.deepEqual(a.events, [], "held for the burst window");
+	feed.tick(); // window counting down
+	feed.tick(); // flush
+	assert.deepEqual(a.events.map((e) => e.kind), ["deepsea"]);
+});
+
+test("a burst spread over two ticks still coalesces into one deepsea", () => {
+	let markers = [vending(1)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.tick(); // seed
+
+	markers = [vending(1), oceanVendy(50, -400, 1500)];
+	feed.tick();
+	markers = [vending(1), oceanVendy(50, -400, 1500), oceanVendy(51, 3400, 900)];
+	feed.tick(); // second ocean vendy extends the window
+	feed.tick();
+	feed.tick(); // flush
+	assert.deepEqual(a.events.map((e) => e.kind), ["deepsea"]);
+});
+
+test("a lone ocean vendy still announces as a normal vendy (a window later)", () => {
+	let markers = [vending(1)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.tick(); // seed
+
+	markers = [vending(1), oceanVendy(50, -400, 1500)];
+	feed.tick();
+	feed.tick();
+	feed.tick(); // flush
+	assert.deepEqual(a.events.map((e) => e.kind), ["vending"]);
+	assert.equal(a.events[0].marker.id, 50);
+});
+
+test("on-map vendys are untouched by the deep-sea buffering", () => {
+	let markers = [vending(1)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.tick(); // seed
+
+	markers = [vending(1), vending(2)];
+	feed.tick();
+	assert.deepEqual(a.events.map((e) => e.kind), ["vending"], "announces immediately");
 });

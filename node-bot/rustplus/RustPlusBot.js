@@ -24,7 +24,8 @@ const {
 const { RecentMessages } = require("./recentMessages.js");
 const { shouldSend } = require("./outboundGate.js");
 const { splitForChat } = require("./chatSplit.js");
-const { markerPosition } = require("./mapCoords.js");
+const { markerPosition, isOffMap } = require("./mapCoords.js");
+const { diffTeamPresence } = require("./teamPresence.js");
 const { clearInterval } = require("timers");
 const itemPath = "./rustItems.json";
 const paymentPath = "./paymentIds.json";
@@ -562,9 +563,11 @@ class RustPlusBot {
 			}
 		}
 		if (discordText != null && this.discordChannel) {
+			// No "BOT:" label — on Discord the line already appears under the bot's
+			// own author name; only player lines need a "<name>:" prefix.
 			this.botManager.sendMessageToBoundChannels(
 				this.discordChannel,
-				`BOT: ${discordText}`,
+				discordText,
 			);
 		}
 	}
@@ -765,12 +768,30 @@ class RustPlusBot {
 			this.sendTeamMessage("Small rig getting called.");
 		}
 		if (kind === "heli-down") {
-			this.sendTeamMessage(
-				"Patrol Helicopter down in " + this.mapCoords(marker),
-			);
+			// There is no real "shot down" event — we only see the marker vanish.
+			// An untaken heli times out by flying off the map edge before
+			// despawning, so a vanish OUTSIDE the playable square is a despawn,
+			// not a kill.
+			if (
+				marker &&
+				this.serverInfo &&
+				isOffMap(marker, this.serverInfo.mapSize)
+			) {
+				this.sendTeamMessage("Patrol Helicopter despawned.");
+			} else {
+				this.sendTeamMessage(
+					"Patrol Helicopter down in " + this.mapCoords(marker),
+				);
+			}
 		}
 		if (kind === "cargo-left") {
 			this.sendTeamMessage("Cargo left.");
+		}
+		if (kind === "deepsea") {
+			// Burst of ocean vendys coalesced by the feed (see flushOffMapVendys).
+			this.sendTeamMessage(
+				"Deepsea has spawned in " + this.mapCoords(marker) + ".",
+			);
 		}
 	}
 
@@ -836,9 +857,32 @@ class RustPlusBot {
 						this.handlePlayerDeath(member);
 					}
 				}
+				this.notifyPresenceChanges(
+					this.teamInfo.members,
+					msg.response.teamInfo.members,
+				);
 				this.teamInfo = msg.response.teamInfo;
 			}
 		});
+	}
+
+	// Teammate server join/leave -> the bound Discord channel ONLY. In-game the
+	// team sees connections themselves; the value is for whoever's away.
+	notifyPresenceChanges(prevMembers, currMembers) {
+		if (!this.discordChannel) return;
+		const { joined, left } = diffTeamPresence(prevMembers, currMembers);
+		for (const name of joined) {
+			this.botManager.sendMessageToBoundChannels(
+				this.discordChannel,
+				`🟢 ${name} is online`,
+			);
+		}
+		for (const name of left) {
+			this.botManager.sendMessageToBoundChannels(
+				this.discordChannel,
+				`🔴 ${name} went offline`,
+			);
+		}
 	}
 
 	// Vending lookups read the shared feed's latest snapshot (≤1s old) instead

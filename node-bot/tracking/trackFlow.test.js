@@ -127,8 +127,8 @@ test("auto-tracks the ONLINE duplicate and replies on both surfaces", { skip }, 
 	assert.match(game, /^Now tracking \? \(currently online\)\.$/);
 	assert.doesNotMatch(game, /[^\x20-\x7E]/);
 
-	// Discord: the real Unicode name, prefixed BOT:.
-	assert.equal(captures.discord.at(-1), "BOT: Now tracking Тазалаг (currently online).");
+	// Discord: the real Unicode name, plain (no label — Discord shows the bot as author).
+	assert.equal(captures.discord.at(-1), "Now tracking Тазалаг (currently online).");
 
 	// The game line is registered so its echo is dropped from the mirror (no double post).
 	const before = captures.discord.length;
@@ -154,7 +154,7 @@ test("ambiguous offline matches: ranked by hours, nothing auto-tracked", { skip 
 	assert.equal(bot.playerTracker.tracked.size, 0);
 	const discord = captures.discord.at(-1);
 	// Richer Discord list with hours + recency; the 40h player ranks above the 3h one.
-	assert.match(discord, /^BOT: Multiple recent players match/);
+	assert.match(discord, /^Multiple recent players match/);
 	assert.match(discord, /40h here, last seen 4d ago \(id 200\)/);
 	assert.match(discord, /3h here, last seen 5d ago \(id 100\)/);
 	assert.ok(discord.indexOf("id 200") < discord.indexOf("id 100"), "higher hours listed first");
@@ -276,7 +276,7 @@ test("stale: name matches but nobody seen here in 30 days -> not tracked", { ski
 	// In-game sanitized, Discord keeps the real name, and it explains the 30-day cutoff.
 	assert.equal(
 		captures.discord.at(-1),
-		"BOT: Closest match Тазалаг hasn't played here in the last 30 days - not tracking.",
+		"Closest match Тазалаг hasn't played here in the last 30 days - not tracking.",
 	);
 	assert.match(captures.game.at(-1), /hasn't played here in the last 30 days/);
 });

@@ -20,10 +20,13 @@ class RustCommandHandler {
 				// A line we relayed from Discord echoing back — don't mirror it to Discord
 				// again (would loop as "<user>: <text>").
 			} else if (fromBotAccount && this.rustBot.consumeBotEcho(commandMessage)) {
-				// The bot's own reply / event alert.
+				// The bot's own reply / event alert. Mirrored plain (no "BOT:" label) —
+				// Discord already shows it under the bot's author name. The botSends
+				// history is what keeps this from being mistaken for the owner typing:
+				// only exact lines the bot just sent match here.
 				this.botManager.sendMessageToBoundChannels(
 					discordChannel,
-					`BOT: ${commandMessage}`,
+					commandMessage,
 				);
 			} else {
 				// A real player typed it — including the bot's owner, who keeps their name.
