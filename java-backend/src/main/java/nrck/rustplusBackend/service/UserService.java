@@ -81,7 +81,11 @@ public class UserService {
         rustPlusCredentialsRepository.save(credentials);
         return userRepository.findById(usrDetails.usrId()).map(user -> {
             user.setCredId(credId);
+            // Fresh credentials imply the user wants alerts: listener is always-on
+            // unless they explicitly turn it off later.
+            user.setFcmListening(true);
             userRepository.save(user);
+            restartFCMListenerOnNode(user.getId(), credentials);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
     }
@@ -115,44 +119,59 @@ public class UserService {
         return userRepository.findById(usrDetails.usrId()).map(user -> {
             rustPlusCredentialsRepository.save(credentials);
             user.setCredId(credId);
+            // Linking (or re-linking) means the user wants alerts: always-on unless
+            // they explicitly turn the listener off later.
+            user.setFcmListening(true);
             userRepository.save(user);
-            restartFCMListener(user.getId(), credentials);
+            restartFCMListenerOnNode(user.getId(), credentials);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
     }
 
     /**
-     * The bot's /fcmListen is a toggle — after a (re)link, turn any stale listener
-     * off first, then on with the fresh credentials. Failing here is non-fatal:
-     * linking succeeded and the user can still flip the listener switch manually.
+     * After a (re)link the node may hold a listener with STALE credentials, so push
+     * an explicit "off" (tears down whatever runs for this user) followed by "on"
+     * with the fresh ones. Failing here is non-fatal: linking succeeded and the
+     * reconnect re-push (restoreFCMListeners) will bring the listener up later.
      */
-    private void restartFCMListener(String userId, RustPlusCredentials credentials) {
+    private void restartFCMListenerOnNode(String userId, RustPlusCredentials credentials) {
         try {
-            FCMCredentials fcm = new FCMCredentials(credentials, userId);
-            String state = restTemplate.getForObject(botConfig.REST_URL() + "/user" + "/getFCMState?userId=" + userId, String.class);
-            if (state != null && state.contains("on")) {
-                restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen", fcm, String.class);
-            }
-            String res = restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen", fcm, String.class);
+            restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen",
+                    new FCMCredentials(credentials, userId, "off"), String.class);
+            String res = restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen",
+                    new FCMCredentials(credentials, userId, "on"), String.class);
             if (res != null && res.contains("on")) {
                 cacheService.addFcmUser(userId);
-            } else {
-                cacheService.removeFcmUser(userId);
             }
         } catch (RestClientException ignored) {
         }
     }
 
+    /**
+     * Settings toggle. Flips relative to the LIVE node state (that's what the UI
+     * shows), pushes the explicit desired state to the node and persists it on the
+     * user doc — the persisted flag is what restoreFCMListeners() re-asserts after
+     * a node/backend restart.
+     */
     public ResponseEntity<String> startFCMListener(Authentication authentication) {
         UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
 
         return userRepository.findById(usrDetails.usrId()).map(user -> {
+            if (user.getCredId() == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).<String>build();
             return rustPlusCredentialsRepository.findById(user.getCredId()).map(credentials -> {
-                FCMCredentials fcm = new FCMCredentials(credentials, user.getId());
-                String res = restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen", fcm, String.class);
-                if (res.contains("on")) {
+                boolean turnOn = !currentlyListening(user);
+                FCMCredentials fcm = new FCMCredentials(credentials, user.getId(), turnOn ? "on" : "off");
+                String res;
+                try {
+                    res = restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen", fcm, String.class);
+                } catch (RestClientException e) {
+                    return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body("listener service unreachable");
+                }
+                user.setFcmListening(turnOn);
+                userRepository.save(user);
+                if (turnOn) {
                     cacheService.addFcmUser(user.getId());
-                } else if (res.contains("off")) {
+                } else {
                     cacheService.removeFcmUser(user.getId());
                 }
                 return ResponseEntity.ok(res);
@@ -160,11 +179,34 @@ public class UserService {
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
     }
 
-    public void startFCMListener(String userId) {
-        userRepository.findById(userId).ifPresent(user -> {
+    // Live listener state from the node when reachable (the toggle must flip what
+    // the user sees), falling back to the persisted intent.
+    private boolean currentlyListening(User user) {
+        try {
+            String live = restTemplate.getForObject(botConfig.REST_URL() + "/user" + "/getFCMState?userId=" + user.getId(), String.class);
+            if (live != null) return live.contains("on");
+        } catch (RestClientException ignored) {
+        }
+        return user.wantsFcmListener();
+    }
+
+    /**
+     * Re-assert every user's persisted listener state on the node. Called on every
+     * node-bot (re)connect: a node restart loses all in-memory listeners, and the
+     * always-on contract says they come back without any user action. Explicit
+     * "on" is idempotent — an already-running listener is left alone.
+     */
+    public void restoreFCMListeners() {
+        userRepository.findAll().forEach(user -> {
+            if (user.getCredId() == null || !user.wantsFcmListener()) return;
             rustPlusCredentialsRepository.findById(user.getCredId()).ifPresent(credentials -> {
-                FCMCredentials fcm = new FCMCredentials(credentials, userId);
-                String res = restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen", fcm, String.class);
+                try {
+                    restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen",
+                            new FCMCredentials(credentials, user.getId(), "on"), String.class);
+                    cacheService.addFcmUser(user.getId());
+                } catch (RestClientException e) {
+                    System.err.println("FCM listener restore failed for " + user.getUsername());
+                }
             });
         });
     }
@@ -185,7 +227,4 @@ public class UserService {
         return ResponseEntity.ok(res);
     }
 
-    public List<String> getFCMUser() {
-        return cacheService.getRunningFcmUsers();
-    }
 }

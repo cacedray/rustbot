@@ -1,0 +1,250 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const RustPlusBot = require("./RustPlusBot.js");
+
+// Exercise the wipe/destroyed/add/remove lifecycle on RustPlusBot.prototype with
+// injected fakes (no socket, no backend) — the same style as trackFlow.test.js.
+// Object.create skips the constructor (which would dial a real websocket).
+
+// Shorten the entity-info timeout so "device never answers" tests don't take 8s.
+RustPlusBot.ENTITY_INFO_TIMEOUT_MS = 25;
+
+const flush = () => new Promise((r) => setTimeout(r, 5));
+
+function makeBot({
+	info = { wipeTime: 100, seed: 1, mapSize: 3500 },
+	wipeStored = { wipeTime: "100", seed: "1", mapSize: "3500" },
+	devices = {},
+	entityAnswers = {}, // id -> rustplus message ("timeout" = never answer)
+	clearOk = true,
+	persistOk = true,
+} = {}) {
+	const bot = Object.create(RustPlusBot.prototype);
+	bot.botId = "b1";
+	bot.upkeepAlerted = new Set();
+	bot.watchSeen = new Set();
+	bot.wipeCheckInFlight = false;
+	bot.sent = [];
+	bot.sendTeamMessage = (m) => bot.sent.push(m);
+	bot.rustplus = {
+		websocket: {},
+		isConnected: () => true,
+		getInfo: (cb) => cb({ response: { info } }),
+		getEntityInfo: (id, cb) => {
+			const answer = entityAnswers[id];
+			if (answer === "timeout") return; // never calls back -> timer fires
+			cb(answer || { response: { entityInfo: { payload: { value: true } } } });
+		},
+		setEntityValue: (id, value, cb) => cb({ response: {} }),
+	};
+	bot.serverInfo = { mapSize: 3500 };
+	bot.feed = {
+		resets: 0,
+		resetForWipe() {
+			this.resets++;
+		},
+	};
+	bot.playerTracker = {
+		trackedCount: 3,
+		cleared: 0,
+		clearAllForWipe() {
+			this.cleared++;
+			const n = this.trackedCount;
+			this.trackedCount = 0;
+			return n;
+		},
+	};
+	bot.calls = { removed: [], added: [], cleared: 0, wipeSet: [] };
+	bot.botManager = {
+		getDevices: async () => devices,
+		getWipeState: async () => wipeStored,
+		setWipeState: async (id, state) => {
+			bot.calls.wipeSet.push(state);
+			return persistOk;
+		},
+		clearDevices: async () => {
+			bot.calls.cleared++;
+			return clearOk;
+		},
+		removeDevice: async (id, deviceId) => {
+			bot.calls.removed.push(deviceId);
+			return true;
+		},
+		addDevice: async (id, name, deviceId) => {
+			bot.calls.added.push([name, deviceId]);
+			return true;
+		},
+	};
+	return bot;
+}
+
+test("checkWipe adopts the first fingerprint silently", async () => {
+	const bot = makeBot({ wipeStored: {} });
+	assert.equal(await bot.checkWipe(), false);
+	assert.deepEqual(bot.calls.wipeSet, [
+		{ wipeTime: "100", seed: "1", mapSize: "3500" },
+	]);
+	assert.equal(bot.calls.cleared, 0);
+	assert.deepEqual(bot.sent, []);
+});
+
+test("checkWipe: same fingerprint (plain restart) stays quiet", async () => {
+	const bot = makeBot();
+	assert.equal(await bot.checkWipe(), false);
+	assert.equal(bot.calls.cleared, 0);
+	assert.deepEqual(bot.sent, []);
+});
+
+test("checkWipe purges everything and announces on a new wipeTime", async () => {
+	const bot = makeBot({
+		info: { wipeTime: 200, seed: 1, mapSize: 4000 },
+		devices: { 10: "tc", 11: "door" },
+	});
+	bot.upkeepAlerted.add("10");
+	bot.watchSeen.add("77|123");
+	assert.equal(await bot.checkWipe(), true);
+	assert.equal(bot.calls.cleared, 1);
+	assert.deepEqual(bot.calls.wipeSet, [
+		{ wipeTime: "200", seed: "1", mapSize: "4000" },
+	]);
+	assert.equal(bot.upkeepAlerted.size, 0);
+	assert.equal(bot.watchSeen.size, 0);
+	// Everything about the old map resets: shared feed history, tracked players,
+	// and the bot's own serverInfo (grid math needs the new mapSize).
+	assert.equal(bot.feed.resets, 1);
+	assert.equal(bot.playerTracker.cleared, 1);
+	assert.equal(bot.serverInfo.mapSize, 4000);
+	assert.equal(bot.sent.length, 1);
+	assert.match(bot.sent[0], /Wipe detected/);
+	assert.match(bot.sent[0], /2 paired devices/);
+	assert.match(bot.sent[0], /3 tracked players/);
+});
+
+test("checkWipe never purges when the backend is unreachable", async () => {
+	// getWipeState resolves falsy when the backend can't be reached (null here —
+	// undefined would be swallowed by makeBot's destructuring default).
+	const bot = makeBot({
+		info: { wipeTime: 200, seed: 1, mapSize: 3500 },
+		wipeStored: null,
+	});
+	assert.equal(await bot.checkWipe(), false);
+	assert.equal(bot.calls.cleared, 0);
+	assert.deepEqual(bot.sent, []);
+});
+
+test("checkWipe keeps the old baseline (and stays silent) if the purge fails", async () => {
+	const bot = makeBot({
+		info: { wipeTime: 200, seed: 1, mapSize: 3500 },
+		devices: { 10: "tc" },
+		clearOk: false,
+	});
+	assert.equal(await bot.checkWipe(), false);
+	assert.deepEqual(bot.calls.wipeSet, []); // baseline NOT advanced -> retried next pass
+	assert.deepEqual(bot.sent, []);
+});
+
+test("maintenance removes not_found devices, keeps unpowered and lagging ones", async () => {
+	const bot = makeBot({
+		devices: { 1: "dead", 2: "unpowered", 3: "laggy" },
+		entityAnswers: {
+			1: { response: { error: { error: "not_found" } } },
+			2: { response: { entityInfo: { payload: {} } } }, // exists, no power/value
+			3: "timeout",
+		},
+	});
+	bot.upkeepAlerted.add("1");
+	await bot.deviceMaintenance();
+	assert.deepEqual(bot.calls.removed, ["1"]);
+	assert.equal(bot.upkeepAlerted.has("1"), false);
+	assert.equal(bot.sent.length, 1);
+	assert.match(bot.sent[0], /Removed "dead" \(id 1\)/);
+	assert.match(bot.sent[0], /no longer exists/);
+});
+
+test("addDevice refuses a name that's taken by another id", async () => {
+	const bot = makeBot({ devices: { 100: "tc" } });
+	await bot.addDevice("tc 200");
+	assert.deepEqual(bot.calls.added, []);
+	assert.equal(bot.sent.length, 1);
+	assert.match(bot.sent[0], /already exists \(id 100\)/);
+	assert.match(bot.sent[0], /!remove tc/);
+});
+
+test("addDevice refuses an id the server doesn't know", async () => {
+	const bot = makeBot({
+		entityAnswers: { 200: { response: { error: { error: "not_found" } } } },
+	});
+	await bot.addDevice("door 200");
+	assert.deepEqual(bot.calls.added, []);
+	assert.match(bot.sent[0], /No device with id 200/);
+});
+
+test("addDevice adds, renames, and strips copy-pasted quotes", async () => {
+	const bot = makeBot({ devices: { 100: "tc" } });
+	await bot.addDevice('"door" "200"');
+	assert.deepEqual(bot.calls.added, [["door", "200"]]);
+	assert.match(bot.sent[0], /Added "door" \(id 200\)/);
+
+	await bot.addDevice("main-tc 100"); // same id, new name -> rename
+	assert.deepEqual(bot.calls.added[1], ["main-tc", "100"]);
+	assert.match(bot.sent[1], /Renamed device 100/);
+});
+
+test("!remove drops a device by name (case-insensitive)", async () => {
+	const bot = makeBot({ devices: { 100: "Garage" } });
+	await bot.removeDeviceByName("garage");
+	assert.deepEqual(bot.calls.removed, ["100"]);
+	assert.match(bot.sent[0], /Removed "Garage" \(id 100\)/);
+
+	await bot.removeDeviceByName("nope");
+	assert.match(bot.sent[1], /No device named "nope"/);
+});
+
+test("!toggle on a destroyed device removes it and says so", async () => {
+	const bot = makeBot({
+		devices: { 1: "pump" },
+		entityAnswers: { 1: { response: { error: { error: "not_found" } } } },
+	});
+	bot.toggleDevice("pump");
+	await flush();
+	assert.deepEqual(bot.calls.removed, ["1"]);
+	assert.equal(bot.sent.length, 1);
+	assert.match(bot.sent[0], /"pump" no longer exists in game/);
+});
+
+test("!toggle still toggles a live device and reports the new state", async () => {
+	const bot = makeBot({
+		devices: { 1: "pump" },
+		entityAnswers: { 1: { response: { entityInfo: { payload: { value: true } } } } },
+	});
+	bot.toggleDevice("pump");
+	await flush();
+	assert.deepEqual(bot.calls.removed, []);
+	assert.deepEqual(bot.sent, ["pump is now turned off"]);
+});
+
+test("onEntityPaired: switches/monitors get the !adddevice hint", async () => {
+	const bot = makeBot();
+	await bot.onEntityPaired({ entityType: "1", entityId: "111" });
+	await bot.onEntityPaired({ entityType: "3", entityId: "777" });
+	assert.match(bot.sent[0], /Smart Switch paired \(id 111\)/);
+	assert.match(bot.sent[0], /!adddevice <name> 111/);
+	assert.match(bot.sent[1], /Storage Monitor paired \(id 777\)/);
+	assert.deepEqual(bot.calls.added, [], "nothing auto-saved for these types");
+});
+
+test("onEntityPaired: a Smart Alarm is saved immediately, no name needed", async () => {
+	const bot = makeBot();
+	await bot.onEntityPaired({ entityType: "2", entityId: "555" });
+	assert.deepEqual(bot.calls.added, [["alarm-555", "555"]]);
+	assert.match(bot.sent[0], /Smart Alarm paired and saved \(id 555\)/);
+	assert.match(bot.sent[0], /title set in-game/);
+});
+
+test("onEntityPaired: re-pairing an already-saved alarm doesn't duplicate it", async () => {
+	const bot = makeBot({ devices: { 555: "alarm-555" } });
+	await bot.onEntityPaired({ entityType: "2", entityId: "555" });
+	assert.deepEqual(bot.calls.added, []);
+	assert.match(bot.sent[0], /re-paired \(id 555\)/);
+	assert.match(bot.sent[0], /already saved as "alarm-555"/);
+});

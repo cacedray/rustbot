@@ -68,6 +68,27 @@ class MarkerFeed {
 		}
 	}
 
+	// Map wipe: the map and every marker id are new, so all event history is
+	// pre-wipe garbage ("Last heli spawned 120 minutes ago" about a map that no
+	// longer exists). Drop everything and re-seed silently on the next tick —
+	// !heli/!cargo answer "hasnt been seen yet" again — and refetch the map
+	// (monuments moved, oil-call detection needs the new ones). Idempotent:
+	// every bot on the server detects the same wipe and may call this.
+	resetForWipe() {
+		this.markerIds = new Set();
+		this.heliMarker = null;
+		this.cargoMarker = null;
+		this.lastHeli = 0;
+		this.heliLeft = null;
+		this.lastCargo = null;
+		this.cargoLeft = null;
+		this.lastLarge = null;
+		this.lastSmall = null;
+		this.map = null;
+		this.latestMarkers = null;
+		this.initialized = false;
+	}
+
 	// Any subscriber with a live socket can read the server-global markers.
 	pickDelegate() {
 		for (const bot of this.subscribers) {

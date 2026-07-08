@@ -19,11 +19,13 @@ module.exports = function (botManager) {
     }
   });
 
+  // `desired` "on"/"off" makes the call idempotent (backend enforces the user's
+  // persisted listener state on every reconnect); omitted = legacy toggle.
   router.post('/fcmListen', async (req, res) => {
-    const { androidId, securityToken, userId } = req.body;
+    const { androidId, securityToken, userId, desired } = req.body;
     if (!androidId || !securityToken) { return res.status(400).json({ error: 'Incomplete Json/Bot data' }); }
     try {
-      const state = await botManager.fcmListen(androidId, securityToken, userId)
+      const state = await botManager.fcmListen(androidId, securityToken, userId, desired)
       const status = state ? "on" : "off";
       res.json({ state: status });
     } catch (err) {

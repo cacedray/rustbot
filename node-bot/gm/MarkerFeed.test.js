@@ -189,3 +189,38 @@ test("unsubscribe to zero stops the interval; one failing subscriber can't starv
 	feed.unsubscribe(b);
 	assert.equal(feed.interval, null, "interval stopped at zero subscribers");
 });
+
+test("resetForWipe drops all event history and re-seeds the new map silently", () => {
+	let markers = [vending(1)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	feed.tick(); // seed old map
+	markers = [vending(1), heli(99)];
+	feed.tick(); // heli spawns -> event state set
+	assert.ok(feed.lastHeli > 0);
+	assert.ok(feed.heliMarker);
+	assert.ok(feed.map, "monuments fetched for the old map");
+
+	// Map wipe: everything about the old map is garbage.
+	feed.resetForWipe();
+	assert.equal(feed.lastHeli, 0, "!heli answers 'hasnt been seen yet' again");
+	assert.equal(feed.heliMarker, null);
+	assert.equal(feed.heliLeft, null);
+	assert.equal(feed.lastCargo, null);
+	assert.equal(feed.cargoLeft, null);
+	assert.equal(feed.lastLarge, null);
+	assert.equal(feed.lastSmall, null);
+	assert.equal(feed.map, null, "monuments refetched for the new map");
+	assert.equal(feed.initialized, false);
+
+	// New map already has vending machines: the first pass re-seeds silently.
+	a.events.length = 0;
+	markers = [vending(500), vending(501)];
+	feed.tick();
+	assert.deepEqual(a.events, [], "no announcements for pre-existing new-map markers");
+	markers = [vending(500), vending(501), vending(502)];
+	feed.tick();
+	assert.equal(a.events.length, 1, "genuinely new markers announce again");
+});

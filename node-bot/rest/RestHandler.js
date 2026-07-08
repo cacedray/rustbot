@@ -104,35 +104,138 @@ class RestHandler {
 		});
 	}
 
+	// Resolves true only when the mapping is actually persisted, so callers can
+	// confirm in chat without lying during a backend outage.
 	addDevice(botId, deviceId, deviceName) {
 		if (!this.token) {
-			return;
+			return Promise.resolve(false);
 		}
 
-		this.RustDevice = {
-			deviceId,
-			deviceName,
-		};
-
-		fetch(url + "/bots/addDevice?botId=" + botId, {
+		return fetch(url + "/bots/addDevice?botId=" + botId, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
 				Authorization: "Bearer " + this.token,
 			},
-			body: JSON.stringify(this.RustDevice),
+			body: JSON.stringify({ deviceId, deviceName }),
 		})
 			.then((res) => {
 				if (!res.ok) {
 					throw new Error(`HTTP ${res.status}`);
 				}
-				return res.text();
-			})
-			.then((data) => {
-				return data;
+				return true;
 			})
 			.catch((err) => {
-				console.log(err.message);
+				console.log("addDevice failed:", err.message);
+				return false;
+			});
+	}
+
+	removeDevice(botId, deviceId) {
+		if (!this.token) {
+			return Promise.resolve(false);
+		}
+
+		return fetch(
+			url +
+				"/bots/removeDevice?botId=" +
+				botId +
+				"&deviceId=" +
+				encodeURIComponent(deviceId),
+			{
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: "Bearer " + this.token,
+				},
+			},
+		)
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return true;
+			})
+			.catch((err) => {
+				console.log("removeDevice failed:", err.message);
+				return false;
+			});
+	}
+
+	// Wipe cleanup: drop every stored device for this bot in one call.
+	clearDevices(botId) {
+		if (!this.token) {
+			return Promise.resolve(false);
+		}
+
+		return fetch(url + "/bots/clearDevices?botId=" + botId, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: "Bearer " + this.token,
+			},
+		})
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return true;
+			})
+			.catch((err) => {
+				console.log("clearDevices failed:", err.message);
+				return false;
+			});
+	}
+
+	// Per-bot wipe fingerprint (wipeTime/seed/mapSize) — see rustplus/wipeDetect.js.
+	// {} means "no baseline yet"; undefined means the backend couldn't be reached
+	// (callers must NOT purge on undefined).
+	getWipeState(botId) {
+		if (!this.token) {
+			return Promise.resolve(undefined);
+		}
+
+		return fetch(url + "/bots/getWipeState?botId=" + botId, {
+			method: "GET",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: "Bearer " + this.token,
+			},
+		})
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return res.json();
+			})
+			.catch((err) => {
+				console.log("getWipeState failed:", err.message);
+				return undefined;
+			});
+	}
+
+	setWipeState(botId, wipeState) {
+		if (!this.token) {
+			return Promise.resolve(false);
+		}
+
+		return fetch(url + "/bots/setWipeState?botId=" + botId, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: "Bearer " + this.token,
+			},
+			body: JSON.stringify(wipeState || {}),
+		})
+			.then((res) => {
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status}`);
+				}
+				return true;
+			})
+			.catch((err) => {
+				console.log("setWipeState failed:", err.message);
+				return false;
 			});
 	}
 
@@ -172,7 +275,8 @@ class RestHandler {
 
 	getDevices(botId) {
 		if (!this.token) {
-			return;
+			// Always a promise — callers chain .then on this before the backend login lands.
+			return Promise.resolve(undefined);
 		}
 
 		return fetch(url + "/bots/getDevices?botId=" + botId, {

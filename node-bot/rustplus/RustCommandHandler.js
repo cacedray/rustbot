@@ -111,6 +111,12 @@ class RustCommandHandler {
 			"!adddevice": (args) => {
 				this.rustBot.addDevice(args);
 			},
+			"!remove": (args) => {
+				this.rustBot.removeDeviceByName(args);
+			},
+			"!devices": (args) => {
+				this.rustBot.listDevices();
+			},
 			"!cargo": (args) => {
 				this.rustBot.cargoInfo(args);
 			},

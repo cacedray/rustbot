@@ -206,6 +206,17 @@ class PlayerTracker {
 		}
 	}
 
+	// Map wipe: the people worth tracking change with the map, so the list resets
+	// each wipe (the wipe announcement in RustPlusBot covers the messaging — no
+	// reply here). Returns how many entries were dropped.
+	clearAllForWipe() {
+		const count = this.tracked.size;
+		if (count === 0) return 0;
+		this.tracked.clear();
+		this.persist();
+		return count;
+	}
+
 	// Find this bot's Rust server on BattleMetrics. The IP the Rust+ companion connects to
 	// (this.rustbot.server) is frequently a proxy/edge IP for premium communities (Rustoria,
 	// Rusticated, ...) and does NOT equal the game-server IP BattleMetrics lists — so the

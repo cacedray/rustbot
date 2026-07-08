@@ -290,8 +290,8 @@ const UserSettings: React.FC = () => {
                                     {!savedConfig
                                         ? "Link Rust+ to enable"
                                         : listenState
-                                            ? "Listening for pairings & alarms"
-                                            : "Currently off"}
+                                            ? "Listening for pairings & alarms (stays on, survives restarts)"
+                                            : "Off — no pairing or raid alerts until turned back on"}
                                 </div>
                             </div>
                             <Switch isOn={listenState} onToggle={toggleListen} disabled={!savedConfig} />

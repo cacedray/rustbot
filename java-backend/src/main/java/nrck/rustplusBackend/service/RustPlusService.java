@@ -45,11 +45,15 @@ public class RustPlusService {
         UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
         //TODO: Maybe check if bot is correct syntax
 
+        if (refreshExistingBot(usrDetails.usrId(), bot)) return ResponseEntity.ok().build();
+
         bot.setAllowedUsers(new ArrayList<>());
         bot.setOwnerId(usrDetails.usrId());
         bot.setOwnerName(usrDetails.getUsername());
         bot.setId(new ObjectId().toString());
+        bot.setRunning(true);
         botRepository.save(bot);
+        cacheService.addRunningBot(bot.getId());
 
         restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
         //TODO: HERE ANTOHER WEBSOCKET EVENT INCASE THE ONE TRIGGRED BY BOT IS QUICKER (GLAUBE DUMM)
@@ -72,11 +76,15 @@ public class RustPlusService {
         if (!usrDetails.getUsername().equals("server")) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
 
         return userRepository.findById(userId).map(user -> {
+            if (refreshExistingBot(user.getId(), bot)) return ResponseEntity.ok().build();
+
             bot.setAllowedUsers(new ArrayList<>());
             bot.setOwnerId(user.getId());
             bot.setOwnerName(user.getUsername());
             bot.setId(new ObjectId().toString());
+            bot.setRunning(true);
             botRepository.save(bot);
+            cacheService.addRunningBot(bot.getId());
 
             restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
 
@@ -85,6 +93,30 @@ public class RustPlusService {
             return ResponseEntity.ok().build();
 
         }).orElse(ResponseEntity.notFound().build());
+    }
+
+    /**
+     * Pairing the same server twice must not create a second bot (every re-pair
+     * pushes a fresh FCM pairing notification). If this owner already has a bot
+     * for ip:port, refresh its credentials (a re-pair issues a new playerToken),
+     * persist and (re)start it — the node side tears down a running instance
+     * whose credentials changed. Returns true when an existing bot was reused.
+     */
+    private boolean refreshExistingBot(String ownerId, RustPlusBot incoming) {
+        return botRepository.findByOwnerId(ownerId).stream()
+                .filter(b -> Objects.equals(b.getIp(), incoming.getIp())
+                        && Objects.equals(b.getPort(), incoming.getPort()))
+                .findFirst()
+                .map(existing -> {
+                    existing.setSteam(incoming.getSteam());
+                    existing.setToken(incoming.getToken());
+                    existing.setRunning(true);
+                    botRepository.save(existing);
+                    cacheService.addRunningBot(existing.getId());
+                    restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", existing, String.class);
+                    return true;
+                })
+                .orElse(false);
     }
 
 
@@ -265,6 +297,43 @@ public class RustPlusService {
         return botRepository.findById(botId)
                 .map(bot -> ResponseEntity.ok(bot.getDevices()))
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    public ResponseEntity<String> removeDevice(Authentication authentication, String botId, String deviceId) {
+        return botRepository.findById(botId).map(bot -> {
+            String removed = bot.removeDevice(deviceId);
+            if (removed == null) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body("no such device");
+            }
+            botRepository.save(bot);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    // Wipe cleanup: the node-bot detected a map wipe and every stored entity id is dead.
+    public ResponseEntity<String> clearDevices(Authentication authentication, String botId) {
+        return botRepository.findById(botId).map(bot -> {
+            bot.clearDevices();
+            botRepository.save(bot);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    public ResponseEntity<?> getWipeState(Authentication authentication, String botId) {
+        return botRepository.findById(botId)
+                .map(bot -> ResponseEntity.ok(
+                        bot.getWipeState() == null ? new HashMap<String, String>() : bot.getWipeState()))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    // Full-set replace of the wipe fingerprint (wipeTime/seed/mapSize) — the node-bot
+    // owns the values and pushes them after every baseline/wipe.
+    public ResponseEntity<String> setWipeState(Authentication authentication, String botId, HashMap<String, String> wipeState) {
+        return botRepository.findById(botId).map(bot -> {
+            bot.setWipeState(wipeState == null ? new HashMap<>() : wipeState);
+            botRepository.save(bot);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     public ResponseEntity<?> getTrackedPlayers(Authentication authentication, String botId) {

@@ -11,6 +11,16 @@ const {
 	diffUpkeepAlerts,
 } = require("./upkeep.js");
 const { buildStatusEmbed, formatRustTime } = require("./statusPanel.js");
+const {
+	wipeStateFromInfo,
+	isCompleteWipeState,
+	hasWipeHappened,
+} = require("./wipeDetect.js");
+const {
+	stripQuotes,
+	findDeviceByName,
+	classifyDeviceAdd,
+} = require("./deviceAdd.js");
 const { RecentMessages } = require("./recentMessages.js");
 const { shouldSend } = require("./outboundGate.js");
 const { splitForChat } = require("./chatSplit.js");
@@ -36,9 +46,14 @@ class RustPlusBot {
 	watchedItems = new Map();
 	watchSeen = new Set();
 	// !upkeep: monitor (device) ids already alerted as low so the poll doesn't spam;
-	// re-arms when upkeep climbs back above the threshold. See checkUpkeep.
+	// re-arms when upkeep climbs back above the threshold. See deviceMaintenance.
 	upkeepAlerted = new Set();
-	upkeepInterval;
+	// 10-min device pass: wipe check, destroyed-device removal, upkeep alerts.
+	maintenanceInterval;
+	// One-shot wipe check right after (re)connect — wipes always come with a
+	// server restart, so reconnect is the moment a wipe becomes visible.
+	wipeCheckTimeout;
+	wipeCheckInFlight = false;
 	// Live Discord status panel (pinned, self-editing embed) — see startStatusPanel.
 	statusInterval;
 	// Teammate-death polling (team-specific, so per bot — unlike map markers).
@@ -100,8 +115,13 @@ class RustPlusBot {
 		this.setTeamInfo();
 		this.startConnectionChecker();
 		this.playerTracker.start();
-		this.startUpkeepChecker();
+		this.startDeviceMaintenance();
 		this.startStatusPanel();
+
+		// Wipe check shortly after connect (give the socket a moment to settle).
+		// A wipe while we were offline is caught here via the persisted fingerprint.
+		if (this.wipeCheckTimeout) clearTimeout(this.wipeCheckTimeout);
+		this.wipeCheckTimeout = setTimeout(() => this.checkWipe(), 10000);
 	}
 
 	cleanupRustplusInstance() {
@@ -208,61 +228,228 @@ class RustPlusBot {
 	}
 
 	toggleHDeviceDirect(args) {
-		const parts = args.split(/\s+/);
-		if (parts.length == 0) {
-			//TODO: General search for items in shop without payment item
-			this.sendTeamMessage('Wrong syntax! Use !toggleH "deviceID"');
+		const parts = args.split(/\s+/).filter(Boolean);
+		if (parts.length === 0) {
+			this.sendTeamMessage("Wrong syntax! Use !toggleh <deviceid>");
 			return;
 		}
+		const id = stripQuotes(parts[0]);
 
-		this.rustplus.getEntityInfo(parts[0], (message) => {
-			if (!message.response.entityInfo) {
+		this.rustplus.getEntityInfo(id, (message) => {
+			const response = (message && message.response) || {};
+			if (response.error && response.error.error === "not_found") {
+				this.sendTeamMessage("No device with id " + id + " on this server.");
+				return;
+			}
+			if (!response.entityInfo) {
+				this.sendTeamMessage("Couldn't reach device " + id + ", try again.");
 				return;
 			}
 
-			this.isOn = message.response.entityInfo.payload.value != null;
-			this.rustplus.setEntityValue(parts[0], !this.isOn, (res) => {
-				//console.log(res.response)
+			// proto3 omits false, so an off switch answers without payload.value.
+			const isOn =
+				!!response.entityInfo.payload &&
+				response.entityInfo.payload.value === true;
+			this.rustplus.setEntityValue(id, !isOn, (res) => {
+				const err = res && res.response && res.response.error;
+				if (err) {
+					this.sendTeamMessage(
+						"Couldn't switch " + id + ": " + err.error,
+					);
+				}
 			});
 		});
-		this.devideId = null;
-		this.isOn = null;
 	}
 
-	addDevice(args) {
-		const parts = args.split(/\s+/);
-		if (parts.length <= 1) {
+	// !adddevice <name> <id> — register a paired device under a team-chosen name.
+	// The id must exist on the server right now, and a name can never point at two
+	// ids: re-using a taken name requires !remove first (the pairing/wipe lifecycle
+	// depends on the map staying clean). Re-adding a stored id renames it.
+	async addDevice(args) {
+		const parts = (args || "").split(/\s+/).filter(Boolean);
+		if (parts.length < 2) {
 			this.sendTeamMessage(
-				'Wrong syntax! Use !addDevice "devicename" "deviceid"',
+				"Wrong syntax! Use !adddevice <name> <id> (the id is in the pairing message)",
 			);
 			return;
 		}
-		this.botManager.addDevice(this.botId, parts[0], parts[1]);
-	}
+		const name = stripQuotes(parts[0]);
+		const id = stripQuotes(parts[1]);
 
-	toggleDevice(args) {
-		const parts = args.split(/\s+/);
-		if (parts.length == 0) {
-			this.sendTeamMessage('Wrong syntax! Use !toggle "devicename"');
+		let devices;
+		try {
+			devices = await this.botManager.getDevices(this.botId);
+		} catch (err) {
+			devices = null;
+		}
+
+		const verdict = classifyDeviceAdd(devices, name, id);
+		if (verdict.kind === "invalid-id") {
+			this.sendTeamMessage(
+				"Device id must be a number - it's in the pairing message.",
+			);
+			return;
+		}
+		if (verdict.kind === "conflict") {
+			this.sendTeamMessage(
+				'A device named "' +
+					verdict.existingName +
+					'" already exists (id ' +
+					verdict.existingId +
+					"). Use !remove " +
+					verdict.existingName +
+					" first to reuse the name.",
+			);
+			return;
+		}
+		if (verdict.kind === "unchanged") {
+			this.sendTeamMessage('"' + name + '" is already saved with id ' + id + ".");
 			return;
 		}
 
-		this.botManager.getDeviceId(this.botId, parts[0]).then((id) => {
-			if (!id) {
-				this.sendTeamMessage("Device not found!");
-				return;
-			}
+		// Catch typos/dead ids at add time: the server itself must know the entity.
+		const { notFound } = await this.entityInfoOnce(id);
+		if (notFound) {
+			this.sendTeamMessage(
+				"No device with id " +
+					id +
+					" exists on this server - check the pairing message.",
+			);
+			return;
+		}
 
-			this.rustplus.getEntityInfo(id, (message) => {
-				this.isOn = message.response.entityInfo.payload.value != null;
-				this.rustplus.setEntityValue(id, !this.isOn, (res) => {
+		const saved = await this.botManager.addDevice(this.botId, name, id);
+		if (!saved) {
+			this.sendTeamMessage("Couldn't save the device right now, try again.");
+			return;
+		}
+		this.sendTeamMessage(
+			verdict.kind === "rename"
+				? 'Renamed device ' + id + ': "' + verdict.oldName + '" is now "' + name + '".'
+				: 'Added "' + name + '" (id ' + id + ").",
+		);
+	}
+
+	// !remove <name> — drop a stored device, e.g. to reuse its name or after it was
+	// replaced in-game (a replacement always pairs under a NEW id).
+	async removeDeviceByName(args) {
+		const name = stripQuotes((args || "").trim());
+		if (!name) {
+			this.sendTeamMessage("Wrong syntax! Use !remove <devicename>");
+			return;
+		}
+
+		let devices;
+		try {
+			devices = await this.botManager.getDevices(this.botId);
+		} catch (err) {
+			devices = null;
+		}
+
+		const found = findDeviceByName(devices, name);
+		if (!found) {
+			this.sendTeamMessage(
+				'No device named "' + name + '". !devices lists what\'s saved.',
+			);
+			return;
+		}
+
+		const removed = await this.botManager.removeDevice(this.botId, found.id);
+		if (!removed) {
+			this.sendTeamMessage("Couldn't remove the device right now, try again.");
+			return;
+		}
+		this.upkeepAlerted.delete(String(found.id));
+		this.sendTeamMessage('Removed "' + found.name + '" (id ' + found.id + ").");
+	}
+
+	// !devices — list everything saved for this bot.
+	async listDevices() {
+		let devices;
+		try {
+			devices = await this.botManager.getDevices(this.botId);
+		} catch (err) {
+			devices = null;
+		}
+		const entries = devices ? Object.entries(devices) : [];
+		if (entries.length === 0) {
+			this.sendTeamMessage(
+				"No devices saved. Pair one in-game, then !adddevice <name> <id>.",
+			);
+			return;
+		}
+		this.sendTeamMessage(
+			"Devices: " + entries.map(([id, name]) => name + " (" + id + ")").join(", "),
+		);
+	}
+
+	toggleDevice(args) {
+		const parts = (args || "").split(/\s+/).filter(Boolean);
+		if (parts.length === 0) {
+			this.sendTeamMessage("Wrong syntax! Use !toggle <devicename>");
+			return;
+		}
+		const query = stripQuotes(parts[0]);
+
+		this.botManager
+			.getDevices(this.botId)
+			.then((devices) => {
+				const found = findDeviceByName(devices, query);
+				if (!found) {
 					this.sendTeamMessage(
-						parts[0] + " is now turned " + (this.isOn ? "off" : "on"),
+						'No device named "' + query + '". !devices lists what\'s saved.',
 					);
+					return;
+				}
+
+				this.rustplus.getEntityInfo(found.id, (message) => {
+					const response = (message && message.response) || {};
+					if (response.error && response.error.error === "not_found") {
+						// Destroyed/picked up — a replacement pairs under a new id, so the
+						// stored entry is dead; drop it right away instead of waiting for
+						// the 10-min maintenance pass.
+						this.botManager
+							.removeDevice(this.botId, found.id)
+							.then((removed) => {
+								if (removed) this.upkeepAlerted.delete(String(found.id));
+								this.sendTeamMessage(
+									'"' +
+										found.name +
+										'" no longer exists in game' +
+										(removed ? " - removed it from the list" : "") +
+										". Pair the replacement and !adddevice it again.",
+								);
+							});
+						return;
+					}
+					if (!response.entityInfo) {
+						this.sendTeamMessage(
+							'Couldn\'t reach "' + found.name + '", try again.',
+						);
+						return;
+					}
+
+					// proto3 omits false, so an off switch answers without payload.value.
+					const isOn =
+						!!response.entityInfo.payload &&
+						response.entityInfo.payload.value === true;
+					this.rustplus.setEntityValue(found.id, !isOn, (res) => {
+						const err = res && res.response && res.response.error;
+						if (err) {
+							this.sendTeamMessage(
+								'Couldn\'t switch "' + found.name + '": ' + err.error,
+							);
+							return;
+						}
+						this.sendTeamMessage(
+							found.name + " is now turned " + (isOn ? "off" : "on"),
+						);
+					});
 				});
+			})
+			.catch(() => {
+				this.sendTeamMessage("Device lookup failed, try again.");
 			});
-		});
-		this.isOn = null;
 	}
 
 	stop() {
@@ -289,9 +476,14 @@ class RustPlusBot {
 			this.connectionTimeout = null;
 		}
 
-		if (this.upkeepInterval) {
-			clearInterval(this.upkeepInterval);
-			this.upkeepInterval = null;
+		if (this.maintenanceInterval) {
+			clearInterval(this.maintenanceInterval);
+			this.maintenanceInterval = null;
+		}
+
+		if (this.wipeCheckTimeout) {
+			clearTimeout(this.wipeCheckTimeout);
+			this.wipeCheckTimeout = null;
 		}
 
 		if (this.statusInterval) {
@@ -911,59 +1103,73 @@ class RustPlusBot {
 		}
 	}
 
-	// --- Tool Cupboard / upkeep ---
+	// --- Device maintenance: wipe purge, destroyed-device removal, upkeep ---
 	// Upkeep below this many seconds triggers a team-chat alert from the poll.
 	static UPKEEP_THRESHOLD_SECS = 24 * 60 * 60; // 24h
-	static UPKEEP_POLL_MS = 10 * 60 * 1000; // 10 min
+	static DEVICE_MAINTENANCE_MS = 10 * 60 * 1000; // 10 min
 	static ENTITY_INFO_TIMEOUT_MS = 8000;
 
-	// Promisified getEntityInfo with a timeout so an unreachable entity can't hang the
-	// scan. Resolves the payload (or null).
+	// Promisified getEntityInfo with a timeout so an unreachable entity can't hang a
+	// scan. Resolves { payload, notFound }: notFound is the server explicitly
+	// answering "not_found" — the entity was destroyed or picked up. An UNPOWERED
+	// device still exists and answers with a payload, so it is NOT notFound; and
+	// timeouts/other errors leave notFound false so lag can never delete anything.
 	entityInfoOnce(id) {
 		return new Promise((resolve) => {
 			let done = false;
-			const finish = (payload) => {
+			const finish = (result) => {
 				if (done) return;
 				done = true;
-				resolve(payload);
+				resolve(result);
 			};
-			const timer = setTimeout(() => finish(null), RustPlusBot.ENTITY_INFO_TIMEOUT_MS);
+			const timer = setTimeout(
+				() => finish({ payload: null, notFound: false }),
+				RustPlusBot.ENTITY_INFO_TIMEOUT_MS,
+			);
 			try {
 				this.rustplus.getEntityInfo(id, (message) => {
 					clearTimeout(timer);
+					const response = (message && message.response) || {};
 					const payload =
-						message &&
-						message.response &&
-						message.response.entityInfo &&
-						message.response.entityInfo.payload;
-					finish(payload || null);
+						response.entityInfo && response.entityInfo.payload;
+					finish({
+						payload: payload || null,
+						notFound: !!(response.error && response.error.error === "not_found"),
+					});
 				});
 			} catch (err) {
 				clearTimeout(timer);
-				finish(null);
+				finish({ payload: null, notFound: false });
 			}
 		});
+	}
+
+	// One pass over every stored device: read each entity once and share the result
+	// between destroyed-device cleanup and the upkeep alerts (upkeep used to run its
+	// own full scan). Returns [{ id, name, payload, notFound }], or null when the
+	// device list couldn't be read (backend down — do nothing rather than guess).
+	async scanDevices() {
+		let devices;
+		try {
+			devices = await this.botManager.getDevices(this.botId);
+		} catch (err) {
+			return null;
+		}
+		if (!devices) return null;
+		return Promise.all(
+			Object.keys(devices).map(async (id) => {
+				const { payload, notFound } = await this.entityInfoOnce(id);
+				return { id, name: devices[id], payload, notFound };
+			}),
+		);
 	}
 
 	// Read every paired device and keep the ones that are Tool Cupboards (storage
 	// monitors with upkeep). Returns [{ id, name, payload }].
 	async collectToolCupboards() {
-		let devices;
-		try {
-			devices = await this.botManager.getDevices(this.botId);
-		} catch (err) {
-			return [];
-		}
-		const ids = devices ? Object.keys(devices) : [];
-		if (ids.length === 0) return [];
-		const monitors = await Promise.all(
-			ids.map(async (id) => ({
-				id,
-				name: devices[id],
-				payload: await this.entityInfoOnce(id),
-			})),
-		);
-		return monitors.filter((m) => isToolCupboard(m.payload));
+		const scans = await this.scanDevices();
+		if (!scans) return [];
+		return scans.filter((m) => isToolCupboard(m.payload));
 	}
 
 	// !upkeep — report upkeep + stock for every paired Tool Cupboard monitor, on demand.
@@ -971,7 +1177,7 @@ class RustPlusBot {
 		const tcs = await this.collectToolCupboards();
 		if (tcs.length === 0) {
 			this.sendTeamMessage(
-				'No Tool Cupboard monitor paired. Pair a storage monitor on your TC, then !addDevice "tc" "<id>".',
+				"No Tool Cupboard monitor paired. Pair a storage monitor on your TC, then !adddevice tc <id>.",
 			);
 			return;
 		}
@@ -982,11 +1188,213 @@ class RustPlusBot {
 		}
 	}
 
-	startUpkeepChecker() {
-		if (this.upkeepInterval) clearInterval(this.upkeepInterval);
-		this.upkeepInterval = setInterval(
-			() => this.checkUpkeep(),
-			RustPlusBot.UPKEEP_POLL_MS,
+	startDeviceMaintenance() {
+		if (this.maintenanceInterval) clearInterval(this.maintenanceInterval);
+		this.maintenanceInterval = setInterval(
+			() => this.deviceMaintenance(),
+			RustPlusBot.DEVICE_MAINTENANCE_MS,
+		);
+	}
+
+	// The 10-min device pass: wipe check first (a wipe empties the whole list, so
+	// per-device removals would only spam), then drop devices the server says no
+	// longer exist, then upkeep alerts from the same scan.
+	async deviceMaintenance() {
+		if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
+			return;
+		}
+		try {
+			if (await this.checkWipe()) return;
+			const scans = await this.scanDevices();
+			if (!scans) return;
+			await this.removeDestroyedDevices(scans);
+			this.applyUpkeepAlerts(scans.filter((s) => !s.notFound));
+		} catch (err) {
+			console.log("device maintenance failed:", err.message);
+		}
+	}
+
+	// A destroyed/picked-up smart device never comes back under the same id (the
+	// replacement pairs with a NEW id), so a "not_found" answer means the stored
+	// entry is dead weight: drop it and tell the team. Unpowered-but-standing
+	// devices still answer getEntityInfo and are kept.
+	async removeDestroyedDevices(scans) {
+		for (const scan of scans) {
+			if (!scan.notFound) continue;
+			const removed = await this.botManager.removeDevice(this.botId, scan.id);
+			if (!removed) continue; // backend blip — keep it, retry next pass
+			this.upkeepAlerted.delete(String(scan.id));
+			this.sendTeamMessage(
+				'Removed "' +
+					scan.name +
+					'" (id ' +
+					scan.id +
+					") - it no longer exists in game (destroyed or picked up).",
+			);
+		}
+	}
+
+	// Upkeep alerts from an existing scan (diffUpkeepAlerts ignores non-TC payloads).
+	applyUpkeepAlerts(monitors) {
+		if (!monitors || monitors.length === 0) return;
+		const { alerts, nextAlerted } = diffUpkeepAlerts(
+			monitors,
+			RustPlusBot.UPKEEP_THRESHOLD_SECS,
+			this.upkeepAlerted,
+			(iid) => this.getItemNameById(iid),
+		);
+		this.upkeepAlerted = nextAlerted;
+		for (const a of alerts) {
+			this.sendTeamMessage("LOW UPKEEP " + a.name + " - " + a.message);
+		}
+	}
+
+	// --- Wipe detection + purge (see rustplus/wipeDetect.js for the reasoning) ---
+	// Compare the server's wipe fingerprint (wipeTime/seed/mapSize) against the
+	// persisted baseline; on change every stored entity id is dead (and may even be
+	// re-issued to someone else's entity on the fresh map), so purge them all at
+	// once and announce it. Returns true when a wipe was detected AND handled.
+	async checkWipe() {
+		if (this.wipeCheckInFlight) return false;
+		if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
+			return false;
+		}
+		this.wipeCheckInFlight = true;
+		try {
+			const infoMsg = await this.rpRequest((cb) => this.rustplus.getInfo(cb));
+			const info = infoMsg && infoMsg.response && infoMsg.response.info;
+			const current = wipeStateFromInfo(info);
+			if (!current) return false;
+
+			const stored = await this.botManager.getWipeState(this.botId);
+			if (!stored) return false; // backend unreachable — never purge blind
+
+			if (!isCompleteWipeState(stored)) {
+				// First sight of this server: adopt the fingerprint silently.
+				this.botManager.setWipeState(this.botId, current);
+				return false;
+			}
+			if (!hasWipeHappened(stored, current)) return false;
+
+			// Wipe! Purge first, then persist the new baseline, then announce —
+			// if anything fails we bail WITHOUT advancing the baseline so the next
+			// pass retries instead of leaving stale devices behind forever.
+			let count = 0;
+			try {
+				const devices = await this.botManager.getDevices(this.botId);
+				count = devices ? Object.keys(devices).length : 0;
+			} catch (err) {
+				/* count is cosmetic */
+			}
+			const cleared = await this.botManager.clearDevices(this.botId);
+			if (!cleared) return false;
+			const persisted = await this.botManager.setWipeState(this.botId, current);
+			if (!persisted) return false;
+
+			// Per-wipe scratch state: alerted TCs and seen vending listings are keyed
+			// by dead ids now.
+			this.upkeepAlerted = new Set();
+			this.watchSeen = new Set();
+			// The map itself is new: fresh mapSize/seed for grid math right away.
+			if (info) this.serverInfo = info;
+			// Shared per-server event history (heli/cargo/oil timestamps, marker ids,
+			// monuments) is pre-wipe garbage — reset so !heli answers "hasnt been seen
+			// yet" instead of reporting a heli from the old map. Idempotent across the
+			// server's bots.
+			if (this.feed && this.feed.resetForWipe) this.feed.resetForWipe();
+			// Tracked players reset each wipe too — who's worth tracking changes
+			// with the map.
+			let trackedCleared = 0;
+			if (this.playerTracker && this.playerTracker.clearAllForWipe) {
+				trackedCleared = this.playerTracker.clearAllForWipe();
+			}
+
+			const clearedBits = [];
+			if (count > 0) clearedBits.push(count + " paired devices");
+			if (trackedCleared > 0) clearedBits.push(trackedCleared + " tracked players");
+			this.sendTeamMessage(
+				clearedBits.length > 0
+					? "Wipe detected! Cleared " +
+							clearedBits.join(" and ") +
+							". Pair your new devices and !adddevice them."
+					: "Wipe detected! Fresh map - pair your devices and !adddevice them.",
+			);
+			return true;
+		} catch (err) {
+			console.log("wipe check failed:", err.message);
+			return false;
+		} finally {
+			this.wipeCheckInFlight = false;
+		}
+	}
+
+	// --- Pairing feedback (via FCMListener -> BotManager.handleEntityPairing) ---
+	static ENTITY_TYPE_NAMES = {
+		1: "Smart Switch",
+		2: "Smart Alarm",
+		3: "Storage Monitor",
+	};
+
+	// Confirm EVERY smart-entity pairing in team chat — alarms and storage monitors
+	// used to pair with no feedback at all. Switches/monitors need a team-chosen
+	// name (!toggle/!upkeep address them by it), so they get an !adddevice hint.
+	// Smart Alarms are saved IMMEDIATELY under "alarm-<id>": their alerts carry the
+	// title/message set in-game, so a bot-side name adds nothing — being registered
+	// is what matters (wipe purge + destroyed-detection then cover them).
+	async onEntityPaired(body) {
+		const type = Number(body.entityType);
+		const id = String(body.entityId);
+		const typeName =
+			RustPlusBot.ENTITY_TYPE_NAMES[type] || body.entityName || "Smart device";
+
+		if (type === 2) {
+			let devices;
+			try {
+				devices = await this.botManager.getDevices(this.botId);
+			} catch (err) {
+				devices = null;
+			}
+			if (devices && devices[id] != null) {
+				this.sendTeamMessage(
+					"Smart Alarm re-paired (id " +
+						id +
+						') - already saved as "' +
+						devices[id] +
+						'".',
+				);
+				return;
+			}
+			const name = "alarm-" + id;
+			// A user could in theory have hand-named another device "alarm-<this id>";
+			// don't create an ambiguous name, fall back to the manual hint.
+			const clash = findDeviceByName(devices, name);
+			if (clash && clash.id !== id) {
+				this.sendTeamMessage(
+					"Smart Alarm paired (id " + id + "). Save it: !adddevice <name> " + id,
+				);
+				return;
+			}
+			const saved = await this.botManager.addDevice(this.botId, name, id);
+			this.sendTeamMessage(
+				saved
+					? "Smart Alarm paired and saved (id " +
+							id +
+							") - alerts use the title set in-game. !remove " +
+							name +
+							" to drop it."
+					: "Smart Alarm paired (id " +
+							id +
+							") but saving failed - !adddevice " +
+							name +
+							" " +
+							id +
+							" to retry.",
+			);
+			return;
+		}
+
+		this.sendTeamMessage(
+			typeName + " paired (id " + id + "). Save it: !adddevice <name> " + id,
 		);
 	}
 
@@ -1075,22 +1483,6 @@ class RustPlusBot {
 			this.botManager.updateStatusPanel(this.discordChannel, embed);
 		} catch (err) {
 			console.log("status panel refresh failed:", err.message);
-		}
-	}
-
-	// Poll: alert team chat once when a TC's upkeep drops to/below the threshold.
-	async checkUpkeep() {
-		const tcs = await this.collectToolCupboards();
-		if (tcs.length === 0) return;
-		const { alerts, nextAlerted } = diffUpkeepAlerts(
-			tcs,
-			RustPlusBot.UPKEEP_THRESHOLD_SECS,
-			this.upkeepAlerted,
-			(iid) => this.getItemNameById(iid),
-		);
-		this.upkeepAlerted = nextAlerted;
-		for (const a of alerts) {
-			this.sendTeamMessage("LOW UPKEEP " + a.name + " - " + a.message);
 		}
 	}
 

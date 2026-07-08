@@ -42,8 +42,28 @@ class BotManager {
 		this.fcm = fcm;
 	}
 
-	addDevice(botId, deviceId, deviceName) {
-		this.rest.addDevice(botId, deviceName, deviceId);
+	// Device registry lives in the backend (deviceId -> deviceName per bot). These
+	// proxies resolve to booleans/data so callers only announce what actually persisted.
+	addDevice(botId, deviceName, deviceId) {
+		return this.rest.addDevice(botId, deviceId, deviceName);
+	}
+
+	removeDevice(botId, deviceId) {
+		return this.rest.removeDevice(botId, deviceId);
+	}
+
+	clearDevices(botId) {
+		return this.rest.clearDevices(botId);
+	}
+
+	// Per-bot wipe fingerprint (see rustplus/wipeDetect.js): {} = no baseline yet,
+	// undefined = backend unreachable.
+	getWipeState(botId) {
+		return this.rest.getWipeState(botId);
+	}
+
+	setWipeState(botId, wipeState) {
+		return this.rest.setWipeState(botId, wipeState);
 	}
 
 	// Persisted !track list — proxied to the backend like devices.
@@ -58,21 +78,6 @@ class BotManager {
 	// Full deviceId -> deviceName map for this bot (used by !upkeep to scan monitors).
 	getDevices(botId) {
 		return this.rest.getDevices(botId);
-	}
-
-	getDeviceId(botId, devicename) {
-		return this.rest.getDevices(botId).then((devices) => {
-			const entry = Object.entries(devices).find(
-				([id, name]) => name === devicename,
-			);
-
-			if (!entry) {
-				throw new Error(`Device "${devicename}" not found`);
-			}
-
-			const [deviceId] = entry;
-			return deviceId;
-		});
 	}
 
 	getCurrentStatus() {
@@ -92,10 +97,22 @@ class BotManager {
 	startServer(botId, serverIp, serverPort, steam, token, discordChannelId) {
 		const existing = this.runningServers[botId];
 		if (existing) {
-			console.log(`Bot ${botId} already running — keeping existing instance`);
-			if (discordChannelId) existing.setDiscordChannel(discordChannelId);
-			this.sendStatusUpdate();
-			return;
+			// Re-pairing the same server issues fresh credentials (new playerToken):
+			// the backend re-uses the bot doc and re-pushes /start, so a live instance
+			// with STALE creds must be torn down and rebuilt — its reconnect loop
+			// would otherwise keep dialing with the dead token forever.
+			const credsChanged =
+				String(existing.playerId) !== String(steam) ||
+				String(existing.playerToken) !== String(token);
+			if (!credsChanged) {
+				console.log(`Bot ${botId} already running — keeping existing instance`);
+				if (discordChannelId) existing.setDiscordChannel(discordChannelId);
+				this.sendStatusUpdate();
+				return;
+			}
+			console.log(`Bot ${botId} re-paired — restarting with fresh credentials`);
+			if (!discordChannelId) discordChannelId = existing.discordChannel;
+			existing.stop();
 		}
 		this.runningServers[botId] = new RustPlusBot(
 			botId,
@@ -198,13 +215,32 @@ class BotManager {
 		this.rest.sendNameUpdate(botId, newName);
 	}
 
-	async fcmListen(androidId, securityToken, userId) {
-		if (this.fcmConnections[userId]) {
-			this.fcmConnections[userId].destroy();
-			delete this.fcmConnections[userId];
+	// FCM listener control. `desired` "on"/"off" is explicit and idempotent — the
+	// backend enforces each user's persisted listener state on every reconnect, so
+	// "on" while already listening must NOT flip it off (the old toggle semantics
+	// did exactly that; they remain the fallback when `desired` is omitted).
+	// Returns the resulting state: true = listening.
+	async fcmListen(androidId, securityToken, userId, desired) {
+		const running = !!this.fcmConnections[userId];
+
+		if (desired === "on") {
+			if (running) return true;
+			return this.startFCMConnection(androidId, securityToken, userId);
+		}
+		if (desired === "off") {
+			if (running) this.stopFCMConnection(userId);
 			return false;
 		}
 
+		// Legacy toggle.
+		if (running) {
+			this.stopFCMConnection(userId);
+			return false;
+		}
+		return this.startFCMConnection(androidId, securityToken, userId);
+	}
+
+	async startFCMConnection(androidId, securityToken, userId) {
 		const client = await this.fcm.startListener(
 			androidId,
 			securityToken,
@@ -212,6 +248,11 @@ class BotManager {
 		);
 		this.fcmConnections[userId] = client;
 		return true;
+	}
+
+	stopFCMConnection(userId) {
+		this.fcmConnections[userId].destroy();
+		delete this.fcmConnections[userId];
 	}
 
 	addBotFromFCM(serverIp, serverPort, steam, token, userId) {
@@ -286,21 +327,43 @@ class BotManager {
 		bot.RustCommandHandler.dispatch(commandMessage, sender);
 	}
 
-	sendAlarm(message, bodyJson, userId) {
-		this.rest.getBotIdbyServerIpAndUserId(bodyJson, userId).then((botId) => {
-			const backendResponse =
-				typeof botId === "string" ? botId : JSON.stringify(botId);
-			this.runningServers[botId].sendTeamMessage("Raid Alert: " + message);
+	// Resolve which running bot an FCM event (alarm / entity pairing) belongs to,
+	// by the game server's ip + the owning user. Logs instead of crashing when the
+	// bot isn't running — before this, an alarm for a stopped bot threw on
+	// `undefined.sendTeamMessage` inside an uncaught promise.
+	botForFCMEvent(kind, bodyJson, userId) {
+		return this.rest
+			.getBotIdbyServerIpAndUserId(bodyJson, userId)
+			.then((botId) => {
+				const bot = botId ? this.runningServers[botId] : null;
+				if (!bot) {
+					console.log(`${kind} for a bot that isn't running (botId: ${botId})`);
+					return null;
+				}
+				return bot;
+			})
+			.catch((err) => {
+				console.log(`${kind} routing failed:`, err.message);
+				return null;
+			});
+	}
+
+	// Smart-alarm push -> team chat. Title + message are the texts set on the alarm
+	// in-game, so include both ("Raid Alert: <title>: <message>").
+	sendAlarm(title, message, bodyJson, userId) {
+		this.botForFCMEvent("alarm", bodyJson, userId).then((bot) => {
+			if (!bot) return;
+			const text = [title, message].filter(Boolean).join(": ");
+			bot.sendTeamMessage("Raid Alert: " + (text || "alarm triggered"));
 		});
 	}
 
-	sendSwitchInfo(bodyJson, userId) {
-		this.rest.getBotIdbyServerIpAndUserId(bodyJson, userId).then((botId) => {
-			const backendResponse =
-				typeof botId === "string" ? botId : JSON.stringify(botId);
-			this.runningServers[botId].sendTeamMessage(
-				`Smart Switch Pairing with id: ${bodyJson.entityId}`,
-			);
+	// Any smart-entity pairing (switch, alarm, storage monitor) -> confirm in the
+	// team chat of the right bot. Alarms/monitors used to get NO feedback at all.
+	handleEntityPairing(bodyJson, userId) {
+		this.botForFCMEvent("entity pairing", bodyJson, userId).then((bot) => {
+			if (!bot) return;
+			bot.onEntityPaired(bodyJson);
 		});
 	}
 }

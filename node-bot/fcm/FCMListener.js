@@ -42,14 +42,24 @@ class FCMListener {
 		}
 	}
 
+	// Two shapes arrive on the "pairing" channel and both carry the server's
+	// ip/port/playerId/playerToken, so the ONLY reliable discriminator is
+	// entityId: present = a smart entity (switch/alarm/storage monitor) was
+	// paired, absent = the server itself was paired. The old title-based switch
+	// dropped Smart Alarm pairings silently and — worse — fell through to
+	// addBotFromFCM for Storage Monitors, creating a duplicate bot per pairing.
 	pairingAction(userId, appDataMap) {
-		if (appDataMap["title"] === "Smart Alarm") {
+		let body;
+		try {
+			body = JSON.parse(appDataMap["body"]);
+		} catch (err) {
+			console.log("FCM pairing body unparsable:", err.message);
 			return;
-		} else if (appDataMap["title"] === "Smart Switch") {
-			const bodyJson = JSON.parse(appDataMap["body"]);
-			this.botmanager.sendSwitchInfo(bodyJson, userId);
+		}
+
+		if (body.entityId) {
+			this.botmanager.handleEntityPairing(body, userId);
 		} else {
-			const body = JSON.parse(appDataMap["body"]);
 			this.botmanager.addBotFromFCM(
 				body.ip,
 				body.port,
@@ -61,8 +71,19 @@ class FCMListener {
 	}
 
 	handleAlarmNotification(userId, appDataMap) {
-		const bodyJson = JSON.parse(appDataMap["body"]);
-		this.botmanager.sendAlarm(appDataMap["message"], bodyJson, userId);
+		let bodyJson;
+		try {
+			bodyJson = JSON.parse(appDataMap["body"]);
+		} catch (err) {
+			console.log("FCM alarm body unparsable:", err.message);
+			return;
+		}
+		this.botmanager.sendAlarm(
+			appDataMap["title"],
+			appDataMap["message"],
+			bodyJson,
+			userId,
+		);
 	}
 }
 

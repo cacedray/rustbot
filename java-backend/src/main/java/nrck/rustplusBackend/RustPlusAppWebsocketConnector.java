@@ -63,7 +63,10 @@ public class RustPlusAppWebsocketConnector {
     public void onOpen(Session session) {
         System.out.println("RPA Connector: Connected!");
         rustplusService.getRunningBots().forEach(rustplusService::startBot);
-        userService.getFCMUser().forEach(userService::startFCMListener);
+        // Persisted per-user listener state (User.fcmListening) — not the in-memory
+        // cache, which is empty after a backend restart and used to strand every
+        // listener until users manually re-toggled.
+        userService.restoreFCMListeners();
         this.userSession = session;
     }
 
