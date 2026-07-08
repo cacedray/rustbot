@@ -123,6 +123,18 @@ class RustCommandHandler {
 			"!devices": (args) => {
 				this.rustBot.listDevices();
 			},
+			"!newgroup": (args) => {
+				this.rustBot.createDeviceGroup(args);
+			},
+			"!groupadd": (args) => {
+				this.rustBot.addDeviceToGroup(args);
+			},
+			"!togglegroup": (args) => {
+				this.rustBot.toggleDeviceGroup(args);
+			},
+			"!groups": (args) => {
+				this.rustBot.listDeviceGroups();
+			},
 			"!cargo": (args) => {
 				this.rustBot.cargoInfo(args);
 			},

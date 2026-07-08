@@ -59,6 +59,15 @@ class BotManager {
 		return this.rest.clearDevices(botId);
 	}
 
+	// Device groups: { groupName -> { devices: [id], on: bool } } per bot.
+	getDeviceGroups(botId) {
+		return this.rest.getDeviceGroups(botId);
+	}
+
+	setDeviceGroups(botId, deviceGroups) {
+		return this.rest.setDeviceGroups(botId, deviceGroups);
+	}
+
 	// Per-bot wipe fingerprint (see rustplus/wipeDetect.js): {} = no baseline yet,
 	// undefined = backend unreachable.
 	getWipeState(botId) {

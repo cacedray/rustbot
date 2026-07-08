@@ -56,7 +56,14 @@ export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const toggleBot = async (bot: BotData, token: TOKEN) => {
-    toggleBotService(bot.botId, bot.running ? "stop" : "start" , token);
+    const ok = await toggleBotService(bot.botId, bot.running ? "stop" : "start", token);
+    if (!ok) return; // request failed — leave the switch as-is
+    // Reflect the confirmed action immediately instead of waiting for the
+    // websocket push (which can lag or, on a silently-dead socket, never come).
+    // The next push still wins and corrects if reality differs.
+    setBots(prev =>
+      prev.map(b => (b.botId === bot.botId ? { ...b, running: !bot.running } : b)),
+    );
   };
 
   const removeUser = async (botId: string, username: string, token: TOKEN) => {

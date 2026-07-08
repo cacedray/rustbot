@@ -40,5 +40,11 @@ server {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-Host $http_host;
+    # Status pushes are event-driven and can be minutes apart — the default 60s
+    # read timeout silently killed every idle dashboard websocket (stale bot
+    # toggles until reload). The client also pings every 25s now, but don't
+    # make nginx the reason a quiet socket dies.
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
     }
 }

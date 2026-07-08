@@ -21,6 +21,11 @@ const {
 	findDeviceByName,
 	classifyDeviceAdd,
 } = require("./deviceAdd.js");
+const {
+	classifyGroupCreate,
+	classifyGroupAdd,
+	classifyGroupToggle,
+} = require("./deviceGroups.js");
 const { RecentMessages } = require("./recentMessages.js");
 const { shouldSend } = require("./outboundGate.js");
 const { splitForChat } = require("./chatSplit.js");
@@ -367,6 +372,197 @@ class RustPlusBot {
 		}
 		this.upkeepAlerted.delete(String(found.id));
 		this.sendTeamMessage('Removed "' + found.name + '" (id ' + found.id + ").");
+	}
+
+	// --- Device groups: !newgroup / !groupadd / !togglegroup / !groups ---
+	// A group toggles as ONE unit: it remembers its own on/off state, and
+	// toggling SETS every member to the new state (never flips members
+	// individually), so mixed switches converge instead of swapping.
+
+	async fetchDeviceGroups() {
+		try {
+			return await this.botManager.getDeviceGroups(this.botId);
+		} catch (err) {
+			return undefined;
+		}
+	}
+
+	// !newgroup <name>
+	async createDeviceGroup(args) {
+		const name = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
+		if (!name) {
+			this.sendTeamMessage("Wrong syntax! Use !newgroup <groupname>");
+			return;
+		}
+		const groups = await this.fetchDeviceGroups();
+		if (groups === undefined) {
+			this.sendTeamMessage("Couldn't load groups right now, try again.");
+			return;
+		}
+		const verdict = classifyGroupCreate(groups, name);
+		if (verdict.kind === "invalid-name") {
+			this.sendTeamMessage(
+				"Group names: letters/numbers/-/_ only, max 20 chars, no spaces.",
+			);
+			return;
+		}
+		if (verdict.kind === "exists") {
+			this.sendTeamMessage(
+				'Group "' + verdict.existingName + '" already exists. !groupadd ' +
+					verdict.existingName +
+					" <devicename> to add switches.",
+			);
+			return;
+		}
+		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
+		if (!saved) {
+			this.sendTeamMessage("Couldn't save the group right now, try again.");
+			return;
+		}
+		this.sendTeamMessage(
+			'Created group "' + name + '". Add switches: !groupadd ' + name + " <devicename>",
+		);
+	}
+
+	// !groupadd <group> <device>
+	async addDeviceToGroup(args) {
+		const parts = (args || "").split(/\s+/).filter(Boolean);
+		if (parts.length < 2) {
+			this.sendTeamMessage("Wrong syntax! Use !groupadd <groupname> <devicename>");
+			return;
+		}
+		const groupQuery = stripQuotes(parts[0]);
+		const deviceQuery = stripQuotes(parts[1]);
+		const groups = await this.fetchDeviceGroups();
+		let devices;
+		try {
+			devices = await this.botManager.getDevices(this.botId);
+		} catch (err) {
+			devices = undefined;
+		}
+		if (groups === undefined || devices === undefined) {
+			this.sendTeamMessage("Couldn't load groups right now, try again.");
+			return;
+		}
+		const verdict = classifyGroupAdd(groups, devices, groupQuery, deviceQuery);
+		if (verdict.kind === "no-group") {
+			this.sendTeamMessage(
+				'No group named "' + groupQuery + '". Create it: !newgroup ' + groupQuery,
+			);
+			return;
+		}
+		if (verdict.kind === "no-device") {
+			this.sendTeamMessage(
+				'No device named "' + deviceQuery + '". !devices lists what\'s saved.',
+			);
+			return;
+		}
+		if (verdict.kind === "already") {
+			this.sendTeamMessage(
+				'"' + verdict.device.name + '" is already in group "' + verdict.groupName + '".',
+			);
+			return;
+		}
+		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
+		if (!saved) {
+			this.sendTeamMessage("Couldn't save the group right now, try again.");
+			return;
+		}
+		this.sendTeamMessage(
+			'Added "' +
+				verdict.device.name +
+				'" to group "' +
+				verdict.groupName +
+				'" (' +
+				verdict.groups[verdict.groupName].devices.length +
+				" devices).",
+		);
+	}
+
+	// !togglegroup <group> — flip the group's own state, then SET every member.
+	async toggleDeviceGroup(args) {
+		const groupQuery = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
+		if (!groupQuery) {
+			this.sendTeamMessage("Wrong syntax! Use !togglegroup <groupname>");
+			return;
+		}
+		const groups = await this.fetchDeviceGroups();
+		if (groups === undefined) {
+			this.sendTeamMessage("Couldn't load groups right now, try again.");
+			return;
+		}
+		const verdict = classifyGroupToggle(groups, groupQuery);
+		if (verdict.kind === "no-group") {
+			this.sendTeamMessage(
+				'No group named "' + groupQuery + '". !groups lists them.',
+			);
+			return;
+		}
+		if (verdict.kind === "empty") {
+			this.sendTeamMessage(
+				'Group "' + verdict.groupName + '" has no devices yet. !groupadd ' +
+					verdict.groupName +
+					" <devicename>",
+			);
+			return;
+		}
+		// Persist the group's state FIRST — it's the group's own switch and must
+		// flip even if some members are unreachable right now.
+		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
+		if (!saved) {
+			this.sendTeamMessage("Couldn't save the group state right now, try again.");
+			return;
+		}
+		const results = await Promise.all(
+			verdict.members.map(async (id) => {
+				const resp = await this.rpRequest((cb) =>
+					this.rustplus.setEntityValue(id, verdict.newState, cb),
+				);
+				const err = resp && resp.response && resp.response.error;
+				return !!resp && !err;
+			}),
+		);
+		const okCount = results.filter(Boolean).length;
+		const failed = results.length - okCount;
+		this.sendTeamMessage(
+			'Group "' +
+				verdict.groupName +
+				'" is now ' +
+				(verdict.newState ? "ON" : "OFF") +
+				" - " +
+				okCount +
+				" set" +
+				(failed > 0 ? ", " + failed + " unreachable" : "") +
+				".",
+		);
+	}
+
+	// !groups — list all groups with their state and size.
+	async listDeviceGroups() {
+		const groups = await this.fetchDeviceGroups();
+		if (groups === undefined) {
+			this.sendTeamMessage("Couldn't load groups right now, try again.");
+			return;
+		}
+		const entries = Object.entries(groups || {});
+		if (entries.length === 0) {
+			this.sendTeamMessage("No groups yet. Create one: !newgroup <groupname>");
+			return;
+		}
+		this.sendTeamMessage(
+			"Groups: " +
+				entries
+					.map(
+						([name, g]) =>
+							name +
+							" [" +
+							(g && g.on ? "ON" : "OFF") +
+							", " +
+							((g && g.devices) || []).length +
+							"]",
+					)
+					.join(", "),
+		);
 	}
 
 	// !devices — list everything saved for this bot.

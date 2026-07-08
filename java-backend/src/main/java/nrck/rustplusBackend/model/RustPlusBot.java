@@ -52,6 +52,11 @@ public class RustPlusBot {
     // bot is offline is still caught on the next start.
     @JsonIgnore
     HashMap<String, String> wipeState;
+    // Named device groups (!togglegroup): group name -> members + the group's own
+    // on/off state. Kept consistent with `devices` below (removals prune members,
+    // wipe clears everything).
+    @JsonIgnore
+    HashMap<String, DeviceGroup> deviceGroups;
 
     public void addAllowedUser(String allowedUser) {
         if (allowedUser.equals(ownerId) || allowedUsers.contains(allowedUser)) return;
@@ -78,15 +83,24 @@ public class RustPlusBot {
     }
 
     // Returns the removed device's name, or null if the id wasn't stored.
+    // Also prunes the id from every device group so groups never hold dead ids.
     public String removeDevice(String deviceId) {
         if (devices == null) return null;
-        return devices.remove(deviceId);
+        String removed = devices.remove(deviceId);
+        if (removed != null && deviceGroups != null) {
+            deviceGroups.values().forEach(group -> {
+                if (group.getDevices() != null) group.getDevices().remove(deviceId);
+            });
+        }
+        return removed;
     }
 
-    // Wipe cleanup: drop every paired device. Returns how many were removed.
+    // Wipe cleanup: drop every paired device — and every group with them (all
+    // member ids are dead after a wipe). Returns how many devices were removed.
     public int clearDevices() {
         int count = devices == null ? 0 : devices.size();
         devices = new HashMap<>();
+        deviceGroups = new HashMap<>();
         return count;
     }
 

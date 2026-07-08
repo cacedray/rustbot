@@ -89,6 +89,16 @@ public class BotController {
         return rustplusService.setWipeState(authentication, botId, wipeState);
     }
 
+    @GetMapping("/getDeviceGroups")
+    public ResponseEntity<?> getDeviceGroups(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.getDeviceGroups(authentication, botId);
+    }
+
+    @PostMapping("/setDeviceGroups")
+    public ResponseEntity<?> setDeviceGroups(Authentication authentication, @RequestParam String botId, @RequestBody java.util.HashMap<String, nrck.rustplusBackend.model.DeviceGroup> deviceGroups) {
+        return rustplusService.setDeviceGroups(authentication, botId, deviceGroups);
+    }
+
     @GetMapping("/getTrackedPlayers")
     public ResponseEntity<?> getTrackedPlayers(Authentication authentication, @RequestParam String botId) {
         return rustplusService.getTrackedPlayers(authentication, botId);

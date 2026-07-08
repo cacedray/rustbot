@@ -16,6 +16,7 @@ function makeBot({
 	wipeStored = { wipeTime: "100", seed: "1", mapSize: "3500" },
 	devices = {},
 	entityAnswers = {}, // id -> rustplus message ("timeout" = never answer)
+	groups = {}, // deviceGroups map, mutated by the setDeviceGroups fake
 	clearOk = true,
 	persistOk = true,
 } = {}) {
@@ -36,7 +37,10 @@ function makeBot({
 			if (answer === "timeout") return; // never calls back -> timer fires
 			cb(answer || { response: { entityInfo: { payload: { value: true } } } });
 		},
-		setEntityValue: (id, value, cb) => cb({ response: {} }),
+		setEntityValue: (id, value, cb) => {
+			bot.calls.entitySet.push([String(id), value]);
+			cb({ response: {} });
+		},
 	};
 	bot.serverInfo = { mapSize: 3500 };
 	bot.feed = {
@@ -55,9 +59,16 @@ function makeBot({
 			return n;
 		},
 	};
-	bot.calls = { removed: [], added: [], cleared: 0, wipeSet: [] };
+	bot.groupsState = groups;
+	bot.calls = { removed: [], added: [], cleared: 0, wipeSet: [], entitySet: [], groupsSet: [] };
 	bot.botManager = {
 		getDevices: async () => devices,
+		getDeviceGroups: async () => bot.groupsState,
+		setDeviceGroups: async (id, next) => {
+			bot.calls.groupsSet.push(next);
+			bot.groupsState = next;
+			return true;
+		},
 		getWipeState: async () => wipeStored,
 		setWipeState: async (id, state) => {
 			bot.calls.wipeSet.push(state);
@@ -293,4 +304,65 @@ test("teammate join/leave goes to the bound Discord channel only", () => {
 	bot.discordMsgs = [];
 	bot.notifyPresenceChanges(prev, curr);
 	assert.deepEqual(bot.discordMsgs, []);
+});
+
+// --- device groups: !newgroup / !groupadd / !togglegroup ---
+
+test("group lifecycle: create, add two switches, toggle sets BOTH to the group state", async () => {
+	const bot = makeBot({ devices: { 100: "door", 200: "lights" } });
+
+	await bot.createDeviceGroup("base");
+	assert.match(bot.sent[0], /Created group "base"/);
+
+	await bot.addDeviceToGroup("base door");
+	await bot.addDeviceToGroup("base lights");
+	assert.match(bot.sent[1], /Added "door" to group "base" \(1 devices\)/);
+	assert.match(bot.sent[2], /Added "lights" to group "base" \(2 devices\)/);
+
+	await bot.toggleDeviceGroup("base");
+	assert.deepEqual(bot.calls.entitySet, [["100", true], ["200", true]],
+		"every member SET to the group state, not flipped individually");
+	assert.equal(bot.groupsState.base.on, true, "group remembers its own state");
+	assert.match(bot.sent[3], /Group "base" is now ON - 2 set\./);
+
+	bot.calls.entitySet.length = 0;
+	await bot.toggleDeviceGroup("base");
+	assert.deepEqual(bot.calls.entitySet, [["100", false], ["200", false]]);
+	assert.equal(bot.groupsState.base.on, false);
+	assert.match(bot.sent[4], /Group "base" is now OFF - 2 set\./);
+});
+
+test("group guards: duplicate name, unknown device, empty toggle", async () => {
+	const bot = makeBot({
+		devices: { 100: "door" },
+		groups: { base: { devices: [], on: false } },
+	});
+
+	await bot.createDeviceGroup("BASE");
+	assert.match(bot.sent[0], /Group "base" already exists/);
+
+	await bot.addDeviceToGroup("base nope");
+	assert.match(bot.sent[1], /No device named "nope"/);
+
+	await bot.toggleDeviceGroup("base");
+	assert.match(bot.sent[2], /has no devices yet/);
+	assert.deepEqual(bot.calls.entitySet, []);
+
+	await bot.toggleDeviceGroup("ghost");
+	assert.match(bot.sent[3], /No group named "ghost"/);
+});
+
+test("!groups lists names with state and member count", async () => {
+	const bot = makeBot({
+		groups: {
+			base: { devices: ["1", "2"], on: true },
+			turrets: { devices: ["3"], on: false },
+		},
+	});
+	await bot.listDeviceGroups();
+	assert.equal(bot.sent[0], "Groups: base [ON, 2], turrets [OFF, 1]");
+
+	const empty = makeBot();
+	await empty.listDeviceGroups();
+	assert.match(empty.sent[0], /No groups yet/);
 });

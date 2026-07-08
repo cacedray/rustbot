@@ -290,8 +290,11 @@ public class RustPlusService {
     public ResponseEntity<LoginResponse> loginResponse(String jwt, String username) {
         List<BotData> bots = new ArrayList<>();
         List<String> permissions = new ArrayList<>();
+        // Real running states in the login payload — List.of() made every bot
+        // render as stopped until the first websocket push corrected it.
+        final List<String> runningBots = getRunning();
         userRepository.findByUsername(username).ifPresent(user -> {
-            bots.addAll(buildBotDataForUser(user, List.of()));
+            bots.addAll(buildBotDataForUser(user, runningBots));
             if (user.getGrantedAuthorities() != null) {
                 user.getGrantedAuthorities().forEach(a -> permissions.add(a.getAuthority()));
             }
@@ -361,6 +364,23 @@ public class RustPlusService {
     public ResponseEntity<String> setWipeState(Authentication authentication, String botId, HashMap<String, String> wipeState) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
             bot.setWipeState(wipeState == null ? new HashMap<>() : wipeState);
+            botRepository.save(bot);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    public ResponseEntity<?> getDeviceGroups(Authentication authentication, String botId) {
+        return botForServiceOrAccess(authentication, botId)
+                .map(bot -> ResponseEntity.ok(
+                        bot.getDeviceGroups() == null ? new HashMap<String, DeviceGroup>() : bot.getDeviceGroups()))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    // Full-set replace (like trackedPlayers/wipeState): the node-bot owns the
+    // group logic and pushes the whole map on every change.
+    public ResponseEntity<String> setDeviceGroups(Authentication authentication, String botId, HashMap<String, DeviceGroup> deviceGroups) {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
+            bot.setDeviceGroups(deviceGroups == null ? new HashMap<>() : deviceGroups);
             botRepository.save(bot);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());

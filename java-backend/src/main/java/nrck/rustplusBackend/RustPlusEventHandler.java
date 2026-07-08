@@ -41,6 +41,15 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
         sessions.remove(user);
     }
 
+    // App-level heartbeat: the SPA pings every 25s to keep NAT/proxy paths warm
+    // and detect half-open sockets (see web/src/backendConnection/websocket.ts).
+    @Override
+    protected void handleTextMessage(WebSocketSession session, TextMessage message) throws IOException {
+        if ("ping".equals(message.getPayload())) {
+            session.sendMessage(new TextMessage("pong"));
+        }
+    }
+
     public void sendUpdateToUser(String user, List<String> ids) throws IOException {
         WebSocketSession session = sessions.get(user);
         if (session != null && session.isOpen()) {

@@ -264,6 +264,25 @@ class RestHandler {
 		);
 	}
 
+	// Device groups (!togglegroup): { groupName -> { devices: [id], on: bool } }.
+	getDeviceGroups(botId) {
+		return this.tryData(
+			"GET",
+			"/bots/getDeviceGroups?botId=" + botId,
+			undefined,
+			"getDeviceGroups",
+		);
+	}
+
+	setDeviceGroups(botId, deviceGroups) {
+		return this.tryBool(
+			"POST",
+			"/bots/setDeviceGroups?botId=" + botId,
+			deviceGroups || {},
+			"setDeviceGroups",
+		);
+	}
+
 	getTrackedPlayers(botId) {
 		return this.tryData(
 			"GET",
