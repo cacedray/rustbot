@@ -61,8 +61,14 @@ services:
       MONGODB_DATABASE: rustplusbot
       BOT_REST_URL: http://rustplusapp:2266
       BOT_WS_URL: ws://rustplusapp:7090/ws
+      # /admin/bm proxies the gateway's stats/ban ledger into the admin panel.
+      BM_GATEWAY_URL: http://bmgateway:3000
       JWT_SECRET: ${JWT_SECRET}
       REGISTER_SECRET: ${REGISTER_SECRET}
+      # StartupBootstrap: create-only / grant-only, both idempotent on the live DB
+      # (the server account already exists there; the grant is a no-op once done).
+      SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}
+      ADMIN_USERS: Nils
       DEV_ENDPOINTS: "false"
     depends_on:
       - mongodb
