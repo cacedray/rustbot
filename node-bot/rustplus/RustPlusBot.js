@@ -8,6 +8,7 @@ const { matchItemId } = require("./itemMatcher.js");
 const {
 	isToolCupboard,
 	upkeepMessage,
+	upkeepSummaryLines,
 	diffUpkeepAlerts,
 } = require("./upkeep.js");
 const { buildStatusEmbed, formatRustTime } = require("./statusPanel.js");
@@ -22,8 +23,11 @@ const {
 	classifyDeviceAdd,
 } = require("./deviceAdd.js");
 const {
+	findGroupByName,
 	classifyGroupCreate,
 	classifyGroupAdd,
+	classifyGroupRemove,
+	classifyGroupDelete,
 	classifyGroupToggle,
 } = require("./deviceGroups.js");
 const { RecentMessages } = require("./recentMessages.js");
@@ -56,6 +60,10 @@ class RustPlusBot {
 	// !upkeep: monitor (device) ids already alerted as low so the poll doesn't spam;
 	// re-arms when upkeep climbs back above the threshold. See deviceMaintenance.
 	upkeepAlerted = new Set();
+	// Entity id of the most recent smart-device pairing — !adddevice <name> without
+	// an id defaults to it (pair -> name is the normal flow). In-memory only: after
+	// a restart the explicit-id form still works, and it's cleared on wipe.
+	lastPairedId = null;
 	// 10-min device pass: wipe check, destroyed-device removal, upkeep alerts.
 	maintenanceInterval;
 	// One-shot wipe check right after (re)connect — wipes always come with a
@@ -272,20 +280,33 @@ class RustPlusBot {
 		});
 	}
 
-	// !adddevice <name> <id> — register a paired device under a team-chosen name.
-	// The id must exist on the server right now, and a name can never point at two
-	// ids: re-using a taken name requires !remove first (the pairing/wipe lifecycle
-	// depends on the map staying clean). Re-adding a stored id renames it.
+	// !add <name> [id] (long form !adddevice) — register a paired device under a
+	// team-chosen name.
+	// The id is optional: without one, the most recent pairing is used (pair the
+	// device, then just name it). The id must exist on the server right now, and a
+	// name can never point at two ids: re-using a taken name requires !remove first
+	// (the pairing/wipe lifecycle depends on the map staying clean). Re-adding a
+	// stored id renames it.
 	async addDevice(args) {
 		const parts = (args || "").split(/\s+/).filter(Boolean);
-		if (parts.length < 2) {
+		if (parts.length < 1) {
 			this.sendTeamMessage(
-				"Wrong syntax! Use !adddevice <name> <id> (the id is in the pairing message)",
+				"Wrong syntax! Use !add <name> right after pairing, or !add <name> <id>",
 			);
 			return;
 		}
 		const name = stripQuotes(parts[0]);
-		const id = stripQuotes(parts[1]);
+		let id;
+		if (parts.length >= 2) {
+			id = stripQuotes(parts[1]);
+		} else if (this.lastPairedId != null) {
+			id = this.lastPairedId;
+		} else {
+			this.sendTeamMessage(
+				"No device paired recently. Pair one in-game first, or use !add <name> <id>",
+			);
+			return;
+		}
 
 		let devices;
 		try {
@@ -374,7 +395,8 @@ class RustPlusBot {
 		this.sendTeamMessage('Removed "' + found.name + '" (id ' + found.id + ").");
 	}
 
-	// --- Device groups: !newgroup / !groupadd / !togglegroup / !groups ---
+	// --- Device groups: !newgroup / !gadd / !gremove / !gdelete / !groups,
+	// toggled through !t|!toggle (or the explicit legacy !togglegroup) ---
 	// A group toggles as ONE unit: it remembers its own on/off state, and
 	// toggling SETS every member to the new state (never flips members
 	// individually), so mixed switches converge instead of swapping.
@@ -408,7 +430,7 @@ class RustPlusBot {
 		}
 		if (verdict.kind === "exists") {
 			this.sendTeamMessage(
-				'Group "' + verdict.existingName + '" already exists. !groupadd ' +
+				'Group "' + verdict.existingName + '" already exists. !gadd ' +
 					verdict.existingName +
 					" <devicename> to add switches.",
 			);
@@ -420,15 +442,15 @@ class RustPlusBot {
 			return;
 		}
 		this.sendTeamMessage(
-			'Created group "' + name + '". Add switches: !groupadd ' + name + " <devicename>",
+			'Created group "' + name + '". Add switches: !gadd ' + name + " <devicename>",
 		);
 	}
 
-	// !groupadd <group> <device>
+	// !gadd <group> <device> (long form !groupadd)
 	async addDeviceToGroup(args) {
 		const parts = (args || "").split(/\s+/).filter(Boolean);
 		if (parts.length < 2) {
-			this.sendTeamMessage("Wrong syntax! Use !groupadd <groupname> <devicename>");
+			this.sendTeamMessage("Wrong syntax! Use !gadd <groupname> <devicename>");
 			return;
 		}
 		const groupQuery = stripQuotes(parts[0]);
@@ -479,6 +501,119 @@ class RustPlusBot {
 		);
 	}
 
+	// !gremove <group> <device> — take one device out of a group. The device
+	// itself stays paired/saved.
+	async removeDeviceFromGroup(args) {
+		const parts = (args || "").split(/\s+/).filter(Boolean);
+		if (parts.length < 2) {
+			this.sendTeamMessage("Wrong syntax! Use !gremove <groupname> <devicename>");
+			return;
+		}
+		const groupQuery = stripQuotes(parts[0]);
+		const deviceQuery = stripQuotes(parts[1]);
+		const groups = await this.fetchDeviceGroups();
+		let devices;
+		try {
+			devices = await this.botManager.getDevices(this.botId);
+		} catch (err) {
+			devices = undefined;
+		}
+		if (groups === undefined || devices === undefined) {
+			this.sendTeamMessage("Couldn't load groups right now, try again.");
+			return;
+		}
+		const verdict = classifyGroupRemove(groups, devices, groupQuery, deviceQuery);
+		if (verdict.kind === "no-group") {
+			this.sendTeamMessage('No group named "' + groupQuery + '". !groups lists them.');
+			return;
+		}
+		if (verdict.kind === "no-device") {
+			this.sendTeamMessage(
+				'No device named "' + deviceQuery + '". !devices lists what\'s saved.',
+			);
+			return;
+		}
+		if (verdict.kind === "not-member") {
+			this.sendTeamMessage(
+				'"' + verdict.device.name + '" is not in group "' + verdict.groupName + '".',
+			);
+			return;
+		}
+		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
+		if (!saved) {
+			this.sendTeamMessage("Couldn't save the group right now, try again.");
+			return;
+		}
+		this.sendTeamMessage(
+			'Removed "' +
+				verdict.device.name +
+				'" from group "' +
+				verdict.groupName +
+				'" (' +
+				verdict.groups[verdict.groupName].devices.length +
+				" devices left).",
+		);
+	}
+
+	// !gdelete <group> — drop the whole group; its devices stay paired/saved.
+	async deleteDeviceGroup(args) {
+		const name = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
+		if (!name) {
+			this.sendTeamMessage("Wrong syntax! Use !gdelete <groupname>");
+			return;
+		}
+		const groups = await this.fetchDeviceGroups();
+		if (groups === undefined) {
+			this.sendTeamMessage("Couldn't load groups right now, try again.");
+			return;
+		}
+		const verdict = classifyGroupDelete(groups, name);
+		if (verdict.kind === "no-group") {
+			this.sendTeamMessage('No group named "' + name + '". !groups lists them.');
+			return;
+		}
+		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
+		if (!saved) {
+			this.sendTeamMessage("Couldn't save the change right now, try again.");
+			return;
+		}
+		this.sendTeamMessage(
+			'Deleted group "' +
+				verdict.groupName +
+				'" - its ' +
+				verdict.memberCount +
+				" devices stay saved.",
+		);
+	}
+
+	// !t / !toggle <name> — ONE toggle for devices and groups: whatever the name
+	// resolves to gets flipped. On a name that is both, the device wins (that's
+	// what plain !toggle always meant); !togglegroup still addresses the group
+	// explicitly for that corner.
+	async toggleAny(args) {
+		const query = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
+		if (!query) {
+			this.sendTeamMessage("Wrong syntax! Use !t <device or group>");
+			return;
+		}
+		let devices;
+		try {
+			devices = await this.botManager.getDevices(this.botId);
+		} catch (err) {
+			devices = null;
+		}
+		if (findDeviceByName(devices, query)) return this.toggleDevice(query);
+		const groups = await this.fetchDeviceGroups();
+		if (findGroupByName(groups, query)) return this.toggleDeviceGroup(query);
+		if (devices == null && groups === undefined) {
+			this.sendTeamMessage("Couldn't load devices right now, try again.");
+			return;
+		}
+		this.sendTeamMessage(
+			'No device or group named "' + query + '". !devices and !groups list what exists.',
+		);
+	}
+
 	// !togglegroup <group> — flip the group's own state, then SET every member.
 	async toggleDeviceGroup(args) {
 		const groupQuery = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
@@ -500,7 +635,7 @@ class RustPlusBot {
 		}
 		if (verdict.kind === "empty") {
 			this.sendTeamMessage(
-				'Group "' + verdict.groupName + '" has no devices yet. !groupadd ' +
+				'Group "' + verdict.groupName + '" has no devices yet. !gadd ' +
 					verdict.groupName +
 					" <devicename>",
 			);
@@ -576,7 +711,7 @@ class RustPlusBot {
 		const entries = devices ? Object.entries(devices) : [];
 		if (entries.length === 0) {
 			this.sendTeamMessage(
-				"No devices saved. Pair one in-game, then !adddevice <name> <id>.",
+				"No devices saved. Pair one in-game, then !add <name>.",
 			);
 			return;
 		}
@@ -619,7 +754,7 @@ class RustPlusBot {
 										found.name +
 										'" no longer exists in game' +
 										(removed ? " - removed it from the list" : "") +
-										". Pair the replacement and !adddevice it again.",
+										". Pair the replacement and !add it again.",
 								);
 							});
 						return;
@@ -1303,7 +1438,11 @@ class RustPlusBot {
 
 	// --- Device maintenance: wipe purge, destroyed-device removal, upkeep ---
 	// Upkeep below this many seconds triggers a team-chat alert from the poll.
-	static UPKEEP_THRESHOLD_SECS = 24 * 60 * 60; // 24h
+	// 1h, deliberately tight: below-24h is the NORMAL state of most TCs, so the
+	// old 24h warning re-fired after every restart/redeploy and read as spam.
+	// Below-1h is an actual emergency, and the poll (10 min) still catches the
+	// 60->0 window comfortably.
+	static UPKEEP_THRESHOLD_SECS = 60 * 60; // 1h
 	static DEVICE_MAINTENANCE_MS = 10 * 60 * 1000; // 10 min
 	static ENTITY_INFO_TIMEOUT_MS = 8000;
 
@@ -1353,20 +1492,60 @@ class RustPlusBot {
 		return scans.filter((m) => isToolCupboard(m.payload));
 	}
 
-	// !upkeep — report upkeep + stock for every paired Tool Cupboard monitor, on demand.
-	async upkeepInfo() {
+	// !upkeep — compact hours-only overview of every paired TC on one line:
+	// "main - 3hr10min, outer1 - 10hr05min". The detail (exact time + material
+	// stock) moved to !upkeep <name>, same format as the LOW UPKEEP alert.
+	async upkeepInfo(args) {
+		const name = stripQuotes((args || "").trim());
+		if (name) return this.upkeepDetail(name);
+
 		const tcs = await this.collectToolCupboards();
 		if (tcs.length === 0) {
 			this.sendTeamMessage(
-				"No Tool Cupboard monitor paired. Pair a storage monitor on your TC, then !adddevice tc <id>.",
+				"No Tool Cupboard monitor paired. Pair a storage monitor on your TC, then !add tc.",
 			);
 			return;
 		}
-		for (const tc of tcs) {
-			this.sendTeamMessage(
-				tc.name + " - " + upkeepMessage(tc.payload, (iid) => this.getItemNameById(iid)),
-			);
+		for (const line of upkeepSummaryLines(tcs)) {
+			this.sendTeamMessage(line);
 		}
+	}
+
+	// !upkeep <name> — one TC in full: precise time left + upkeep-material stock.
+	async upkeepDetail(name) {
+		let devices;
+		try {
+			devices = await this.botManager.getDevices(this.botId);
+		} catch (err) {
+			devices = null;
+		}
+		const found = findDeviceByName(devices, name);
+		if (!found) {
+			this.sendTeamMessage(
+				'No device named "' + name + '". !devices lists what\'s saved.',
+			);
+			return;
+		}
+		const { payload, notFound } = await this.entityInfoOnce(found.id);
+		if (notFound) {
+			this.sendTeamMessage(
+				'"' + found.name + '" no longer exists in game (destroyed or picked up).',
+			);
+			return;
+		}
+		if (!payload) {
+			this.sendTeamMessage('"' + found.name + "\" didn't answer - try again.");
+			return;
+		}
+		if (!isToolCupboard(payload)) {
+			this.sendTeamMessage(
+				'"' + found.name + '" is not a TC monitor - it reports no upkeep.',
+			);
+			return;
+		}
+		this.sendTeamMessage(
+			found.name + " - " + upkeepMessage(payload, (iid) => this.getItemNameById(iid)),
+		);
 	}
 
 	startDeviceMaintenance() {
@@ -1416,8 +1595,9 @@ class RustPlusBot {
 	}
 
 	// Upkeep alerts from an existing scan (diffUpkeepAlerts ignores non-TC
-	// payloads). Two tiers: crossing below 24h warns once, actually running OUT
-	// escalates once more — the base is decaying at that point.
+	// payloads). Two tiers: crossing below 1h warns once, actually running OUT
+	// escalates once more — the base is decaying at that point. Each tier fires
+	// once and only re-arms after a refill above the threshold (no respam).
 	applyUpkeepAlerts(monitors) {
 		if (!monitors || monitors.length === 0) return;
 		const { alerts, nextAlerted } = diffUpkeepAlerts(
@@ -1482,6 +1662,7 @@ class RustPlusBot {
 			// by dead ids now.
 			this.upkeepAlerted = new Set();
 			this.watchSeen = new Set();
+			this.lastPairedId = null;
 			// The map itself is new: fresh mapSize/seed for grid math right away.
 			if (info) this.serverInfo = info;
 			// Shared per-server event history (heli/cargo/oil timestamps, marker ids,
@@ -1503,8 +1684,8 @@ class RustPlusBot {
 				clearedBits.length > 0
 					? "Wipe detected! Cleared " +
 							clearedBits.join(" and ") +
-							". Pair your new devices and !adddevice them."
-					: "Wipe detected! Fresh map - pair your devices and !adddevice them.",
+							". Pair your new devices and !add them."
+					: "Wipe detected! Fresh map - pair your devices and !add them.",
 			);
 			return true;
 		} catch (err) {
@@ -1524,7 +1705,7 @@ class RustPlusBot {
 
 	// Confirm EVERY smart-entity pairing in team chat — alarms and storage monitors
 	// used to pair with no feedback at all. Switches/monitors need a team-chosen
-	// name (!toggle/!upkeep address them by it), so they get an !adddevice hint.
+	// name (!toggle/!upkeep address them by it), so they get an !add hint.
 	// Smart Alarms are saved IMMEDIATELY under "alarm-<id>": their alerts carry the
 	// title/message set in-game, so a bot-side name adds nothing — being registered
 	// is what matters (wipe purge + destroyed-detection then cover them).
@@ -1533,6 +1714,9 @@ class RustPlusBot {
 		const id = String(body.entityId);
 		const typeName =
 			RustPlusBot.ENTITY_TYPE_NAMES[type] || body.entityName || "Smart device";
+		// Remembered for id-less !add — also for alarms: !add <name> right after
+		// pairing one renames the auto-saved alarm-<id> entry.
+		this.lastPairedId = id;
 
 		if (type === 2) {
 			let devices;
@@ -1557,7 +1741,7 @@ class RustPlusBot {
 			const clash = findDeviceByName(devices, name);
 			if (clash && clash.id !== id) {
 				this.sendTeamMessage(
-					"Smart Alarm paired (id " + id + "). Save it: !adddevice <name> " + id,
+					"Smart Alarm paired (id " + id + "). Save it: !add <name>",
 				);
 				return;
 			}
@@ -1571,7 +1755,7 @@ class RustPlusBot {
 							" to drop it."
 					: "Smart Alarm paired (id " +
 							id +
-							") but saving failed - !adddevice " +
+							") but saving failed - !add " +
 							name +
 							" " +
 							id +
@@ -1581,7 +1765,7 @@ class RustPlusBot {
 		}
 
 		this.sendTeamMessage(
-			typeName + " paired (id " + id + "). Save it: !adddevice <name> " + id,
+			typeName + " paired (id " + id + "). Save it: !add <name>",
 		);
 	}
 

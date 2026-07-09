@@ -17,7 +17,11 @@ const SLASH_COMMANDS = [
 	{ name: "cargo", description: "Cargo ship status" },
 	{ name: "small", description: "Small oil rig status" },
 	{ name: "large", description: "Large oil rig status" },
-	{ name: "upkeep", description: "Tool Cupboard upkeep + stock" },
+	{
+		name: "upkeep",
+		description: "TC upkeep overview, or one TC in detail",
+		arg: { name: "tc", description: "TC name for exact time + stock", required: false },
+	},
 	{ name: "tracklist", description: "List tracked players" },
 	{ name: "watchlist", description: "List watched items" },
 	{

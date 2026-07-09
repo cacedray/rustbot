@@ -25,27 +25,76 @@ function upkeepSecondsLeft(payload, now = nowSeconds()) {
 	return Math.max(0, Number(payload.protectionExpiry) - now);
 }
 
-// One team-chat line for a TC: time left + non-empty stock. `itemName(id)` resolves
-// item ids to display names (injected so this stays pure); falls back to the raw id.
-// The payload lists SLOTS, so quantities are summed per item first — two stacks of
-// 1000 frags read "Metal Fragments 2000", not "Metal Fragments 1000, Metal
-// Fragments 1000". First-seen slot order is kept.
+// The four upkeep materials, in build-tier order (ids from rustItems.json).
+// TC stock listings show ONLY these — a TC also holds tools/keys/etc., and
+// enumerating those in every upkeep line is noise nobody asked for.
+const UPKEEP_MATERIAL_ORDER = [
+	-151838493, // Wood
+	-2099697608, // Stones
+	69511070, // Metal Fragments
+	317398316, // High Quality Metal
+];
+const UPKEEP_MATERIAL_IDS = new Set(UPKEEP_MATERIAL_ORDER);
+
+// One team-chat line for a TC: time left + non-empty upkeep-material stock.
+// `itemName(id)` resolves item ids to display names (injected so this stays
+// pure); falls back to the raw id. The payload lists SLOTS, so quantities are
+// summed per item first — two stacks of 1000 frags read "Metal Fragments 2000",
+// not "Metal Fragments 1000, Metal Fragments 1000". Materials print in
+// build-tier order (wood, stone, frags, HQM) regardless of slot layout.
 function upkeepMessage(payload, itemName, now = nowSeconds()) {
 	const left = upkeepSecondsLeft(payload, now);
 	const time = left > 0 ? formatDuration(left * 1000) + " left" : "EXPIRED";
-	const totals = new Map(); // itemId -> summed quantity
+	const totals = new Map(); // itemId -> summed quantity (upkeep materials only)
 	for (const i of (payload && payload.items) || []) {
 		if (!i || !(Number(i.quantity) > 0)) continue;
-		totals.set(i.itemId, (totals.get(i.itemId) || 0) + Number(i.quantity));
+		const id = Number(i.itemId);
+		if (!UPKEEP_MATERIAL_IDS.has(id)) continue; // tools etc. — not upkeep
+		totals.set(id, (totals.get(id) || 0) + Number(i.quantity));
 	}
-	const stock = [...totals]
-		.map(([id, qty]) => (itemName ? itemName(id) : id) + " " + qty)
+	const stock = UPKEEP_MATERIAL_ORDER.filter((id) => totals.has(id))
+		.map((id) => (itemName ? itemName(id) : id) + " " + totals.get(id))
 		.join(", ");
 	return "Upkeep: " + time + (stock ? " | " + stock : "");
 }
 
+// Hours-only compact duration for the !upkeep overview: "3hr10min",
+// "30hr05min" (hours never roll over into days), "42min" under an hour,
+// "EXPIRED" at zero. Minutes are zero-padded so the columns line up when
+// several TCs print together.
+function upkeepHoursCompact(secondsLeft) {
+	const s = Math.max(0, Math.floor(Number(secondsLeft) || 0));
+	if (s === 0) return "EXPIRED";
+	const hrs = Math.floor(s / 3600);
+	const mins = Math.floor((s % 3600) / 60);
+	if (hrs === 0) return Math.max(mins, 1) + "min"; // never "0min" while alive
+	return hrs + "hr" + String(mins).padStart(2, "0") + "min";
+}
+
+// The !upkeep (no args) overview: "main - 3hr10min, outer1 - 10hr05min".
+// Returns LINES, not one string — Rust chat truncates around 128 chars, so the
+// list splits at maxLen and a long TC roster goes out as several messages
+// instead of a silently cut one.
+function upkeepSummaryLines(tcs, now = nowSeconds(), maxLen = 120) {
+	const entries = (tcs || []).map(
+		(tc) => tc.name + " - " + upkeepHoursCompact(upkeepSecondsLeft(tc.payload, now)),
+	);
+	const lines = [];
+	let line = "";
+	for (const e of entries) {
+		if (!line) line = e;
+		else if (line.length + 2 + e.length <= maxLen) line += ", " + e;
+		else {
+			lines.push(line);
+			line = e;
+		}
+	}
+	if (line) lines.push(line);
+	return lines;
+}
+
 // Per-poll alert diff, two tiers per TC:
-//   "low"     — upkeep dropped to/below the threshold (default 24h)
+//   "low"     — upkeep dropped to/below the threshold (1h in RustPlusBot)
 //   "expired" — upkeep ran OUT: the base is decaying right now
 // Each tier fires ONCE; a TC re-arms fully once it climbs back above the
 // threshold, and an expired TC that gets a small top-up (back under the
@@ -110,5 +159,7 @@ module.exports = {
 	isToolCupboard,
 	upkeepSecondsLeft,
 	upkeepMessage,
+	upkeepHoursCompact,
+	upkeepSummaryLines,
 	diffUpkeepAlerts,
 };

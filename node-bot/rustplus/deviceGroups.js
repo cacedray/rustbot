@@ -1,4 +1,5 @@
-// Pure guards for device groups (!newgroup / !groupadd / !togglegroup).
+// Pure guards for device groups (!newgroup / !gadd / !gremove / !gdelete /
+// group toggling via !t|!toggle).
 // `groups` is the backend's { groupName -> { devices: [deviceId], on: bool } }
 // map for one bot. The GROUP owns the on/off state: toggling flips the group
 // and SETS every member to the new state — members are never flipped
@@ -56,7 +57,47 @@ function classifyGroupAdd(groups, devices, groupQuery, deviceQuery) {
 	return { kind: "ok", groups: updated, groupName: found.name, device };
 }
 
-// !togglegroup <group>
+// !gremove <group> <device>
+//   no-group / no-device — nothing matched
+//   not-member           — device exists but isn't in this group
+//   ok                   — updated `groups` + resolved names for the reply
+function classifyGroupRemove(groups, devices, groupQuery, deviceQuery) {
+	const found = findGroupByName(groups, groupQuery);
+	if (!found) return { kind: "no-group" };
+	const device = findDeviceByName(devices, deviceQuery);
+	if (!device) return { kind: "no-device" };
+	const members = (found.group && found.group.devices) || [];
+	if (!members.includes(String(device.id))) {
+		return { kind: "not-member", groupName: found.name, device };
+	}
+	const updated = {
+		...(groups || {}),
+		[found.name]: {
+			devices: members.filter((id) => id !== String(device.id)),
+			on: !!(found.group && found.group.on),
+		},
+	};
+	return { kind: "ok", groups: updated, groupName: found.name, device };
+}
+
+// !gdelete <group> — drop the whole group. Member devices stay paired/saved;
+// only the grouping goes away.
+//   no-group — nothing matched
+//   ok       — group removed from `groups`
+function classifyGroupDelete(groups, groupQuery) {
+	const found = findGroupByName(groups, groupQuery);
+	if (!found) return { kind: "no-group" };
+	const updated = { ...(groups || {}) };
+	delete updated[found.name];
+	return {
+		kind: "ok",
+		groups: updated,
+		groupName: found.name,
+		memberCount: ((found.group && found.group.devices) || []).length,
+	};
+}
+
+// Toggling a group (via !t/!toggle, or the legacy !togglegroup)
 //   no-group — nothing matched
 //   empty    — group has no members yet
 //   ok       — group state flipped in `groups`; `newState` is what every
@@ -78,5 +119,7 @@ module.exports = {
 	findGroupByName,
 	classifyGroupCreate,
 	classifyGroupAdd,
+	classifyGroupRemove,
+	classifyGroupDelete,
 	classifyGroupToggle,
 };

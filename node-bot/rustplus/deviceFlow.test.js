@@ -114,6 +114,7 @@ test("checkWipe purges everything and announces on a new wipeTime", async () => 
 	});
 	bot.upkeepAlerted.add("10");
 	bot.watchSeen.add("77|123");
+	bot.lastPairedId = "11";
 	assert.equal(await bot.checkWipe(), true);
 	assert.equal(bot.calls.cleared, 1);
 	assert.deepEqual(bot.calls.wipeSet, [
@@ -121,6 +122,7 @@ test("checkWipe purges everything and announces on a new wipeTime", async () => 
 	]);
 	assert.equal(bot.upkeepAlerted.size, 0);
 	assert.equal(bot.watchSeen.size, 0);
+	assert.equal(bot.lastPairedId, null, "old-map pairing id must not survive a wipe");
 	// Everything about the old map resets: shared feed history, tracked players,
 	// and the bot's own serverInfo (grid math needs the new mapSize).
 	assert.equal(bot.feed.resets, 1);
@@ -235,14 +237,42 @@ test("!toggle still toggles a live device and reports the new state", async () =
 	assert.deepEqual(bot.sent, ["pump is now turned off"]);
 });
 
-test("onEntityPaired: switches/monitors get the !adddevice hint", async () => {
+test("onEntityPaired: switches/monitors get the !add hint", async () => {
 	const bot = makeBot();
 	await bot.onEntityPaired({ entityType: "1", entityId: "111" });
 	await bot.onEntityPaired({ entityType: "3", entityId: "777" });
 	assert.match(bot.sent[0], /Smart Switch paired \(id 111\)/);
-	assert.match(bot.sent[0], /!adddevice <name> 111/);
+	assert.match(bot.sent[0], /!add <name>/);
 	assert.match(bot.sent[1], /Storage Monitor paired \(id 777\)/);
 	assert.deepEqual(bot.calls.added, [], "nothing auto-saved for these types");
+});
+
+test("addDevice without an id defaults to the LAST paired device", async () => {
+	const bot = makeBot();
+	await bot.onEntityPaired({ entityType: "1", entityId: "111" });
+	await bot.onEntityPaired({ entityType: "3", entityId: "777" });
+	await bot.addDevice("door");
+	assert.deepEqual(bot.calls.added, [["door", "777"]]);
+	assert.match(bot.sent[2], /Added "door" \(id 777\)/);
+});
+
+test("addDevice without an id and no recent pairing explains both forms", async () => {
+	const bot = makeBot();
+	await bot.addDevice("door");
+	assert.deepEqual(bot.calls.added, []);
+	assert.match(bot.sent[0], /No device paired recently/);
+	assert.match(bot.sent[0], /!add <name> <id>/);
+
+	await bot.addDevice("");
+	assert.match(bot.sent[1], /Wrong syntax/);
+});
+
+test("id-less addDevice right after an alarm pairing renames the auto-saved entry", async () => {
+	const bot = makeBot({ devices: { 555: "alarm-555" } });
+	await bot.onEntityPaired({ entityType: "2", entityId: "555" }); // re-pair: already saved
+	await bot.addDevice("raid");
+	assert.deepEqual(bot.calls.added, [["raid", "555"]]);
+	assert.match(bot.sent[1], /Renamed device 555/);
 });
 
 test("onEntityPaired: a Smart Alarm is saved immediately, no name needed", async () => {
@@ -259,6 +289,61 @@ test("onEntityPaired: re-pairing an already-saved alarm doesn't duplicate it", a
 	assert.deepEqual(bot.calls.added, []);
 	assert.match(bot.sent[0], /re-paired \(id 555\)/);
 	assert.match(bot.sent[0], /already saved as "alarm-555"/);
+});
+
+// --- !upkeep: compact overview vs per-TC detail ---
+
+const WOOD = -151838493;
+const nowSecs = () => Math.floor(Date.now() / 1000);
+const tcAnswer = (secsLeft, items = []) => ({
+	response: {
+		entityInfo: {
+			payload: {
+				hasProtection: true,
+				// +30s slack so the test's own runtime can't flip the minute down.
+				protectionExpiry: nowSecs() + secsLeft + 30,
+				items,
+			},
+		},
+	},
+});
+
+function makeUpkeepBot() {
+	const bot = makeBot({
+		devices: { 1: "main", 2: "outer1", 3: "box" },
+		entityAnswers: {
+			1: tcAnswer(3 * 3600 + 10 * 60, [
+				{ itemId: WOOD, quantity: 1000 },
+				{ itemId: 200797843, quantity: 1 }, // tool -> hidden from stock
+			]),
+			2: tcAnswer(10 * 3600 + 5 * 60),
+			// 3 keeps makeBot's default answer: a plain switch payload, not a TC
+		},
+	});
+	bot.allItems = [{ itemId: WOOD, itemName: "Wood" }];
+	bot.paymentItems = [];
+	return bot;
+}
+
+test("!upkeep (no args) sends ONE compact hours-only line, no stock", async () => {
+	const bot = makeUpkeepBot();
+	await bot.upkeepInfo("");
+	assert.deepEqual(bot.sent, ["main - 3hr10min, outer1 - 10hr05min"]);
+});
+
+test("!upkeep <name> shows the precise time and the material stock", async () => {
+	const bot = makeUpkeepBot();
+	await bot.upkeepInfo("main");
+	assert.equal(bot.sent.length, 1);
+	assert.match(bot.sent[0], /^main - Upkeep: 3h 10m left \| Wood 1000$/);
+});
+
+test("!upkeep <name> guards: unknown name, non-TC device", async () => {
+	const bot = makeUpkeepBot();
+	await bot.upkeepInfo("nope");
+	assert.match(bot.sent[0], /No device named "nope"/);
+	await bot.upkeepInfo("box");
+	assert.match(bot.sent[1], /"box" is not a TC monitor/);
 });
 
 // --- feed-event rendering & presence notifications (same stub harness) ---
@@ -350,6 +435,84 @@ test("group guards: duplicate name, unknown device, empty toggle", async () => {
 
 	await bot.toggleDeviceGroup("ghost");
 	assert.match(bot.sent[3], /No group named "ghost"/);
+});
+
+test("!gremove takes a device out; the group keeps toggling the rest", async () => {
+	const bot = makeBot({
+		devices: { 100: "door", 200: "lights" },
+		groups: { base: { devices: ["100", "200"], on: false } },
+	});
+
+	await bot.removeDeviceFromGroup("base lights");
+	assert.match(bot.sent[0], /Removed "lights" from group "base" \(1 devices left\)/);
+	assert.deepEqual(bot.groupsState.base.devices, ["100"]);
+
+	await bot.toggleDeviceGroup("base");
+	assert.deepEqual(bot.calls.entitySet, [["100", true]], "removed member untouched");
+});
+
+test("!gremove guards: unknown group, unknown device, non-member", async () => {
+	const bot = makeBot({
+		devices: { 100: "door", 200: "lights" },
+		groups: { base: { devices: ["100"], on: false } },
+	});
+	await bot.removeDeviceFromGroup("ghost door");
+	assert.match(bot.sent[0], /No group named "ghost"/);
+	await bot.removeDeviceFromGroup("base nope");
+	assert.match(bot.sent[1], /No device named "nope"/);
+	await bot.removeDeviceFromGroup("base lights");
+	assert.match(bot.sent[2], /"lights" is not in group "base"/);
+	assert.deepEqual(bot.calls.groupsSet, [], "nothing persisted on a guard");
+});
+
+test("!gdelete drops the group but keeps its devices saved", async () => {
+	const bot = makeBot({
+		devices: { 100: "door", 200: "lights" },
+		groups: {
+			base: { devices: ["100", "200"], on: true },
+			turrets: { devices: [], on: false },
+		},
+	});
+	await bot.deleteDeviceGroup("base");
+	assert.match(bot.sent[0], /Deleted group "base" - its 2 devices stay saved/);
+	assert.deepEqual(Object.keys(bot.groupsState), ["turrets"]);
+	assert.deepEqual(bot.calls.removed, [], "no device was unpaired");
+
+	await bot.deleteDeviceGroup("ghost");
+	assert.match(bot.sent[1], /No group named "ghost"/);
+});
+
+test("!t/!toggle resolves devices AND groups; a name collision prefers the device", async () => {
+	const bot = makeBot({
+		devices: { 100: "door", 200: "base" }, // "base" is BOTH a device and a group
+		groups: { base: { devices: ["100"], on: false }, lights: { devices: ["100"], on: false } },
+		entityAnswers: {
+			100: { response: { entityInfo: { payload: { value: false } } } },
+			200: { response: { entityInfo: { payload: { value: false } } } },
+		},
+	});
+
+	await bot.toggleAny("door"); // plain device
+	await flush();
+	assert.deepEqual(bot.calls.entitySet, [["100", true]]);
+	assert.match(bot.sent[0], /door is now turned on/);
+
+	bot.calls.entitySet.length = 0;
+	await bot.toggleAny("lights"); // group -> group semantics (SET members)
+	assert.deepEqual(bot.calls.entitySet, [["100", true]]);
+	assert.match(bot.sent[1], /Group "lights" is now ON/);
+
+	bot.calls.entitySet.length = 0;
+	await bot.toggleAny("base"); // collision -> the DEVICE toggles
+	await flush();
+	assert.deepEqual(bot.calls.entitySet, [["200", true]]);
+	assert.match(bot.sent[2], /base is now turned on/);
+
+	await bot.toggleAny("nope");
+	assert.match(bot.sent[3], /No device or group named "nope"/);
+
+	await bot.toggleAny("");
+	assert.match(bot.sent[4], /Wrong syntax! Use !t/);
 });
 
 test("!groups lists names with state and member count", async () => {

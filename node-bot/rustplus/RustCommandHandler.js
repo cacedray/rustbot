@@ -1,3 +1,9 @@
+// Legacy long forms stay dispatchable (muscle memory, old hints in chat logs)
+// but !help only advertises the short ones. !togglegroup also lives here: it's
+// the explicit escape hatch when a device and a group share a name (!t/!toggle
+// prefer the device).
+const HIDDEN_FROM_HELP = new Set(["!adddevice", "!groupadd", "!togglegroup"]);
+
 class RustCommandHandler {
 	constructor(rustplus, rustBot, botManager) {
 		this.rustBot = rustBot;
@@ -72,7 +78,10 @@ class RustCommandHandler {
 			},
 			"!help": (args) => {
 				this.rustBot.sendTeamMessage(
-					"Available commands: " + Object.keys(commands).join(", "),
+					"Available commands: " +
+						Object.keys(commands)
+							.filter((c) => !HIDDEN_FROM_HELP.has(c))
+							.join(", "),
 				);
 			},
 			"!price": (args) => {
@@ -94,7 +103,7 @@ class RustCommandHandler {
 				this.rustBot.listWatched();
 			},
 			"!upkeep": (args) => {
-				this.rustBot.upkeepInfo();
+				this.rustBot.upkeepInfo(args);
 			},
 			"!heli": (args) => {
 				this.rustBot.heliInfo(args);
@@ -108,11 +117,19 @@ class RustCommandHandler {
 			"!tracklist": (args) => {
 				this.rustBot.listTracked();
 			},
+			// !t / !toggle flip a device OR a group — whatever the name matches
+			// (device wins a tie; !togglegroup stays as the explicit group form).
+			"!t": (args) => {
+				this.rustBot.toggleAny(args);
+			},
 			"!toggle": (args) => {
-				this.rustBot.toggleDevice(args);
+				this.rustBot.toggleAny(args);
 			},
 			"!toggleh": (args) => {
 				this.rustBot.toggleHDeviceDirect(args);
+			},
+			"!add": (args) => {
+				this.rustBot.addDevice(args);
 			},
 			"!adddevice": (args) => {
 				this.rustBot.addDevice(args);
@@ -126,8 +143,17 @@ class RustCommandHandler {
 			"!newgroup": (args) => {
 				this.rustBot.createDeviceGroup(args);
 			},
+			"!gadd": (args) => {
+				this.rustBot.addDeviceToGroup(args);
+			},
 			"!groupadd": (args) => {
 				this.rustBot.addDeviceToGroup(args);
+			},
+			"!gremove": (args) => {
+				this.rustBot.removeDeviceFromGroup(args);
+			},
+			"!gdelete": (args) => {
+				this.rustBot.deleteDeviceGroup(args);
 			},
 			"!togglegroup": (args) => {
 				this.rustBot.toggleDeviceGroup(args);
