@@ -144,12 +144,16 @@ class PlayerTracker {
 	// Called from RustPlusBot.startUp(). Resolves the BM server id, reloads the
 	// persisted tracked list, then polls.
 	async start() {
+		if (this.stopped) return; // the bot was torn down while we were resolving
 		if (!this.gatewayUrl) {
 			this.log.info("no BM_GATEWAY_URL set; tracking disabled");
 			return;
 		}
 		await this.resolveServer();
 		await this.load();
+		// Re-check: the two awaits above are network round-trips, and the bot can be
+		// stopped inside them. Arming the poll after that would resurrect the leak.
+		if (this.stopped) return;
 		if (this.interval) clearInterval(this.interval);
 		this.interval = setInterval(() => this.poll(), POLL_INTERVAL_MS);
 	}
@@ -167,8 +171,10 @@ class PlayerTracker {
 				// Backend-token race right after a container start: the backend pushes
 				// this bot before OUR backend login has landed. Retry instead of
 				// silently starting with an empty list until the next restart.
+				// Held so stop() can clear it — a bare setTimeout here outlived the bot
+				// and reloaded state into a torn-down instance.
 				if (attempt < 5) {
-					setTimeout(() => this.load(attempt + 1), 20000);
+					this.reloadTimer = setTimeout(() => this.load(attempt + 1), 20000);
 				} else {
 					this.log.warn("tracked-player reload gave up (backend unreachable)");
 				}
@@ -212,10 +218,18 @@ class PlayerTracker {
 		}
 	}
 
+	// Called from RustPlusBot.stop(). Until that call existed this whole method was
+	// dead code, and every stopped bot left its 60s poll ticking for the life of the
+	// process.
 	stop() {
+		this.stopped = true;
 		if (this.interval) {
 			clearInterval(this.interval);
 			this.interval = null;
+		}
+		if (this.reloadTimer) {
+			clearTimeout(this.reloadTimer);
+			this.reloadTimer = null;
 		}
 	}
 
@@ -581,6 +595,7 @@ class PlayerTracker {
 	// One roster read per pass. Skipped while BM is backing off, and while the game
 	// socket is down (announcements would be lost; transitions announce after reconnect).
 	async poll() {
+		if (this.stopped) return;
 		if (!this.bmServerId || this.tracked.size === 0) return;
 		if (this.bmBlocked()) return;
 		const rp = this.rustbot.rustplus;

@@ -33,6 +33,7 @@ const {
 const { RecentMessages } = require("./recentMessages.js");
 const { shouldSend } = require("./outboundGate.js");
 const { splitForChat } = require("./chatSplit.js");
+const { reconnectDelay, formatDuration } = require("./reconnectPolicy.js");
 const { markerPosition, isOffMap } = require("./mapCoords.js");
 const { diffTeamPresence } = require("./teamPresence.js");
 const { specificOrders, direktOrders, findOptions } = require("./shopLookup.js");
@@ -78,6 +79,23 @@ class RustPlusBot {
 	connectionTimeout;
 	serverInfo;
 	teamInfo;
+	// --- connection lifecycle (see initConnection / keepConAlive / noteDown) ---
+	// Terminal flag. stop() sets it first, and every timer callback, retry chain and
+	// reconnect path checks it — a stopped bot must never dial, poll or send again.
+	stopped = false;
+	// False until the first successful connect. Distinguishes "never came up" from
+	// "was up and dropped", which want different wording and different chat behaviour.
+	everConnected = false;
+	// When the current outage started (null while connected), how many dials we have
+	// made in it, and when we last said so out loud. Transitions get logged; attempts
+	// do not.
+	downSince = null;
+	reconnectAttempts = 0;
+	lastDownLog = 0;
+	// Every ad-hoc setTimeout this bot arms. Retry chains (pushServerName, the status
+	// panel kick, the tracker's backend reload) used to be untracked, so they outlived
+	// stop() and fired into a torn-down instance.
+	timers = new Set();
 
 	constructor(
 		botId,
@@ -104,13 +122,32 @@ class RustPlusBot {
 				: null;
 		// The tracker survives reconnects (only the socket is rebuilt below).
 		this.playerTracker = new PlayerTracker(this);
+		// Armed BEFORE the first dial, not inside startUp(). startUp() only ever runs on
+		// a successful 'connected', so a bot whose FIRST dial failed — one started while
+		// its game server was mid-restart, e.g. a redeploy landing in the nightly window —
+		// never armed the checker and sat dead forever: no retry, no recovery, no log line.
+		this.startConnectionChecker();
 		this.initConnection();
+	}
+
+	// A setTimeout that stop() is guaranteed to kill, and that refuses to fire into a
+	// stopped bot. Use this for every ad-hoc/retry timer — never bare setTimeout.
+	later(fn, ms) {
+		if (this.stopped) return null;
+		const timer = setTimeout(() => {
+			this.timers.delete(timer);
+			if (this.stopped) return;
+			fn();
+		}, ms);
+		this.timers.add(timer);
+		return timer;
 	}
 
 	// The ONE place a Rust+ socket + its handlers get built — the constructor and
 	// the reconnect path used to carry separate copies of this block, and they had
 	// already drifted once (only one of them guarded connect()).
 	initConnection() {
+		if (this.stopped) return;
 		this.lastConnectAttempt = Date.now();
 		this.rustplus = new RustPlus(
 			this.server,
@@ -123,18 +160,66 @@ class RustPlusBot {
 			this,
 			this.botManager,
 		);
-		try {
-			this.rustplus.connect();
-		} catch (err) {
-			this.log.warn("connect attempt failed, checker retries:", err.message);
-		}
+
+		// Listeners BEFORE connect(), so a socket that fails fast can't beat us to it.
+		//
+		// The 'error' listener is load-bearing: rustplus.js forwards every websocket
+		// failure as emit('error'), and an EventEmitter with no 'error' listener THROWS.
+		// So each failed dial to a restarting server escaped as a process-level
+		// uncaughtException (411 of them in 4 days) — which drowned the log AND made
+		// uncaughtException worthless as a crash signal, since real bugs looked identical
+		// to a server rebooting. Handling it here is what lets index.js treat a surviving
+		// uncaughtException as fatal.
+		this.rustplus.on("error", (err) =>
+			this.noteDown((err && (err.code || err.message)) || "socket error"),
+		);
+		this.rustplus.on("disconnected", () => this.noteDown("socket closed"));
 		this.rustplus.on("connected", () => {
+			if (this.stopped) return;
+			const first = !this.everConnected;
+			const downMs = this.downSince ? Date.now() - this.downSince : 0;
+			const attempts = this.reconnectAttempts;
+			this.everConnected = true;
+			this.downSince = null;
+			this.reconnectAttempts = 0;
+
+			this.log.info(
+				first
+					? `connected to ${this.server}:${this.port}`
+					: `reconnected after ${formatDuration(downMs)} down (${attempts} attempt${attempts === 1 ? "" : "s"})`,
+			);
+
 			// startUp() first so the team-chat listener is attached before the greeting
 			// is sent — otherwise the greeting's echo races the listener and the
 			// "Rustbot started!" status line is sometimes dropped from the Discord mirror.
 			this.startUp();
-			this.sendTeamMessage("Rustbot started!");
+
+			// ONLY a genuine cold start greets the team. Re-announcing on every reconnect
+			// meant the game server's nightly restart read in team chat exactly like the
+			// bot had crashed and come back — it hadn't; the SERVER had. The reconnect is
+			// in the log above, where that belongs.
+			if (first) this.sendTeamMessage("Rustbot started!");
 		});
+
+		try {
+			this.rustplus.connect();
+		} catch (err) {
+			this.noteDown(err.message);
+		}
+	}
+
+	// The single place that records "the socket is not up". Called from the error and
+	// disconnected events and from the checker, so it must be safe to call repeatedly:
+	// only the first call of an outage starts the clock and says anything.
+	noteDown(reason) {
+		if (this.stopped || this.downSince !== null) return;
+		this.downSince = Date.now();
+		this.lastDownLog = Date.now();
+		this.log.warn(
+			this.everConnected
+				? `connection lost (${reason}) - reconnecting`
+				: `cannot reach ${this.server}:${this.port} (${reason}) - retrying`,
+		);
 	}
 
 	startUp() {
@@ -146,7 +231,9 @@ class RustPlusBot {
 		this.startDeathChecker();
 		this.setServerInfo();
 		this.setTeamInfo();
-		this.startConnectionChecker();
+		// NB: the connection checker is armed in the constructor, not here — startUp()
+		// only runs once we are already connected, which is far too late to be the thing
+		// responsible for recovering a connection.
 		this.playerTracker.start();
 		this.startDeviceMaintenance();
 		this.startStatusPanel();
@@ -158,9 +245,20 @@ class RustPlusBot {
 	}
 
 	cleanupRustplusInstance() {
-		if (this.rustplus) {
-			this.rustplus.removeAllListeners();
-			this.rustplus.disconnect();
+		const old = this.rustplus;
+		if (!old) return;
+		// Null it first: disconnect() nulls the socket underneath, and anything that
+		// reaches for this.rustplus in between must see "gone", not a half-torn object.
+		this.rustplus = null;
+		old.removeAllListeners();
+		// Re-arm a no-op 'error' sink. removeAllListeners() just took ours away, and
+		// terminate() below can still emit ECONNRESET — with no listener that emit
+		// throws, which is the uncaughtException bug all over again, during teardown.
+		old.on("error", () => {});
+		try {
+			old.disconnect();
+		} catch (err) {
+			this.log.warn("socket teardown failed:", err.message);
 		}
 	}
 
@@ -187,9 +285,18 @@ class RustPlusBot {
 	// before the connection was established" spam) and could never come back up on
 	// a laggy server.
 	static CONNECT_GRACE_MS = 15000;
+	// At most one "still down" line per minute per bot, however often we dial. The
+	// point of these is to make the SHAPE of an outage readable a week later, not to
+	// narrate every attempt.
+	static DOWN_LOG_THROTTLE_MS = 60000;
 
 	keepConAlive() {
-		const ws = this.rustplus && this.rustplus.websocket;
+		if (this.stopped) return;
+		const rp = this.rustplus;
+		const ws = rp && rp.websocket;
+
+		if (rp && ws && rp.isConnected()) return; // healthy
+
 		if (
 			ws &&
 			ws.readyState === 0 && // CONNECTING
@@ -197,21 +304,29 @@ class RustPlusBot {
 		) {
 			return; // handshake still in flight — let it finish
 		}
-		if (
-			!this.rustplus ||
-			!this.rustplus.websocket ||
-			!this.rustplus.isConnected()
-		) {
-			this.log.info(
-				"socket down (readyState:",
-				ws ? ws.readyState : "none",
-				") - rebuilding connection",
+
+		this.noteDown("socket down");
+
+		// Back off between dials. A restarting game server is gone for ~5 minutes; the
+		// old fixed-5s loop spent that budget on ~60 pointless dials.
+		const now = Date.now();
+		const wait = reconnectDelay(this.reconnectAttempts);
+		if (now - (this.lastConnectAttempt || 0) < wait) return;
+
+		this.reconnectAttempts++;
+		if (now - this.lastDownLog >= RustPlusBot.DOWN_LOG_THROTTLE_MS) {
+			this.lastDownLog = now;
+			const next = Math.round(reconnectDelay(this.reconnectAttempts) / 1000);
+			this.log.warn(
+				`still down after ${formatDuration(now - this.downSince)} ` +
+					`(${this.reconnectAttempts} attempts, next retry in ${next}s)`,
 			);
-			// The shared feed keeps running — pickDelegate() skips this bot while
-			// its socket is down and reads through another bot on the same server.
-			this.cleanupRustplusInstance();
-			this.initConnection();
 		}
+
+		// The shared feed keeps running — pickDelegate() skips this bot while
+		// its socket is down and reads through another bot on the same server.
+		this.cleanupRustplusInstance();
+		this.initConnection();
 	}
 
 	setDiscordChannel(channelId) {
@@ -241,8 +356,8 @@ class RustPlusBot {
 		Promise.resolve(
 			this.botManager.sendNameUpdate(this.botId, this.serverName),
 		).then((ok) => {
-			if (ok || attempt >= 3) return;
-			setTimeout(() => this.pushServerName(attempt + 1), 15000);
+			if (ok || attempt >= 3 || this.stopped) return;
+			this.later(() => this.pushServerName(attempt + 1), 15000);
 		});
 	}
 
@@ -789,7 +904,24 @@ class RustPlusBot {
 			});
 	}
 
+	// Terminal teardown. After this the bot must hold NOTHING live: no socket, no
+	// interval, no pending retry, no poll. Anything left behind is a zombie that keeps
+	// waking up, keeps a dead bot's whole object graph in memory, and (if it ever
+	// reached the network again) would double up on whatever the replacement instance
+	// is doing. `stopped` goes first so any callback already queued this tick bails out.
 	stop() {
+		if (this.stopped) return;
+		this.stopped = true;
+
+		// The tracker's 60s poll was NEVER stopped — playerTracker.stop() existed but had
+		// no caller. Every stopped or re-paired bot left one running forever, pinning the
+		// bot it belonged to in memory. (Its poll early-returns on a dead socket, so it
+		// wasn't calling BattleMetrics — but nothing about that was on purpose.)
+		if (this.playerTracker) this.playerTracker.stop();
+
+		for (const timer of this.timers) clearTimeout(timer);
+		this.timers.clear();
+
 		if (this.feed) {
 			if (this.botManager && this.botManager.releaseMarkerFeed) {
 				this.botManager.releaseMarkerFeed(this);
@@ -829,6 +961,7 @@ class RustPlusBot {
 		}
 
 		this.cleanupRustplusInstance();
+		this.log.info("stopped");
 	}
 
 	handleTeamCommands() {
@@ -1802,13 +1935,22 @@ class RustPlusBot {
 			RustPlusBot.STATUS_PANEL_MS,
 		);
 		// First paint a few seconds after connect, once info/team calls can succeed.
-		setTimeout(() => this.refreshStatusPanel(), 6000);
+		this.later(() => this.refreshStatusPanel(), 6000);
 	}
 
 	// Gather live server info and push the pinned status embed to the bound channel.
 	async refreshStatusPanel() {
 		if (!this.discordChannel) return; // only bound bots have a panel
-		if (!this.rustplus || !this.rustplus.isConnected()) return;
+		// isConnected() dereferences this.websocket, which disconnect() sets to null —
+		// so the websocket check is not redundant with the rustplus one. Without it this
+		// throws TypeError the moment it runs against a torn-down socket, which is
+		// exactly what the 6s kick above did on a bot that got stopped in between.
+		if (
+			!this.rustplus ||
+			!this.rustplus.websocket ||
+			!this.rustplus.isConnected()
+		)
+			return;
 		try {
 			const [infoMsg, timeMsg, teamMsg] = await Promise.all([
 				this.rpRequest((cb) => this.rustplus.getInfo(cb)),

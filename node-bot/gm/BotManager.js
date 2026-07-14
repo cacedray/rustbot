@@ -14,6 +14,39 @@ class BotManager {
 
 	constructor() {}
 
+	// One-line health snapshot for the heartbeat in index.js.
+	//
+	// It counts live TRACKER POLLS and MARKER FEEDS independently of bots on purpose:
+	// those are the things that used to outlive the bot that owned them. If `trackers`
+	// ever exceeds `bots`, or `feeds` exceeds the number of distinct servers, something
+	// leaked a timer — and the heartbeat makes that visible in the log within 5 minutes
+	// instead of never.
+	health() {
+		const bots = Object.values(this.runningServers).filter(Boolean);
+		const connected = bots.filter(
+			(b) => b.rustplus && b.rustplus.websocket && b.rustplus.isConnected(),
+		).length;
+		const trackers = bots.filter(
+			(b) => b.playerTracker && b.playerTracker.interval,
+		).length;
+		const feeds = Object.values(this.markerFeeds).filter(
+			(f) => f && f.interval,
+		).length;
+		const timers = bots.reduce(
+			(n, b) => n + (b.timers ? b.timers.size : 0),
+			0,
+		);
+		return {
+			bots: bots.length,
+			connected,
+			down: bots.length - connected,
+			trackers,
+			feeds,
+			timers,
+			fcm: Object.keys(this.fcmConnections).length,
+		};
+	}
+
 	getMarkerFeed(serverKey) {
 		if (!this.markerFeeds[serverKey]) {
 			this.markerFeeds[serverKey] = new MarkerFeed(serverKey);
