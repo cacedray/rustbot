@@ -1,0 +1,9 @@
+<!-- Tab icon = the in-app .logo-tile (App.css): --accent square, --radius-sm,
+     white bold R. Kept as SVG so it stays crisp at every tab size and tracks
+     the same brand values as the header/login tiles. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="5" fill="#cd412b"/>
+  <text x="16" y="16" fill="#fff" text-anchor="middle" dominant-baseline="central"
+        font-family="Inter, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+        font-size="19" font-weight="700">R</text>
+</svg>
