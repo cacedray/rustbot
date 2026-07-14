@@ -55,18 +55,29 @@ One-time setup, then the dashboard's "Add to Chrome" button lights up:
    to receive the token callback; data use = no collection, token goes only to
    the user's own dashboard window. No remote code.
 5. Submit for review (typically 1–3 days for a scope this small).
-6. After approval, point the dashboard at the listing. Both go in the server's
-   `.env` (compose passes them to the web image as build args — Vite inlines
-   `VITE_*` at build time, so the web image must be **rebuilt**, not just
-   restarted):
+**Published — this is done.** The listing is live at
 
-   ```
-   VITE_EXT_STORE_URL=https://chromewebstore.google.com/detail/<slug>/<id>
-   VITE_EXT_ID=<the 32-char extension id from the listing URL>
-   ```
+<https://chromewebstore.google.com/detail/rust+-link-rustplus-mono/ppnbebgdgijhlkjmlpoamafgbiklmhhk>
 
-   `VITE_EXT_STORE_URL` lights up the "Add to Chrome" button. `VITE_EXT_ID`
-   enables **live presence detection**, and is the one that matters — see below.
+and its id (`ppnbebgdgijhlkjmlpoamafgbiklmhhk`) is baked into
+`web/src/components/UserSettings.tsx` as the default, so a stock deployment gets
+the "Add to Chrome" button and live detection with no configuration. Forks can
+override with `VITE_EXT_STORE_URL` / `VITE_EXT_ID` (compose passes them to the web
+image as build args — Vite inlines `VITE_*` at **build** time, so the web image has
+to be rebuilt, not just restarted).
+
+## The Web Store is the preferred install path
+
+One click, no developer mode, auto-updates on every release, and Google has
+reviewed the code. So the dashboard leads with it: when the extension isn't
+detected, the status row shows grey "Not installed" text with an **Add to Chrome**
+button right beside it. The zip + `Load unpacked` route still exists — collapsed,
+under "Manual install (no Web Store)" — for development and for anyone who can't
+use the store. It is the fallback, never the offer.
+
+**Re-uploading after a change:** bump `version` in `manifest.json`, rebuild the zip
+(command in the install section above), upload it to the listing, and remember the
+zip the dashboard serves is the *same* artifact — so rebuild it in the repo too.
 
 ## How the dashboard knows the extension is installed
 

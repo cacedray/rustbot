@@ -25,12 +25,17 @@ const STALE_EXT_SEEN_KEY = "rustplusLinkExtensionSeen";
 // login handshake has run this session). It is NOT a synonym for "installed".
 type ExtPresence = "unknown" | "present" | "absent";
 
-// Published-extension wiring (see browser-extension/README.md). With the id set we
-// can probe for the extension directly from this page — every time the panel opens,
-// live, no caching — by fetching a web-accessible resource from it. Without the id
-// we fall back to the login handshake, which only proves presence mid-link.
-const EXT_ID = (import.meta.env.VITE_EXT_ID as string | undefined) || "";
-const EXT_STORE_URL = (import.meta.env.VITE_EXT_STORE_URL as string | undefined) || "";
+// The published listing (browser-extension/README.md). The Chrome Web Store is ALWAYS
+// the preferred install path — one click, no developer mode, auto-updates, and Google
+// has reviewed it — so it is the primary call to action and the zip is only a fallback.
+// Baked in as defaults so any deployment gets it without .env plumbing; VITE_* still
+// overrides for forks. Note the listing's ?authuser/&hl/&pli query params are dropped:
+// hl=de would pin every visitor to German.
+const EXT_ID =
+    (import.meta.env.VITE_EXT_ID as string | undefined) || "ppnbebgdgijhlkjmlpoamafgbiklmhhk";
+const EXT_STORE_URL =
+    (import.meta.env.VITE_EXT_STORE_URL as string | undefined) ||
+    `https://chromewebstore.google.com/detail/rust+-link-rustplus-mono/${EXT_ID}`;
 
 const UserSettings: React.FC = () => {
     const [open, setOpen] = useState(false);
@@ -55,7 +60,11 @@ const UserSettings: React.FC = () => {
     // (Chrome/Edge only: Firefox's moz-extension origin is a per-install random UUID, so
     // there we stay "unknown" and let the handshake answer it during a link.)
     const probeExtension = useCallback(async () => {
-        if (!EXT_ID) {
+        // Chromium only. Firefox serves extensions from moz-extension://<random-uuid>,
+        // so a chrome-extension:// fetch there fails even when the extension IS installed
+        // — reporting that as "absent" would be a confident lie, the exact failure mode
+        // this whole change exists to remove. Stay "unknown" and let the handshake answer.
+        if (!EXT_ID || !("chrome" in window)) {
             setExtPresence("unknown");
             return;
         }
@@ -287,7 +296,8 @@ const UserSettings: React.FC = () => {
                             </button>
                             {linkState === "waiting" && extPresence === "absent" && (
                                 <p className="settings-error">
-                                    Extension didn't answer — install or re-enable it below, then try again.
+                                    Extension didn't answer — add it from the Chrome Web Store (button below),
+                                    then try again.
                                 </p>
                             )}
                             {linkState === "success" && (
@@ -297,6 +307,10 @@ const UserSettings: React.FC = () => {
                                 <p className="settings-error">{linkError}</p>
                             )}
 
+                            {/* Status + the ONE thing to do about it. When the extension isn't
+                                there, the Web Store link sits right next to the grey status
+                                text: one click, no developer mode, Google-reviewed, and it
+                                auto-updates. The zip below is the fallback, not the offer. */}
                             <div className={`cred-status ${extPresent ? "saved" : "empty"}`}>
                                 <span className="cred-dot" />
                                 <strong>Rust+ Link extension</strong>
@@ -307,7 +321,7 @@ const UserSettings: React.FC = () => {
                                             ? "Not installed"
                                             : "Not detected"}
                                 </span>
-                                {EXT_STORE_URL && !extPresent && (
+                                {!extPresent && (
                                     <a className="ext-dl" href={EXT_STORE_URL} target="_blank" rel="noreferrer">
                                         Add to Chrome
                                     </a>
@@ -315,26 +329,20 @@ const UserSettings: React.FC = () => {
                             </div>
                             {extPresence === "unknown" && (
                                 <div className="cred-sub">
-                                    Can't check from this page — hit “Link with Rust+” and it's verified during login.
+                                    Can't check from this browser — hit “Link with Rust+” and it's verified
+                                    during login.
                                 </div>
                             )}
 
                             {/* Always reachable, in every state. Hiding this behind a cached
                                 "installed" flag is exactly what left an uninstalled extension
-                                with no way back to the download. Collapsed, not absent. */}
-                            <details className="install-fold" open={extPresence === "absent"}>
-                                <summary>{extPresent ? "Reinstall or update" : "Install the extension"}</summary>
+                                with no way back to the download. Collapsed, not absent — and
+                                deliberately NOT the headline: the store link above is. */}
+                            <details className="install-fold">
+                                <summary>Manual install (no Web Store)</summary>
                                 <ol className="install-steps">
-                                    {EXT_STORE_URL && (
-                                        <li>
-                                            <a href={EXT_STORE_URL} target="_blank" rel="noreferrer">
-                                                Add to Chrome from the Web Store
-                                            </a>{" "}
-                                            — easiest, and it auto-updates.
-                                        </li>
-                                    )}
                                     <li>
-                                        Or <a href="/rustplus-link-extension.zip" download>download the extension</a>{" "}
+                                        <a href="/rustplus-link-extension.zip" download>Download the extension</a>{" "}
                                         and unzip it.
                                     </li>
                                     <li>
