@@ -2,7 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- ?v= is a cache-buster, not decoration: browsers keep favicons in a store
+         keyed by URL that a hard reload does NOT clear, and Cloudflare edge-caches
+         .svg for 4h. Both kept serving the pre-redesign icon. Bump v on every
+         icon change. -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Rustbot</title>
   </head>

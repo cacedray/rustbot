@@ -3,6 +3,25 @@
 # that exist in the environment — ${BACKEND_HOST} is replaced, nginx runtime vars
 # ($host, $remote_addr, ...) are left alone. BACKEND_HOST defaults to
 # "rustplusbackend" (prod container name); the test stack overrides it.
+
+# The external scheme. A Cloudflare Tunnel terminates TLS at the edge and reaches
+# this nginx over plain HTTP, so $scheme is "http" even when the browser is on
+# https://. Forwarding that as-is made Spring (server.forward-headers-strategy=
+# framework) rebuild the request origin as http://<host> while the browser had sent
+# Origin: https://<host> — a scheme mismatch, so a SAME-origin SPA call was treated
+# as cross-origin, checked against the CORS allowlist, and rejected: every login
+# through the tunnel died with 403 "Invalid CORS request".
+#
+# So: trust the edge's X-Forwarded-Proto when it's there, and fall back to $scheme
+# for direct LAN/localhost access (where no proxy sets it). Note this header is
+# client-settable, but spoofing it cannot turn a cross-origin request into an
+# accepted one — Spring still compares the reconstructed origin against the
+# browser's Origin header, which no page is able to forge.
+map $http_x_forwarded_proto $client_proto {
+    default $http_x_forwarded_proto;
+    ''      $scheme;
+}
+
 server {
     listen 5173;
 
@@ -10,6 +29,13 @@ server {
         root /usr/share/nginx/html;
         index index.html;
         try_files $uri /index.html;
+    }
+
+    # Browsers still probe /favicon.ico even when a <link rel="icon"> points at an
+    # SVG. The SPA fallback above answered that probe with index.html — a 200 of
+    # text/html that the icon pipeline then has to reject. Fail it honestly instead.
+    location = /favicon.ico {
+        return 404;
     }
 
     # Host must be $http_host (KEEPS the port), not $host (drops it): the
@@ -23,7 +49,7 @@ server {
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $client_proto;
         # Spring's forwarded-header handling resets the port to the scheme
         # default when X-Forwarded-Proto arrives alone — forward the original
         # host:port too or same-origin detection breaks again.
@@ -38,7 +64,7 @@ server {
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Proto $client_proto;
     proxy_set_header X-Forwarded-Host $http_host;
     # Status pushes are event-driven and can be minutes apart — the default 60s
     # read timeout silently killed every idle dashboard websocket (stale bot
