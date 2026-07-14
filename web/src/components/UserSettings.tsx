@@ -9,13 +9,27 @@ type LinkState = "idle" | "waiting" | "registering" | "success" | "error";
 
 const RUSTPLUS_LOGIN_ORIGIN = "https://companion-rust.facepunch.com";
 
-// Set (with a timestamp) the first time the extension answers the handshake, so
-// "installed" survives reloads. Purely informational — never trusted for logic.
-const EXT_SEEN_KEY = "rustplusLinkExtensionSeen";
+// Presence is OBSERVED, never remembered.
+//
+// This used to be a localStorage latch ("rustplusLinkExtensionSeen") set the first
+// time the extension ever answered, and never cleared. It gated both the "Add to
+// Chrome" link and the manual-install steps, so once you had linked successfully
+// even once, uninstalling the extension left the UI insisting it was "Active" —
+// and hiding the very install instructions its own error message pointed at
+// ("install it (below)", with no below). A stale yes was indistinguishable from a
+// real yes, which is the whole bug. So: no cache, and the install path is never
+// hidden. See the migration cleanup of this key in the mount effect.
+const STALE_EXT_SEEN_KEY = "rustplusLinkExtensionSeen";
 
-// "Add to Chrome" appears once OUR extension is published to the Chrome Web
-// Store: set VITE_EXT_STORE_URL at build time, or hardcode the listing URL here
-// after publishing (see browser-extension/README.md).
+// "unknown" = we have no way to look right now (no extension id configured, and no
+// login handshake has run this session). It is NOT a synonym for "installed".
+type ExtPresence = "unknown" | "present" | "absent";
+
+// Published-extension wiring (see browser-extension/README.md). With the id set we
+// can probe for the extension directly from this page — every time the panel opens,
+// live, no caching — by fetching a web-accessible resource from it. Without the id
+// we fall back to the login handshake, which only proves presence mid-link.
+const EXT_ID = (import.meta.env.VITE_EXT_ID as string | undefined) || "";
 const EXT_STORE_URL = (import.meta.env.VITE_EXT_STORE_URL as string | undefined) || "";
 
 const UserSettings: React.FC = () => {
@@ -31,10 +45,37 @@ const UserSettings: React.FC = () => {
     const [pairError, setPairError] = useState(false);
     const [linkState, setLinkState] = useState<LinkState>("idle");
     const [linkError, setLinkError] = useState<string | null>(null);
-    const [extSeen, setExtSeen] = useState<boolean>(() => !!localStorage.getItem(EXT_SEEN_KEY));
-    const [extLive, setExtLive] = useState(false);
-    const [extHint, setExtHint] = useState(false);
+    const [extPresence, setExtPresence] = useState<ExtPresence>("unknown");
     const loginPopup = useRef<Window | null>(null);
+
+    // Live presence probe. The content script only runs on companion-rust.facepunch.com,
+    // so this page can never see it directly — but any page may fetch a resource the
+    // extension declares web-accessible, and that fetch fails outright when the
+    // extension isn't installed. Re-run on every open so an uninstall shows up at once.
+    // (Chrome/Edge only: Firefox's moz-extension origin is a per-install random UUID, so
+    // there we stay "unknown" and let the handshake answer it during a link.)
+    const probeExtension = useCallback(async () => {
+        if (!EXT_ID) {
+            setExtPresence("unknown");
+            return;
+        }
+        try {
+            const res = await fetch(`chrome-extension://${EXT_ID}/present.json`, { cache: "no-store" });
+            setExtPresence(res.ok ? "present" : "absent");
+        } catch {
+            setExtPresence("absent");
+        }
+    }, []);
+
+    useEffect(() => {
+        // Drop the old permanent latch if this browser still carries one, so nobody
+        // keeps a stale "installed" flag around forever.
+        localStorage.removeItem(STALE_EXT_SEEN_KEY);
+    }, []);
+
+    useEffect(() => {
+        if (open) probeExtension();
+    }, [open, probeExtension]);
 
     const handleGenerateToken = async () => {
         setGenError(false);
@@ -97,14 +138,16 @@ const UserSettings: React.FC = () => {
     // "ready" reply doubles as presence detection for the extension.
     useEffect(() => {
         if (linkState !== "waiting") return;
+        // Per-attempt, so a silent handshake is read as evidence of ABSENCE — the old
+        // code could only ever learn "present", which is half a detector.
+        let answered = false;
         const onMessage = (e: MessageEvent) => {
             if (e.origin !== RUSTPLUS_LOGIN_ORIGIN) return;
             const data = e.data as { source?: string; token?: string; ready?: boolean };
             if (data?.source !== "rustplus-mono-link") return;
             if (data.ready) {
-                setExtLive(true);
-                setExtSeen(true);
-                localStorage.setItem(EXT_SEEN_KEY, String(Date.now()));
+                answered = true;
+                setExtPresence("present");
                 return;
             }
             if (typeof data.token !== "string") return;
@@ -115,8 +158,12 @@ const UserSettings: React.FC = () => {
         const helloTimer = window.setInterval(() => {
             loginPopup.current?.postMessage({ source: "rustplus-mono-link-hello" }, "*");
         }, 700);
-        // No "ready" after a few seconds -> the extension is probably missing.
-        const hintTimer = window.setTimeout(() => setExtHint(true), 6000);
+        // Several seconds of hellos with no "ready" back: the extension isn't there.
+        // Recording that (rather than only ever recording "seen") is what lets the panel
+        // correct itself the moment someone uninstalls.
+        const hintTimer = window.setTimeout(() => {
+            if (!answered) setExtPresence("absent");
+        }, 6000);
         // popup closed without logging in -> back to idle
         const closedPoll = window.setInterval(() => {
             if (loginPopup.current?.closed) setLinkState("idle");
@@ -138,12 +185,10 @@ const UserSettings: React.FC = () => {
         }
         loginPopup.current = popup;
         setLinkError(null);
-        setExtLive(false);
-        setExtHint(false);
         setLinkState("waiting");
     };
 
-    const extActive = extLive || extSeen;
+    const extPresent = extPresence === "present";
 
     return (
         <>
@@ -240,9 +285,9 @@ const UserSettings: React.FC = () => {
                                             ? "Re-link with Rust+ (Steam)"
                                             : "Link with Rust+ (Steam)"}
                             </button>
-                            {linkState === "waiting" && extHint && !extLive && (
+                            {linkState === "waiting" && extPresence === "absent" && (
                                 <p className="settings-error">
-                                    Extension not detected — install it (below), then try again.
+                                    Extension didn't answer — install or re-enable it below, then try again.
                                 </p>
                             )}
                             {linkState === "success" && (
@@ -252,35 +297,54 @@ const UserSettings: React.FC = () => {
                                 <p className="settings-error">{linkError}</p>
                             )}
 
-                            <div className={`cred-status ${extActive ? "saved" : "empty"}`}>
+                            <div className={`cred-status ${extPresent ? "saved" : "empty"}`}>
                                 <span className="cred-dot" />
                                 <strong>Rust+ Link extension</strong>
-                                <span className={`ext-state ${extActive ? "on" : "off"}`}>
-                                    {extActive ? "Active" : "Not active"}
+                                <span className={`ext-state ${extPresent ? "on" : "off"}`}>
+                                    {extPresence === "present"
+                                        ? "Active"
+                                        : extPresence === "absent"
+                                            ? "Not installed"
+                                            : "Not detected"}
                                 </span>
-                                {EXT_STORE_URL && !extActive && (
+                                {EXT_STORE_URL && !extPresent && (
                                     <a className="ext-dl" href={EXT_STORE_URL} target="_blank" rel="noreferrer">
                                         Add to Chrome
                                     </a>
                                 )}
                             </div>
-                            {!extActive && (
-                                <details className="install-fold">
-                                    <summary>Manual install</summary>
-                                    <ol className="install-steps">
-                                        <li>
-                                            <a href="/rustplus-link-extension.zip" download>Download the extension</a>{" "}
-                                            and unzip it.
-                                        </li>
-                                        <li>
-                                            Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.
-                                        </li>
-                                        <li>
-                                            Click <strong>Load unpacked</strong> and pick the unzipped folder.
-                                        </li>
-                                    </ol>
-                                </details>
+                            {extPresence === "unknown" && (
+                                <div className="cred-sub">
+                                    Can't check from this page — hit “Link with Rust+” and it's verified during login.
+                                </div>
                             )}
+
+                            {/* Always reachable, in every state. Hiding this behind a cached
+                                "installed" flag is exactly what left an uninstalled extension
+                                with no way back to the download. Collapsed, not absent. */}
+                            <details className="install-fold" open={extPresence === "absent"}>
+                                <summary>{extPresent ? "Reinstall or update" : "Install the extension"}</summary>
+                                <ol className="install-steps">
+                                    {EXT_STORE_URL && (
+                                        <li>
+                                            <a href={EXT_STORE_URL} target="_blank" rel="noreferrer">
+                                                Add to Chrome from the Web Store
+                                            </a>{" "}
+                                            — easiest, and it auto-updates.
+                                        </li>
+                                    )}
+                                    <li>
+                                        Or <a href="/rustplus-link-extension.zip" download>download the extension</a>{" "}
+                                        and unzip it.
+                                    </li>
+                                    <li>
+                                        Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.
+                                    </li>
+                                    <li>
+                                        Click <strong>Load unpacked</strong> and pick the unzipped folder.
+                                    </li>
+                                </ol>
+                            </details>
                         </section>
 
                         <section className="settings-card listener-card">

@@ -140,6 +140,10 @@ services:
     build:
       context: ./web
       dockerfile: dockerfile
+      # See docker-compose.prod.yml — same optional extension wiring.
+      args:
+        VITE_EXT_STORE_URL: ${VITE_EXT_STORE_URL:-}
+        VITE_EXT_ID: ${VITE_EXT_ID:-}
     container_name: test-web
     restart: unless-stopped
     logging: *default-logging

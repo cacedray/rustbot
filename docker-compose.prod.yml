@@ -131,6 +131,12 @@ services:
     build:
       context: ./web
       dockerfile: dockerfile
+      # Vite bakes VITE_* in at build time. Optional — set in .env once the extension
+      # is published (browser-extension/README.md); without them the dashboard just
+      # can't probe for the extension and says "Not detected" instead of guessing.
+      args:
+        VITE_EXT_STORE_URL: ${VITE_EXT_STORE_URL:-}
+        VITE_EXT_ID: ${VITE_EXT_ID:-}
     container_name: rustplusweb
     restart: always
     logging: *default-logging

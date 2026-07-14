@@ -4,6 +4,18 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install
 COPY . .
+# Vite inlines VITE_* at BUILD time, so these have to be present here, not at runtime.
+# Both are optional and the UI degrades honestly without them:
+#   VITE_EXT_STORE_URL — Chrome Web Store listing; shows the "Add to Chrome" button.
+#   VITE_EXT_ID        — the published extension's id; lets the dashboard probe for the
+#                        extension live on every open (fetches its web-accessible
+#                        present.json). Unset -> presence reads "Not detected" until a
+#                        link attempt proves it via the login handshake.
+# See browser-extension/README.md.
+ARG VITE_EXT_STORE_URL=""
+ARG VITE_EXT_ID=""
+ENV VITE_EXT_STORE_URL=$VITE_EXT_STORE_URL
+ENV VITE_EXT_ID=$VITE_EXT_ID
 RUN npm run build
 
 # Stage 2: runtime

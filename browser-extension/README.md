@@ -55,9 +55,44 @@ One-time setup, then the dashboard's "Add to Chrome" button lights up:
    to receive the token callback; data use = no collection, token goes only to
    the user's own dashboard window. No remote code.
 5. Submit for review (typically 1–3 days for a scope this small).
-6. After approval, point the dashboard at the listing: set `VITE_EXT_STORE_URL`
-   when building the web app, or hardcode `EXT_STORE_URL` in
-   `web/src/components/UserSettings.tsx`.
+6. After approval, point the dashboard at the listing. Both go in the server's
+   `.env` (compose passes them to the web image as build args — Vite inlines
+   `VITE_*` at build time, so the web image must be **rebuilt**, not just
+   restarted):
+
+   ```
+   VITE_EXT_STORE_URL=https://chromewebstore.google.com/detail/<slug>/<id>
+   VITE_EXT_ID=<the 32-char extension id from the listing URL>
+   ```
+
+   `VITE_EXT_STORE_URL` lights up the "Add to Chrome" button. `VITE_EXT_ID`
+   enables **live presence detection**, and is the one that matters — see below.
+
+## How the dashboard knows the extension is installed
+
+The content script only runs on `companion-rust.facepunch.com`, so the dashboard
+page can never see it directly. That used to be worked around by *remembering*
+the extension the first time it ever answered the login handshake (a localStorage
+flag). That flag was never cleared, so uninstalling the extension left the panel
+claiming "Active" forever — and it also gated the install instructions, so there
+was no way back to the download. A cached yes is indistinguishable from a real one.
+
+Now presence is **observed, never remembered**, by two independent means:
+
+- **Live probe (needs `VITE_EXT_ID`).** `present.json` is declared in
+  `web_accessible_resources`, so any page may `fetch()` it from
+  `chrome-extension://<id>/present.json`. It succeeds only when the extension is
+  actually installed. The dashboard runs this every time the settings panel opens,
+  so an uninstall shows up immediately. This grants the extension no access to
+  anything — it only makes that one file readable. (Chrome/Edge; Firefox's
+  `moz-extension` origin is a random per-install UUID, so the probe is skipped
+  there and the handshake answers instead.)
+- **Login handshake.** During a link attempt the dashboard sends `hello` and the
+  shim replies `ready`. Silence for ~6s is now recorded as *absent* — previously
+  the handshake could only ever learn "present", which is half a detector.
+
+Without `VITE_EXT_ID` the panel simply says **"Not detected"** until a link attempt
+proves it. It never guesses, and the install path is reachable in every state.
 
 ## Use
 
