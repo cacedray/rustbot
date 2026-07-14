@@ -53,26 +53,30 @@ const UserSettings: React.FC = () => {
     const [extPresence, setExtPresence] = useState<ExtPresence>("unknown");
     const loginPopup = useRef<Window | null>(null);
 
-    // Live presence probe. The content script only runs on companion-rust.facepunch.com,
-    // so this page can never see it directly — but any page may fetch a resource the
-    // extension declares web-accessible, and that fetch fails outright when the
-    // extension isn't installed. Re-run on every open so an uninstall shows up at once.
-    // (Chrome/Edge only: Firefox's moz-extension origin is a per-install random UUID, so
-    // there we stay "unknown" and let the handshake answer it during a link.)
+    // Live presence probe. The content script only runs on companion-rust.facepunch.com, so
+    // this page can never see the extension directly — but any page may fetch a file the
+    // extension declares in web_accessible_resources, and that fetch succeeds ONLY if it is
+    // really installed. Re-run on every open, so the badge goes green without having to
+    // visit the login page at all.
+    //
+    // A probe can only ever prove PRESENCE — a failure is not proof of absence:
+    //   * the browser isn't Chromium (Firefox serves extensions from
+    //     moz-extension://<random-uuid>, so a chrome-extension:// fetch always fails);
+    //   * the installed copy is OLDER than 1.3.0 and simply has no present.json to serve
+    //     (exactly the state of the 1.2.0 build that is on the Web Store today).
+    // Calling either of those "Not installed" would be a confident lie about something we
+    // did not actually check — the failure mode this whole change exists to remove. So a
+    // failed probe means "unknown", and only a silent login handshake proves absence.
     const probeExtension = useCallback(async () => {
-        // Chromium only. Firefox serves extensions from moz-extension://<random-uuid>,
-        // so a chrome-extension:// fetch there fails even when the extension IS installed
-        // — reporting that as "absent" would be a confident lie, the exact failure mode
-        // this whole change exists to remove. Stay "unknown" and let the handshake answer.
         if (!EXT_ID || !("chrome" in window)) {
             setExtPresence("unknown");
             return;
         }
         try {
             const res = await fetch(`chrome-extension://${EXT_ID}/present.json`, { cache: "no-store" });
-            setExtPresence(res.ok ? "present" : "absent");
+            setExtPresence(res.ok ? "present" : "unknown");
         } catch {
-            setExtPresence("absent");
+            setExtPresence("unknown");
         }
     }, []);
 
@@ -329,8 +333,8 @@ const UserSettings: React.FC = () => {
                             </div>
                             {extPresence === "unknown" && (
                                 <div className="cred-sub">
-                                    Can't check from this browser — hit “Link with Rust+” and it's verified
-                                    during login.
+                                    Couldn't detect it from this page — if you have it, “Link with Rust+” still
+                                    works and confirms it during login.
                                 </div>
                             )}
 
