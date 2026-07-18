@@ -353,6 +353,13 @@ class BotManager {
 		if (this.discord) this.discord.sendMessageToBoundChannel(channelId, message);
 	}
 
+	// Append one line to the bot's persisted chat transcript (admin panel).
+	// Best-effort by contract: the guard covers the setRest-not-yet-called boot
+	// window; a dead backend is already absorbed by logChat's tryBool.
+	logChat(botId, entry) {
+		if (this.rest && botId) this.rest.logChat(botId, entry);
+	}
+
 	getBotByChannel(channelId) {
 		return (
 			Object.values(this.runningServers).find(
@@ -366,6 +373,12 @@ class BotManager {
 	relayDiscordChat(channelId, discordUser, text) {
 		const bot = this.getBotByChannel(channelId);
 		if (!bot) return;
+		this.logChat(bot.botId, {
+			kind: "discord",
+			sender: discordUser,
+			steamId: null,
+			message: text,
+		});
 		bot.relayChatToGame(discordUser, text);
 	}
 
@@ -374,6 +387,12 @@ class BotManager {
 	handleDiscordCommand(channelId, commandMessage, sender) {
 		const bot = this.getBotByChannel(channelId);
 		if (!bot) return; // channel isn't bound to a running bot
+		this.logChat(bot.botId, {
+			kind: "discord",
+			sender,
+			steamId: null,
+			message: commandMessage,
+		});
 		bot.RustCommandHandler.dispatch(commandMessage, sender);
 	}
 

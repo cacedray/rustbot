@@ -1,11 +1,14 @@
 package nrck.rustplusBackend.controller;
 
+import nrck.rustplusBackend.model.ChatLog;
 import nrck.rustplusBackend.service.AdminService;
+import nrck.rustplusBackend.service.ChatLogService;
 import nrck.rustplusBackend.service.RustPlusService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -18,10 +21,12 @@ public class AdminController {
 
     private final AdminService adminService;
     private final RustPlusService rustPlusService;
+    private final ChatLogService chatLogService;
 
-    public AdminController(AdminService adminService, RustPlusService rustPlusService) {
+    public AdminController(AdminService adminService, RustPlusService rustPlusService, ChatLogService chatLogService) {
         this.adminService = adminService;
         this.rustPlusService = rustPlusService;
+        this.chatLogService = chatLogService;
     }
 
     @GetMapping("/overview")
@@ -37,6 +42,15 @@ public class AdminController {
     @GetMapping("/bm")
     public ResponseEntity<String> bm() {
         return adminService.bmStats();
+    }
+
+    // A bot's chat transcript, newest first. `before` (epoch millis) pages
+    // backwards for the "Load older" button.
+    @GetMapping("/bots/{botId}/chat")
+    public ResponseEntity<List<ChatLog>> botChat(@PathVariable String botId,
+                                                 @RequestParam(required = false) Integer limit,
+                                                 @RequestParam(required = false) Long before) {
+        return chatLogService.recent(botId, limit, before);
     }
 
     // Kill switch / restart for ANY bot: RustPlusService's access check passes

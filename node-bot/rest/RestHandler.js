@@ -301,6 +301,13 @@ class RestHandler {
 		);
 	}
 
+	// One line of the bot's chat transcript for the admin panel
+	// ({kind, sender, steamId, message}). Strictly best-effort: a down backend
+	// only warn-logs, the chat flow itself must never notice.
+	logChat(botId, entry) {
+		return this.tryBool("POST", "/bots/chatLog?botId=" + botId, entry, "logChat");
+	}
+
 	sendNameUpdate(botId, servername) {
 		return this.tryBool(
 			"POST",

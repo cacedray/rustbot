@@ -271,7 +271,15 @@ const Admin = () => {
                 const rt = runtimeByBot.get(bot.id);
                 return (
                   <tr key={bot.id}>
-                    <td>{bot.name || "(unnamed)"}</td>
+                    <td>
+                      {/* Opens the bot's chat transcript (one level deeper). */}
+                      <button
+                        className="admin-botlink"
+                        onClick={() => navigate(`/admin/bots/${bot.id}`)}
+                      >
+                        {bot.name || "(unnamed)"}
+                      </button>
+                    </td>
                     <td>{bot.ownerName}</td>
                     <td className="admin-path">{bot.ip}:{bot.port}</td>
                     <td>

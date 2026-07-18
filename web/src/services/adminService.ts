@@ -111,6 +111,25 @@ export const getAdminOverview = (token: TOKEN) => getJson<AdminOverview>("/admin
 export const getAdminRuntime = (token: TOKEN) => getJson<RuntimeStats>("/admin/runtime", token);
 export const getAdminBm = (token: TOKEN) => getJson<BmStats>("/admin/bm", token);
 
+// One row of a bot's chat transcript (backend chat_logs collection; previous
+// month auto-drops on the 1st via a Mongo TTL index).
+export interface ChatLogRow {
+  id: string;
+  botId: string;
+  kind: "player" | "bot" | "discord" | "system";
+  sender: string | null;
+  steamId: string | null;
+  message: string;
+  createdAt: string; // ISO-8601
+}
+
+// Newest first. `before` (epoch millis) pages backwards for "Load older".
+export const getAdminBotChat = (botId: string, token: TOKEN, limit = 200, before?: number) =>
+  getJson<ChatLogRow[]>(
+    `/admin/bots/${botId}/chat?limit=${limit}${before ? `&before=${before}` : ""}`,
+    token,
+  );
+
 // Admin kill switch / restart for any bot (not just owned ones).
 export const adminToggleBot = async (
   botId: string,

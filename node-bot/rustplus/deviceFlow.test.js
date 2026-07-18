@@ -86,6 +86,7 @@ function makeBot({
 			bot.calls.added.push([name, deviceId]);
 			return true;
 		},
+		logChat: () => {}, // admin chat-log rows aren't under test here
 	};
 	return bot;
 }

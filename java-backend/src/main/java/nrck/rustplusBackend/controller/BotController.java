@@ -1,9 +1,11 @@
 package nrck.rustplusBackend.controller;
 
+import nrck.rustplusBackend.model.ChatLogRequest;
 import nrck.rustplusBackend.model.RustDevice;
 import nrck.rustplusBackend.model.RustPlusBot;
 import nrck.rustplusBackend.model.ServerNameRequest;
 import nrck.rustplusBackend.model.UserListResponse;
+import nrck.rustplusBackend.service.ChatLogService;
 import nrck.rustplusBackend.service.RustPlusService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -14,9 +16,11 @@ import org.springframework.web.bind.annotation.*;
 public class BotController {
 
     private final RustPlusService rustplusService;
+    private final ChatLogService chatLogService;
 
-    public BotController(RustPlusService rustplusService) {
+    public BotController(RustPlusService rustplusService, ChatLogService chatLogService) {
         this.rustplusService = rustplusService;
+        this.chatLogService = chatLogService;
     }
 
     @GetMapping("/me")
@@ -112,6 +116,13 @@ public class BotController {
     @PostMapping("/updateName")
     public ResponseEntity<?> updateName(Authentication authentication, @RequestParam String botId, @RequestBody ServerNameRequest rq) {
         return rustplusService.updateServerName(authentication, botId, rq.getServername());
+    }
+
+    // Chat-transcript append for the admin log — node-bot service account only
+    // (enforced in ChatLogService).
+    @PostMapping("/chatLog")
+    public ResponseEntity<String> chatLog(Authentication authentication, @RequestParam String botId, @RequestBody ChatLogRequest entry) {
+        return chatLogService.append(authentication, botId, entry);
     }
 
     @GetMapping("/getIdByServerAndUserId")

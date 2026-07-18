@@ -1168,6 +1168,59 @@
   background: var(--accent-hover);
 }
 
+/* Bot name in the admin list — opens the per-bot chat log page. */
+.admin-botlink {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.admin-botlink:hover {
+  text-decoration-color: var(--text-secondary);
+}
+
+/* Per-bot chat log (AdminBotLog) */
+.admin-log-wrap {
+  max-height: 60vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  margin-top: 6px;
+}
+
+.admin-log-msg {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.admin-log-older {
+  margin-top: 10px;
+}
+
+/* Row-kind badges: who produced the line */
+.admin-kind {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.03em;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.admin-kind-player { color: var(--ok); border-color: var(--ok); }
+.admin-kind-discord { color: var(--discord); border-color: var(--discord); }
+.admin-kind-system { color: var(--text-muted); }
+.admin-kind-bot { color: var(--warn); border-color: var(--warn); }
+
 /* ---------- Responsive ---------- */
 @media screen and (max-width: 1000px) {
   .admin-grid {

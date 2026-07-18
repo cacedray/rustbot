@@ -1014,8 +1014,23 @@ class RustPlusBot {
 		// lines go out as word-boundary chunks. Each chunk echoes separately, so each
 		// is remembered (only if it really went out) for the "BOT" labelling — the bot
 		// shares the owner's Steam identity, echoes can't be told apart by steamId.
+		let sent = false;
 		for (const text of splitForChat(sanitizeForChat(message))) {
-			if (this._sendRaw(text, callback)) this.botSends.remember(text);
+			if (this._sendRaw(text, callback)) {
+				this.botSends.remember(text);
+				sent = true;
+			}
+		}
+		// Bot lines land in the admin chat log at SEND time (their echoes are
+		// consumed for mirror labelling and never logged) — one row per message,
+		// pre-sanitize text, none for duplicate-window/disconnected drops.
+		if (sent) {
+			this.botManager.logChat(this.botId, {
+				kind: "bot",
+				sender: null,
+				steamId: null,
+				message,
+			});
 		}
 	}
 
@@ -1025,19 +1040,36 @@ class RustPlusBot {
 	// verbatim — Discord renders Unicode (real player names) fine and can carry a longer,
 	// richer variant. Pass discordText=null to skip Discord; gameText=null to skip in-game.
 	replyDual(gameText, discordText, callback) {
+		let gameSent = false;
 		if (gameText != null) {
 			// Suppress these lines' mirror — Discord receives discordText below, unfiltered.
 			for (const text of splitForChat(sanitizeForChat(gameText))) {
-				if (this._sendRaw(text, callback)) this.relaySends.remember(text);
+				if (this._sendRaw(text, callback)) {
+					this.relaySends.remember(text);
+					gameSent = true;
+				}
 			}
 		}
-		if (discordText != null && this.discordChannel) {
+		const discordPosts = discordText != null && this.discordChannel;
+		if (discordPosts) {
 			// No "BOT:" label — on Discord the line already appears under the bot's
 			// own author name; only player lines need a "<name>:" prefix.
 			this.botManager.sendMessageToBoundChannels(
 				this.discordChannel,
 				discordText,
 			);
+		}
+		// ONE admin-log row per dual reply. The game half's echo classifies as a
+		// relay and is never logged, so this is the only place a dual reply is
+		// recorded. Log the variant that was actually delivered: the richer
+		// Unicode discordText when Discord got it, else the in-game gameText.
+		if (gameSent || discordPosts) {
+			this.botManager.logChat(this.botId, {
+				kind: "bot",
+				sender: null,
+				steamId: null,
+				message: discordPosts ? discordText : gameText,
+			});
 		}
 	}
 
@@ -1335,23 +1367,24 @@ class RustPlusBot {
 		});
 	}
 
-	// Teammate server join/leave -> the bound Discord channel ONLY. In-game the
-	// team sees connections themselves; the value is for whoever's away.
+	// Teammate server join/leave -> the bound Discord channel ONLY (in-game the
+	// team sees connections themselves; the value is for whoever's away) — but
+	// ALWAYS into the admin chat log, binding or not.
 	notifyPresenceChanges(prevMembers, currMembers) {
-		if (!this.discordChannel) return;
 		const { joined, left } = diffTeamPresence(prevMembers, currMembers);
-		for (const name of joined) {
-			this.botManager.sendMessageToBoundChannels(
-				this.discordChannel,
-				`🟢 ${name} is online`,
-			);
-		}
-		for (const name of left) {
-			this.botManager.sendMessageToBoundChannels(
-				this.discordChannel,
-				`🔴 ${name} went offline`,
-			);
-		}
+		const post = (line) => {
+			this.botManager.logChat(this.botId, {
+				kind: "system",
+				sender: null,
+				steamId: null,
+				message: line,
+			});
+			if (this.discordChannel) {
+				this.botManager.sendMessageToBoundChannels(this.discordChannel, line);
+			}
+		};
+		for (const name of joined) post(`🟢 ${name} is online`);
+		for (const name of left) post(`🔴 ${name} went offline`);
 	}
 
 	// Vending lookups read the shared feed's latest snapshot (≤1s old) instead

@@ -82,6 +82,7 @@ function makeBot(captures, bmClient) {
 			sendMessageToBoundChannels: (_c, msg) => captures.discord.push(msg),
 			getTrackedPlayers: async () => "",
 			saveTrackedPlayers: () => captures.persisted++,
+			logChat: () => {}, // admin chat-log rows aren't under test here
 		},
 	};
 	bot.replyDual = RustPlusBot.prototype.replyDual;
