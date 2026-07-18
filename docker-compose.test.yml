@@ -128,12 +128,19 @@ services:
       retries: 3
       start_period: 20s
     environment:
-      BATTLEMETRICS: ${BATTLEMETRICS:-}
+      # The relay (Vercel) holds the real token; "relay-anon" just arms the gateway.
+      BATTLEMETRICS: ${BATTLEMETRICS:-relay-anon}
+      # Point upstream at the Vercel relay (bm-edge-probe) — the only path that
+      # reaches BM from this box. Empty = talk to api.battlemetrics.com directly.
+      BM_BASE_URL: ${BM_BASE_URL:-}
+      # Shared secret the relay requires on every request (matches its RELAY_KEY).
+      BM_RELAY_KEY: ${BM_RELAY_KEY:-}
       # Disabled by default while the BM IP ban stands: the gateway answers
       # "blocked" without making upstream calls. Flip to "false" (and keep the
       # low budget) for live probes.
       BM_DISABLED: ${BM_DISABLED:-true}
       BM_MAX_RPM: ${BM_MAX_RPM:-5}
+      BM_BURST: ${BM_BURST:-2}
       BM_CONTACT: ${BM_CONTACT:-}
 
   web:
