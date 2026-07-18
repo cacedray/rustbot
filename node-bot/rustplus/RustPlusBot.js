@@ -1099,6 +1099,10 @@ class RustPlusBot {
 		this.playerTracker.track(args);
 	}
 
+	trackPlayerById(args) {
+		this.playerTracker.trackById(args);
+	}
+
 	untrackPlayer(args) {
 		this.playerTracker.untrack(args);
 	}

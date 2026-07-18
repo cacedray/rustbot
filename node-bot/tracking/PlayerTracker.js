@@ -3,15 +3,23 @@ const {
 	serializeTracked,
 	deserializeTracked,
 } = require("../rustplus/trackedPlayersStore.js");
-const { searchTerm, pickMatch } = require("./playerMatch.js");
 const { makeLog } = require("../util/log.js");
-const { parseOnlineSet, diffOnline } = require("./bmPoll.js");
+const { parseOnlineMap, matchRosterName, diffOnlineNamed } = require("./bmPoll.js");
 const { createGatewayClient } = require("./gatewayClient.js");
 
 // Player join/leave tracking via BattleMetrics. One tracker per bot (one bot =
-// one Rust server). We never track by name internally — every input is resolved
-// to a stable BattleMetrics player id, then we poll that player's per-server
-// online state and announce transitions in team chat.
+// one Rust server). We track by a stable BattleMetrics player id, NEVER by name —
+// the name a player typed at !track time is remembered only as a label, so someone
+// who renames still gets tracked and we can announce "NewName (oldName, id)".
+//
+// Two ways in, both cheap on API calls (the whole point — see 2026-06 IP ban):
+//   !track <name>  — resolve the name against THIS server's live online roster
+//                    (the same read the poll already does; a warm gateway cache
+//                    means zero BattleMetrics calls). Only binds an ONLINE player,
+//                    since the roster only lists who's online.
+//   !tracki <id>   — bind a BM player id directly. Roster/cache first (0 calls if
+//                    they're online or the roster is warm); a dedicated
+//                    GET /players/{id} happens ONLY for an offline id (to fetch a name).
 //
 // All BattleMetrics traffic goes through the bm-gateway (BM_GATEWAY_URL) — this
 // process NEVER talks to api.battlemetrics.com directly. The gateway owns the
@@ -22,18 +30,15 @@ const { createGatewayClient } = require("./gatewayClient.js");
 //
 // Limitations: BattleMetrics only has player data for servers that expose their
 // player list (Facepunch official and some others hide it — those can't be
-// tracked). Online state updates lag real life by ~1-2 min (BM's scrape
-// cadence). The tracked list is persisted through the backend (per bot) and
+// tracked). Online state lags real life by a couple minutes (BM's scrape cadence
+// plus our poll). The tracked list is persisted through the backend (per bot) and
 // reloaded on start(), so it survives restarts/redeploys; online state itself is
-// re-derived from BattleMetrics on load.
+// re-derived from the roster on load.
 
-const POLL_INTERVAL_MS = 60000;
-// A name match who hasn't been seen on THIS server within this window is irrelevant for
-// !track — you only track someone to catch them coming online, and they're not coming. Used
-// to trim BM's name search (which returns anyone ever seen here under any past alias).
-const RELEVANCE_DAYS = 30;
-const RELEVANCE_MS = RELEVANCE_DAYS * 24 * 60 * 60 * 1000;
-const STEAMID64_RE = /^7656119\d{10}$/;
+// One roster read per server every 2 minutes. The gateway caches the roster (TTL
+// tuned just under this) so multiple bots on the same server collapse to one
+// upstream call, and a !track between polls is usually a cache hit (0 BM calls).
+const POLL_INTERVAL_MS = 120000;
 // Local skip-window when the gateway is unreachable or answers blocked without
 // an expiry (disabled / no-token).
 const GATEWAY_DOWN_BACKOFF_MS = 2 * 60 * 1000;
@@ -48,7 +53,10 @@ class PlayerTracker {
 		this.bm = bmClient || createGatewayClient(this.gatewayUrl);
 		this.bmServerId = null; // resolved BM server id for this bot's server
 		this.serverResolved = false; // whether we've attempted resolution
-		this.tracked = new Map(); // bmPlayerId(string) -> { name, online }
+		// bmPlayerId(string) -> { trackedName, lastName, online }. trackedName is the
+		// immutable label from !track time; lastName is the freshest name seen in the
+		// roster; online is runtime state (re-derived from the roster).
+		this.tracked = new Map();
 		this.interval = null;
 		this.bmBlockedUntil = 0; // epoch ms; gateway calls are skipped until then
 		this.bmBlockKind = null; // why (ip-ban / auth / rate / disabled / gateway-down / ...)
@@ -69,11 +77,6 @@ class PlayerTracker {
 	async bmGet(path, params) {
 		if (!this.gatewayUrl || this.bmBlocked()) return null;
 		return this._handleGatewayResult(await this.bm.get(path, params));
-	}
-
-	async bmPost(path, body) {
-		if (!this.gatewayUrl || this.bmBlocked()) return null;
-		return this._handleGatewayResult(await this.bm.post(path, body));
 	}
 
 	_handleGatewayResult(res) {
@@ -127,8 +130,7 @@ class PlayerTracker {
 	// Reply on both surfaces. `game` goes to in-game team chat (ASCII-sanitized by
 	// RustPlusBot — servers drop non-ASCII chat with message_not_sent). `discord`
 	// (defaults to `game`) is posted to the bound channel verbatim, so Unicode player
-	// names render correctly there even when in-game shows them as "?". Discord can also
-	// carry a longer variant (e.g. more candidates) than the cramped in-game line.
+	// names render correctly there even when in-game shows them as "?".
 	reply(game, discord) {
 		this.log.info("reply:", game);
 		this.rustbot.replyDual(
@@ -180,29 +182,37 @@ class PlayerTracker {
 				}
 				return;
 			}
+			// Legacy + current stored shape is { bmId: name } — that `name` IS the
+			// remembered trackedName, so old lists load unchanged (no migration).
 			const entries = deserializeTracked(stored);
 			if (!entries.length) return;
-			const onlineSet = await this.fetchOnlineSet();
+			const onlineMap = await this.fetchOnlineMap();
 			for (const { id, name } of entries) {
-				const online = onlineSet ? onlineSet.has(String(id)) : false;
-				this.tracked.set(id, { name, online });
+				const key = String(id);
+				const online = onlineMap ? onlineMap.has(key) : false;
+				const fresh = online ? onlineMap.get(key) : "";
+				this.tracked.set(key, {
+					trackedName: name,
+					lastName: fresh || name,
+					online,
+				});
 			}
-			this.stateSeeded = onlineSet !== null;
+			this.stateSeeded = onlineMap !== null;
 			this.log.info(
 				`reloaded ${entries.length} tracked player(s) from backend` +
-					(onlineSet ? "" : " (online state pending — BM unavailable)"),
+					(onlineMap ? "" : " (online state pending — BM unavailable)"),
 			);
 		} catch (err) {
 			this.log.info("failed to reload tracked players:", err.message);
 		}
 	}
 
-	// The server's current online roster as a Set of BM player ids, in ONE gateway
+	// The server's current online roster as Map<bmId, currentName>, in ONE gateway
 	// call (cached there across all bots on this server). null when unavailable.
-	async fetchOnlineSet() {
+	async fetchOnlineMap() {
 		if (!this.bmServerId) return null;
 		const body = await this.bmGet(`/v1/servers/${this.bmServerId}/roster`);
-		return body ? parseOnlineSet(body) : null;
+		return body ? parseOnlineMap(body) : null;
 	}
 
 	// Push the whole tracked set to the backend (full-set replace). Fire-and-forget;
@@ -219,7 +229,7 @@ class PlayerTracker {
 	}
 
 	// Called from RustPlusBot.stop(). Until that call existed this whole method was
-	// dead code, and every stopped bot left its 60s poll ticking for the life of the
+	// dead code, and every stopped bot left its poll ticking for the life of the
 	// process.
 	stop() {
 		this.stopped = true;
@@ -319,129 +329,12 @@ class PlayerTracker {
 		);
 	}
 
-	// Resolve a user-typed argument to a single BM player.
-	// -> { ok:true, id, name } | { ok:false, reason, candidates? }
-	async resolvePlayer(arg) {
-		const q = (arg || "").trim();
-		if (!q) return { ok: false, reason: "empty" };
-		if (this.bmBlocked()) return { ok: false, reason: "bm-blocked" };
-
-		// Steam ID64 -> identifier match (only works if our token can see this player).
-		if (STEAMID64_RE.test(q)) return this.resolveBySteamId(q);
-
-		// Plain number -> try as a BM player id directly, fall back to a name search.
-		if (/^\d+$/.test(q)) {
-			const data = await this.bmGet(`/v1/players/${q}`);
-			if (data) return { ok: true, id: data.data.id, name: data.data.attributes.name };
-			if (this.bmBlocked()) return { ok: false, reason: "error" };
-			return this.resolveByName(q); // unknown id (404) — maybe a numeric name
-		}
-
-		return this.resolveByName(q);
-	}
-
-	// BattleMetrics only exposes Steam IDs (and matches them) for players whose data your
-	// token's org owns (i.e. servers you administrate). For a public token this almost
-	// always returns nothing — hence the explicit "unsupported" reason rather than a
-	// misleading "not found".
-	async resolveBySteamId(steamId) {
-		const data = await this.bmPost("/v1/players/match", { steamId });
-		const hit = data && Array.isArray(data.data) ? data.data[0] : null;
-		const pid =
-			hit && hit.relationships && hit.relationships.player &&
-			hit.relationships.player.data && hit.relationships.player.data.id;
-		if (!pid) return { ok: false, reason: "steamid-unsupported" };
-		const pd = await this.bmGet(`/v1/players/${pid}`);
-		if (pd) return { ok: true, id: pid, name: pd.data.attributes.name };
-		return { ok: true, id: pid, name: steamId };
-	}
-
-	// Resolve a typed name to one player on THIS server. BM's name search seeds on the most
-	// distinctive token (clan tags stripped), then we rank by name against the full query.
-	// But names alone can't separate same-named players (two "Тазалаг"), and the search
-	// returns anyone ever seen here under any past alias — so we enrich the best matches with
-	// this server's per-player stats, drop everyone not seen in the last RELEVANCE_DAYS, and
-	// rank the rest by online-now, then most hours played, then most recently seen.
-	async resolveByName(q) {
-		const candidates = await this.searchByName(searchTerm(q) || q);
-		if (candidates === null) return { ok: false, reason: "error" };
-
-		const match = pickMatch(candidates, q);
-		if (match.type === "none") return { ok: false, reason: "notfound" };
-
-		// The subset worth a per-player stat lookup: the clear winner, else the all-token
-		// matches, else the top token matches. Capped so a common name can't fan out to 50
-		// BM calls.
-		const pool = (
-			match.type === "one"
-				? [match.player]
-				: match.strong && match.strong.length
-					? match.strong
-					: match.candidates
-		).slice(0, 15);
-
-		const now = Date.now();
-		const annotated = (
-			await Promise.all(
-				pool.map(async (c) => {
-					const stat = await this.serverStat(c.id);
-					return stat ? { ...c, ...stat } : null;
-				}),
-			)
-		).filter(Boolean);
-
-		const recent = annotated.filter(
-			(c) => c.lastSeen && now - c.lastSeen <= RELEVANCE_MS,
-		);
-
-		// Matched the name but nobody's set foot here in the last 30 days -> not worth it.
-		if (recent.length === 0) {
-			if (!annotated.length) return { ok: false, reason: "notfound" };
-			const newest = annotated.sort((a, b) => b.lastSeen - a.lastSeen)[0];
-			return { ok: false, reason: "stale", name: newest.name };
-		}
-
-		recent.sort(
-			(a, b) =>
-				(b.online ? 1 : 0) - (a.online ? 1 : 0) ||
-				b.timePlayed - a.timePlayed ||
-				b.lastSeen - a.lastSeen,
-		);
-
-		// A single relevant match, or exactly one online among several, is who you meant.
-		const online = recent.filter((c) => c.online);
-		if (recent.length === 1 || online.length === 1) {
-			const pick = online.length === 1 ? online[0] : recent[0];
-			return { ok: true, id: pick.id, name: pick.name };
-		}
-
-		return {
-			ok: false,
-			reason: "ambiguous",
-			candidates: recent.map((c) => ({
-				id: c.id,
-				name: c.name,
-				online: c.online,
-				hours: Math.round(c.timePlayed / 3600),
-				daysAgo: Math.floor((now - c.lastSeen) / 86400000),
-			})),
-		};
-	}
-
-	// Returns [{id,name}] candidates for a search term, scoped to this server, or null on
-	// API error. Larger page so ranking has a real pool to work with.
-	async searchByName(term) {
-		const params = { q: term, pageSize: 50 };
-		if (this.bmServerId) params.serverId = this.bmServerId;
-		const data = await this.bmGet("/v1/players/search", params);
-		if (!data) return null;
-		return (data.data || []).map((p) => ({ id: p.id, name: p.attributes.name }));
-	}
-
-	async track(arg) {
+	// Shared guard for both !track and !tracki: make sure this bot's server is
+	// resolved on BattleMetrics, else reply why and return false.
+	async ensureServer() {
 		if (!this.gatewayUrl) {
 			this.reply("Tracking disabled (no tracking service configured).");
-			return;
+			return false;
 		}
 		if (!this.serverResolved || !this.bmServerId) await this.resolveServer();
 		if (!this.bmServerId) {
@@ -450,80 +343,108 @@ class PlayerTracker {
 					? this.blockedReplyText()
 					: "This server isn't on BattleMetrics (or hides players) — can't track here.",
 			);
-			return;
+			return false;
 		}
+		return true;
+	}
 
-		const res = await this.resolvePlayer(arg);
-		this.log.info(
-			`!track ${JSON.stringify(arg)} bmServerId=${this.bmServerId} ->`,
-			JSON.stringify(res),
-		);
-		if (!res.ok) {
-			if (res.reason === "empty")
-				this.reply('Usage: !track "<name | BM id>"');
-			else if (res.reason === "notfound")
-				this.reply(
-					`No player matching "${arg}" seen on this server (try their exact in-game name or a BM id).`,
-				);
-			else if (res.reason === "steamid-unsupported")
-				this.reply(
-					"Can't resolve a Steam ID via BattleMetrics here (it only exposes Steam IDs for servers you administrate). Track by name instead.",
-				);
-			else if (res.reason === "bm-blocked")
-				this.reply(this.blockedReplyText());
-			else if (res.reason === "stale")
-				this.reply(
-					`Closest match ${res.name} hasn't played here in the last ${RELEVANCE_DAYS} days - not tracking.`,
-				);
-			else if (res.reason === "ambiguous") {
-				const game = (c) => `${c.name}${c.online ? " [online]" : ""} (id ${c.id})`;
-				const disc = (c) =>
-					`${c.name} - ${c.hours}h here, last seen ${c.daysAgo}d ago${c.online ? ", ONLINE now" : ""} (id ${c.id})`;
-				// In-game chat is cramped: top 5 on one comma line. Discord can breathe: up to
-				// 12, one per line, with playtime + recency + the real (unsanitized) names.
-				const gameMsg = `Multiple recent players match - re-run with an id: ${res.candidates
-					.slice(0, 5)
-					.map(game)
-					.join(", ")}`;
-				const discordMsg = `Multiple recent players match - re-run with !track <id>:\n${res.candidates
-					.slice(0, 12)
-					.map(disc)
-					.join("\n")}`;
-				this.reply(gameMsg, discordMsg);
-			} else
-				this.reply("BattleMetrics lookup failed, try again.");
-			return;
-		}
-
-		if (this.tracked.has(res.id)) {
-			this.reply(`Already tracking ${res.name}.`);
-			return;
-		}
-
-		// Seed current state so we only announce on the next change.
-		const online = (await this.isOnline(res.id)) === true;
-		this.tracked.set(res.id, { name: res.name, online });
+	// Commit a resolved id+name to the tracked set and confirm. The bmId (string) is
+	// the durable key; the name is the remembered label.
+	bind(id, name, online) {
+		const key = String(id);
+		const label = String(name == null || name === "" ? key : name);
+		this.tracked.set(key, { trackedName: label, lastName: label, online: !!online });
 		this.persist();
-		this.reply(
-			`Now tracking ${res.name} (currently ${online ? "online" : "offline"}).`,
-		);
+		this.reply(`Now tracking ${label} (${key}), currently ${online ? "online" : "offline"}.`);
+	}
+
+	// !track <name> — resolve a name against this server's LIVE online roster (one
+	// cache-first read; usually 0 BM calls). Binds only an online, uniquely-named
+	// player; offline players are tracked by id via !tracki.
+	async track(arg) {
+		if (!(await this.ensureServer())) return;
+		const name = (arg || "").trim();
+		if (!name) {
+			this.reply("Usage: !track <name>   (for an offline player use !tracki <BM id>)");
+			return;
+		}
+
+		const roster = await this.fetchOnlineMap();
+		if (!roster) {
+			this.reply(
+				this.bmBlocked() ? this.blockedReplyText() : "BattleMetrics lookup failed, try again.",
+			);
+			return;
+		}
+
+		const matches = matchRosterName(roster, name);
+		this.log.info(`!track ${JSON.stringify(name)} bmServerId=${this.bmServerId} -> ${matches.length} match(es)`);
+
+		if (matches.length === 0) {
+			this.reply(
+				`No online player matching "${arg}" right now. If they're offline, track by id: !tracki <BM id>.`,
+			);
+			return;
+		}
+		if (matches.length > 1) {
+			const line = (m) => `${m.name} (${m.id})`;
+			this.reply(
+				`Multiple players online match — re-run with !tracki <id>: ${matches.slice(0, 5).map(line).join(", ")}`,
+				`Multiple players online match — re-run with !tracki <id>:\n${matches.slice(0, 12).map(line).join("\n")}`,
+			);
+			return;
+		}
+
+		const { id, name: realName } = matches[0];
+		if (this.tracked.has(String(id))) {
+			this.reply(`Already tracking ${this.tracked.get(String(id)).trackedName}.`);
+			return;
+		}
+		this.bind(id, realName, true); // in the roster => online
+	}
+
+	// !tracki <id> — bind a BM player id directly. Roster/cache first (0 BM calls
+	// when they're online or the roster is warm); a GET /players/{id} happens only
+	// for an offline id, purely to fetch a display name.
+	async trackById(arg) {
+		if (!(await this.ensureServer())) return;
+		const id = (arg || "").trim();
+		if (!/^\d{1,20}$/.test(id)) {
+			this.reply("Usage: !tracki <BM player id>   (digits only — find it on battlemetrics.com)");
+			return;
+		}
+		if (this.tracked.has(id)) {
+			this.reply(`Already tracking ${this.tracked.get(id).trackedName}.`);
+			return;
+		}
+
+		// Roster is needed anyway to seed online state — do it first so an online id
+		// costs no extra call.
+		const roster = await this.fetchOnlineMap();
+		if (roster && roster.has(id)) {
+			this.bind(id, roster.get(id), true);
+			return;
+		}
+		if (!roster && this.bmBlocked()) {
+			this.reply(this.blockedReplyText());
+			return;
+		}
+
+		// Offline (or roster unavailable): one profile call for the name + to validate the id.
+		const data = await this.bmGet(`/v1/players/${id}`);
+		if (!data || !data.data) {
+			this.reply(
+				this.bmBlocked() ? this.blockedReplyText() : `No BattleMetrics player with id ${id}.`,
+			);
+			return;
+		}
+		const nm = data.data.attributes && data.data.attributes.name;
+		this.bind(id, nm, false);
 	}
 
 	// !wipe — report this server's last (and next, if known) wipe from BattleMetrics.
 	async wipe() {
-		if (!this.gatewayUrl) {
-			this.reply("Wipe lookup disabled (no tracking service configured).");
-			return;
-		}
-		if (!this.serverResolved || !this.bmServerId) await this.resolveServer();
-		if (!this.bmServerId) {
-			this.reply(
-				this.bmBlocked()
-					? this.blockedReplyText()
-					: "This server isn't on BattleMetrics — can't get wipe info.",
-			);
-			return;
-		}
+		if (!(await this.ensureServer())) return;
 		const data = await this.bmGet(`/v1/servers/${this.bmServerId}`);
 		if (!data) {
 			this.reply("BattleMetrics wipe lookup failed, try again.");
@@ -537,18 +458,16 @@ class PlayerTracker {
 	async untrack(arg) {
 		const q = (arg || "").trim().toLowerCase();
 		if (!q) {
-			this.reply('Usage: !untrack "<name | id>"');
+			this.reply("Usage: !untrack <name | id>");
 			return;
 		}
 		for (const [id, info] of this.tracked) {
-			if (
-				id === q ||
-				info.name.toLowerCase() === q ||
-				info.name.toLowerCase().includes(q)
-			) {
+			const tn = (info.trackedName || "").toLowerCase();
+			const ln = (info.lastName || "").toLowerCase();
+			if (id === q || tn === q || ln === q || tn.includes(q) || ln.includes(q)) {
 				this.tracked.delete(id);
 				this.persist();
-				this.reply(`Stopped tracking ${info.name}.`);
+				this.reply(`Stopped tracking ${info.trackedName}.`);
 				return;
 			}
 		}
@@ -561,35 +480,25 @@ class PlayerTracker {
 			return;
 		}
 		const lines = [...this.tracked.values()]
-			.map((i) => `${i.name}${i.online ? " (online)" : ""}`)
+			.map((i) => {
+				const renamed =
+					i.lastName && i.lastName !== i.trackedName ? ` (now ${i.lastName})` : "";
+				return `${i.trackedName}${renamed}${i.online ? " [online]" : ""}`;
+			})
 			.join(", ");
 		this.reply(`Tracking: ${lines}`);
 	}
 
-	// This player's stats on THIS server from one gateway call: { online, timePlayed
-	// (seconds, lifetime on this server), lastSeen (epoch ms) }; null on API error.
-	// include=server returns ALL the player's servers with per-server meta — we pick out
-	// ours. A player with no record here comes back zeroed (treated as stale by
-	// resolveByName). Used by !track resolution/seed only — the poll reads the roster
-	// in one call instead.
-	async serverStat(bmId) {
-		const data = await this.bmGet(`/v1/players/${bmId}`, { include: "server" });
-		if (!data) return null;
-		const srv = (data.included || []).find(
-			(s) => s.type === "server" && s.id === this.bmServerId,
-		);
-		const meta = (srv && srv.meta) || {};
-		return {
-			online: !!meta.online,
-			timePlayed: meta.timePlayed || 0,
-			lastSeen: meta.lastSeen ? Date.parse(meta.lastSeen) : 0,
-		};
-	}
-
-	// True/false if the player currently shows online on THIS server; null on error.
-	async isOnline(bmId) {
-		const stat = await this.serverStat(bmId);
-		return stat ? stat.online : null;
+	// Announcement wording. Same name: "Peter joined the server." After a rename the
+	// current name leads and the tracked label + id follow: "Hans (Peter, 123) joined
+	// the server." so the team recognizes who it is.
+	formatTransition(t) {
+		const verb = t.online ? "joined" : "left";
+		const cur = t.currentName || t.trackedName;
+		if (cur && t.trackedName && cur !== t.trackedName) {
+			return `${cur} (${t.trackedName}, ${t.id}) ${verb} the server.`;
+		}
+		return `${t.trackedName} ${verb} the server.`;
 	}
 
 	// One roster read per pass. Skipped while BM is backing off, and while the game
@@ -601,19 +510,23 @@ class PlayerTracker {
 		const rp = this.rustbot.rustplus;
 		if (!rp || !rp.websocket || !rp.isConnected()) return;
 
-		const onlineSet = await this.fetchOnlineSet();
-		if (!onlineSet) return; // API/shape trouble; don't fabricate transitions
+		const onlineMap = await this.fetchOnlineMap();
+		if (!onlineMap) return; // API/shape trouble; don't fabricate transitions
 
 		if (!this.stateSeeded) {
 			// First real read after a gap (start during an outage, ban lift): adopt the
 			// states silently — announcing them would be a burst of stale transitions.
-			for (const [id, info] of this.tracked) info.online = onlineSet.has(String(id));
+			for (const [id, info] of this.tracked) {
+				const key = String(id);
+				info.online = onlineMap.has(key);
+				if (info.online && onlineMap.get(key)) info.lastName = onlineMap.get(key);
+			}
 			this.stateSeeded = true;
 			return;
 		}
 
-		for (const { name, online } of diffOnline(this.tracked, onlineSet)) {
-			this.reply(`${name} ${online ? "joined" : "left"} the server.`);
+		for (const t of diffOnlineNamed(this.tracked, onlineMap)) {
+			this.reply(this.formatTransition(t));
 		}
 	}
 }

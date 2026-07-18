@@ -1,17 +1,20 @@
 // (De)serialization for the persisted !track list.
 //
-// The tracker keeps players in-memory as Map<bmPlayerId, { name, online }>, but `online`
-// is runtime-only state (re-derived from BattleMetrics on load). The backend persists just
-// the durable part: a plain { bmPlayerId: name } object on the bot doc. These two pure
-// helpers convert between the two so the round-trip can be unit-tested without any I/O.
+// The tracker keeps players in-memory as Map<bmPlayerId, { trackedName, lastName, online }>,
+// but only the durable part is persisted: a plain { bmPlayerId: trackedName } object on the
+// bot doc. `lastName`/`online` are runtime state (re-derived from the roster on load). The
+// stored shape is unchanged from when the value was called `name`, so old lists load as-is —
+// that remembered name simply becomes the trackedName label. These two pure helpers convert
+// between the two so the round-trip can be unit-tested without any I/O.
 
-// In-memory Map<id, {name, online}>  ->  plain { id: name } for the backend (drops online).
+// In-memory Map<id, {trackedName, ...}>  ->  plain { id: trackedName } for the backend.
 function serializeTracked(trackedMap) {
 	const out = {};
 	if (!trackedMap || typeof trackedMap.forEach !== "function") return out;
 	trackedMap.forEach((info, id) => {
 		if (id == null || id === "") return;
-		out[String(id)] = info && info.name ? String(info.name) : "";
+		const label = info && (info.trackedName || info.name);
+		out[String(id)] = label ? String(label) : "";
 	});
 	return out;
 }

@@ -130,6 +130,9 @@ class RustCommandHandler {
 			"!track": (args) => {
 				this.rustBot.trackPlayer(args);
 			},
+			"!tracki": (args) => {
+				this.rustBot.trackPlayerById(args);
+			},
 			"!untrack": (args) => {
 				this.rustBot.untrackPlayer(args);
 			},

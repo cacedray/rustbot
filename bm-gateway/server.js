@@ -10,9 +10,12 @@ const express = require("express");
 const { GatewayError } = require("./lib/pipeline.js");
 
 // TTLs per endpoint family. Roster is the hot path: N bots polling the same
-// server each minute collapse to one upstream call per window.
+// server collapse to one upstream call per window. Its TTL sits just under the
+// node-bot poll interval (120s) so a bot's own consecutive polls always go
+// fresh, while other bots on the same server — and !track/!tracki between polls —
+// ride the cache (0 upstream). Keep the two in sync if either changes.
 const TTL = {
-	roster: 55 * 1000,
+	roster: 115 * 1000,
 	server: 5 * 60 * 1000,
 	serverSearch: 60 * 1000,
 	player: 30 * 1000,

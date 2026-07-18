@@ -1,11 +1,11 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 
-// End-to-end wiring test for the exact path a Discord (or in-game) "!track Тазалаг"
-// travels: RustCommandHandler.dispatch → rustBot.trackPlayer → PlayerTracker.track →
-// resolveByName (BM search + per-server stats: online / hours / last-seen) → replyDual.
-// Only the two real edges are stubbed — the bm-gateway client and the rustplus/Discord
-// sinks — everything between runs production code. Skips if deps absent.
+// End-to-end wiring test for the exact path a Discord (or in-game) "!track <name>" /
+// "!tracki <id>" travels: RustCommandHandler.dispatch → rustBot.trackPlayer(ById) →
+// PlayerTracker → roster read → replyDual. Only the two real edges are stubbed — the
+// bm-gateway client and the rustplus/Discord sinks — everything between runs production
+// code. Skips if deps absent.
 
 let RustPlusBot, RustCommandHandler, PlayerTracker, RecentMessages;
 let depsOk = true;
@@ -21,39 +21,39 @@ try {
 const skip = depsOk ? false : "deps not installed (run npm install)";
 
 const SERVER_IP = "1.2.3.4";
-const DAY = 86400000;
-
 const ok = (body) => ({ ok: true, status: 200, body });
 
-// Fake bm-gateway client from a scenario:
-// { search:[{id,name}], players:{ id:{name,online,hours,daysAgo} } }.
-// hours -> per-server timePlayed (seconds); daysAgo -> lastSeen relative to now.
-function makeFakeBm(scenario) {
+// Fake bm-gateway client. state = { roster: {id:name}, players: {id:{name}}, calls }.
+// The tracker only ever hits: server search (resolve), the roster, and — for an
+// OFFLINE !tracki — GET /players/{id}. Every call is counted so the tests can prove
+// the "0 BM calls when online / warm" contract.
+function makeFakeBm(state) {
+	state.calls = { search: 0, roster: 0, profile: 0 };
 	return {
-		get: async (path, params) => {
-			if (path === "/v1/servers/search")
+		get: async (path) => {
+			if (path === "/v1/servers/search") {
+				state.calls.search++;
 				return ok({
-					data: [{ id: "S1", attributes: { ip: SERVER_IP, status: "online" } }],
+					data: [{ id: "S1", attributes: { ip: SERVER_IP, status: "online", name: "Test Server" } }],
 				});
-			if (path === "/v1/players/search")
+			}
+			if (path === "/v1/servers/S1/roster") {
+				state.calls.roster++;
 				return ok({
-					data: scenario.search.map((p) => ({ id: p.id, attributes: { name: p.name } })),
+					data: { id: "S1", type: "server" },
+					included: Object.entries(state.roster || {}).map(([id, name]) => ({
+						type: "player",
+						id,
+						attributes: { name },
+					})),
 				});
+			}
 			const m = path.match(/^\/v1\/players\/(\d+)$/);
 			if (m) {
-				const p = scenario.players[m[1]] || {};
-				const lastSeen =
-					p.daysAgo != null ? new Date(Date.now() - p.daysAgo * DAY).toISOString() : undefined;
-				return ok({
-					data: { id: m[1], attributes: { name: p.name } },
-					included: [
-						{
-							type: "server",
-							id: "S1",
-							meta: { online: !!p.online, timePlayed: (p.hours || 0) * 3600, lastSeen },
-						},
-					],
-				});
+				state.calls.profile++;
+				const p = (state.players || {})[m[1]];
+				if (!p) return { ok: false, status: 404, body: { error: "notfound" } };
+				return ok({ data: { id: m[1], attributes: { name: p.name } } });
 			}
 			throw new Error("unexpected GET " + path);
 		},
@@ -93,44 +93,43 @@ function makeBot(captures, bmClient) {
 	bot.trackPlayer = function (args) {
 		this._pending = this.playerTracker.track(args);
 	};
+	bot.trackPlayerById = function (args) {
+		this._pending = this.playerTracker.trackById(args);
+	};
 	return bot;
 }
 
-// Drive the shared entry point and wait for the async tracker work to finish.
-async function runTrack(scenario, arg = "Тазалаг") {
+// Drive the shared entry point (server already resolved) and await the async work.
+async function run(state, command) {
 	const captures = { game: [], discord: [], persisted: 0 };
-	const bot = makeBot(captures, makeFakeBm(scenario));
+	const bot = makeBot(captures, makeFakeBm(state));
 	const handler = new RustCommandHandler(bot.rustplus, bot, bot.botManager);
 	await bot.playerTracker.resolveServer();
-	handler.dispatch(`!track ${arg}`, "someDiscordUser");
+	handler.dispatch(command, "someDiscordUser");
 	await bot._pending;
-	return { bot, captures, handler };
+	return { bot, captures, handler, state };
 }
 
-test("auto-tracks the ONLINE duplicate and replies on both surfaces", { skip }, async () => {
-	const { bot, captures, handler } = await runTrack({
-		search: [
-			{ id: "1197645374", name: "Тазалаг" },
-			{ id: "1171882727", name: "Тазалаг" },
-		],
-		players: {
-			1197645374: { name: "Тазалаг", online: true, hours: 40, daysAgo: 1 },
-			1171882727: { name: "Тазалаг", online: false, hours: 3, daysAgo: 2 },
-		},
-	});
+test("!track binds the ONLINE match and replies on both surfaces (0 profile calls)", { skip }, async () => {
+	const { bot, captures, handler, state } = await run(
+		{ roster: { 1197645374: "Тазалаг", 555: "SomeoneElse" } },
+		"!track Тазалаг",
+	);
 
-	// The online, recent duplicate is picked; the offline one is not.
 	assert.equal(bot.playerTracker.tracked.has("1197645374"), true);
-	assert.equal(bot.playerTracker.tracked.has("1171882727"), false);
+	assert.equal(bot.playerTracker.tracked.get("1197645374").trackedName, "Тазалаг");
 	assert.ok(captures.persisted >= 1);
+	// One roster read, NO per-player profile calls.
+	assert.equal(state.calls.roster, 1);
+	assert.equal(state.calls.profile, 0);
 
 	// In-game: ASCII-sanitized (Cyrillic run -> "?"), no raw Unicode leaks.
 	const game = captures.game.at(-1);
-	assert.match(game, /^Now tracking \? \(currently online\)\.$/);
+	assert.match(game, /^Now tracking \? \(1197645374\), currently online\.$/);
 	assert.doesNotMatch(game, /[^\x20-\x7E]/);
 
 	// Discord: the real Unicode name, plain (no label — Discord shows the bot as author).
-	assert.equal(captures.discord.at(-1), "Now tracking Тазалаг (currently online).");
+	assert.equal(captures.discord.at(-1), "Now tracking Тазалаг (1197645374), currently online.");
 
 	// The game line is registered so its echo is dropped from the mirror (no double post).
 	const before = captures.discord.length;
@@ -141,25 +140,55 @@ test("auto-tracks the ONLINE duplicate and replies on both surfaces", { skip }, 
 	assert.equal(captures.discord.length, before, "echo must not re-post to Discord");
 });
 
-test("ambiguous offline matches: ranked by hours, nothing auto-tracked", { skip }, async () => {
-	const { bot, captures } = await runTrack({
-		search: [
-			{ id: "100", name: "Тазалаг" },
-			{ id: "200", name: "Тазалаг" },
-		],
-		players: {
-			100: { name: "Тазалаг", online: false, hours: 3, daysAgo: 5 },
-			200: { name: "Тазалаг", online: false, hours: 40, daysAgo: 4 },
-		},
-	});
-
+test("!track with two online same-named players: nothing tracked, lists ids for !tracki", { skip }, async () => {
+	const { bot, captures } = await run(
+		{ roster: { 100: "Peter", 200: "Peter" } },
+		"!track peter",
+	);
 	assert.equal(bot.playerTracker.tracked.size, 0);
 	const discord = captures.discord.at(-1);
-	// Richer Discord list with hours + recency; the 40h player ranks above the 3h one.
-	assert.match(discord, /^Multiple recent players match/);
-	assert.match(discord, /40h here, last seen 4d ago \(id 200\)/);
-	assert.match(discord, /3h here, last seen 5d ago \(id 100\)/);
-	assert.ok(discord.indexOf("id 200") < discord.indexOf("id 100"), "higher hours listed first");
+	assert.match(discord, /^Multiple players online match/);
+	assert.match(discord, /Peter \(100\)/);
+	assert.match(discord, /Peter \(200\)/);
+	assert.match(discord, /!tracki/);
+});
+
+test("!track when nobody online matches points at !tracki", { skip }, async () => {
+	const { bot, captures } = await run({ roster: { 1: "Alice" } }, "!track peter");
+	assert.equal(bot.playerTracker.tracked.size, 0);
+	assert.match(captures.game.at(-1), /No online player matching "peter"/);
+	assert.match(captures.game.at(-1), /!tracki/);
+});
+
+test("!tracki for an ONLINE id: roster hit, name from roster, 0 profile calls", { skip }, async () => {
+	const { bot, captures, state } = await run(
+		{ roster: { 987654321: "OnlineGuy" } },
+		"!tracki 987654321",
+	);
+	assert.equal(bot.playerTracker.tracked.has("987654321"), true);
+	assert.equal(bot.playerTracker.tracked.get("987654321").trackedName, "OnlineGuy");
+	assert.equal(state.calls.roster, 1);
+	assert.equal(state.calls.profile, 0, "online id must not cost a profile call");
+	assert.match(captures.game.at(-1), /Now tracking OnlineGuy \(987654321\), currently online\./);
+});
+
+test("!tracki for an OFFLINE id: roster miss -> one profile call for the name", { skip }, async () => {
+	const { bot, captures, state } = await run(
+		{ roster: {}, players: { 111222333: { name: "OfflineGuy" } } },
+		"!tracki 111222333",
+	);
+	assert.equal(bot.playerTracker.tracked.has("111222333"), true);
+	assert.equal(bot.playerTracker.tracked.get("111222333").online, false);
+	assert.equal(state.calls.roster, 1);
+	assert.equal(state.calls.profile, 1);
+	assert.match(captures.game.at(-1), /Now tracking OfflineGuy \(111222333\), currently offline\./);
+});
+
+test("!tracki rejects a non-numeric id without any BM call", { skip }, async () => {
+	const { captures, state } = await run({ roster: {} }, "!tracki notanid");
+	assert.equal(state.calls.roster, 0);
+	assert.equal(state.calls.profile, 0);
+	assert.match(captures.game.at(-1), /Usage: !tracki/);
 });
 
 test("resolveServer falls back to name+seed when connect-IP != BM-listed IP (proxied)", { skip }, async () => {
@@ -171,7 +200,6 @@ test("resolveServer falls back to name+seed when connect-IP != BM-listed IP (pro
 		get: async (path, params) => {
 			if (path !== "/v1/servers/search") throw new Error("unexpected GET " + path);
 			if (params.q === PROXY_IP)
-				// IP search: only unrelated junk, none at the proxy IP -> no exact-IP match.
 				return ok({ data: [{ id: "X", attributes: { ip: "9.9.9.9", status: "online", name: "Unrelated" } }] });
 			return ok({
 				data: [
@@ -193,7 +221,7 @@ test("resolveServer falls back to name+seed when connect-IP != BM-listed IP (pro
 });
 
 test("poll: one roster read announces joins/leaves; first read after a gap seeds silently", { skip }, async () => {
-	let roster = ["1"]; // Alice online, Bob gone
+	let roster = { 1: "Alice" }; // Alice online, Bob gone
 	let calls = 0;
 	const fake = {
 		get: async (path) => {
@@ -201,7 +229,7 @@ test("poll: one roster read announces joins/leaves; first read after a gap seeds
 			assert.equal(path, "/v1/servers/S1/roster", "poll must hit the roster endpoint only");
 			return ok({
 				data: { id: "S1", type: "server" },
-				included: roster.map((id) => ({ type: "player", id })),
+				included: Object.entries(roster).map(([id, name]) => ({ type: "player", id, attributes: { name } })),
 			});
 		},
 		post: async () => ok({ data: [] }),
@@ -211,8 +239,8 @@ test("poll: one roster read announces joins/leaves; first read after a gap seeds
 	const tracker = bot.playerTracker;
 	tracker.bmServerId = "S1";
 	tracker.serverResolved = true;
-	tracker.tracked.set("1", { name: "Alice", online: false });
-	tracker.tracked.set("2", { name: "Bob", online: true });
+	tracker.tracked.set("1", { trackedName: "Alice", lastName: "Alice", online: false });
+	tracker.tracked.set("2", { trackedName: "Bob", lastName: "Bob", online: true });
 
 	// Unseeded (e.g. loaded during a BM outage): adopt states, announce nothing.
 	tracker.stateSeeded = false;
@@ -223,7 +251,7 @@ test("poll: one roster read announces joins/leaves; first read after a gap seeds
 
 	// Seeded: a roster change announces exactly the transitions, in one API call.
 	const before = calls;
-	roster = ["2"]; // Alice left, Bob joined
+	roster = { 2: "Bob" }; // Alice left, Bob joined
 	await tracker.poll();
 	assert.equal(calls - before, 1, "one poll pass = one gateway call");
 	assert.deepEqual(captures.game, ["Alice left the server.", "Bob joined the server."]);
@@ -235,16 +263,36 @@ test("poll: one roster read announces joins/leaves; first read after a gap seeds
 	assert.equal(calls, blockedBefore, "no gateway calls during backoff");
 });
 
+test("poll: a tracked player who renamed is still matched by id and shows the new name", { skip }, async () => {
+	let roster = {};
+	const fake = {
+		get: async () =>
+			ok({
+				data: { id: "S1", type: "server" },
+				included: Object.entries(roster).map(([id, name]) => ({ type: "player", id, attributes: { name } })),
+			}),
+		post: async () => ok({ data: [] }),
+	};
+	const captures = { game: [], discord: [], persisted: 0 };
+	const bot = makeBot(captures, fake);
+	const tracker = bot.playerTracker;
+	tracker.bmServerId = "S1";
+	tracker.serverResolved = true;
+	tracker.stateSeeded = true;
+	tracker.tracked.set("7", { trackedName: "peter", lastName: "peter", online: false });
+
+	roster = { 7: "Hans" }; // same id, new name, comes online
+	await tracker.poll();
+	assert.equal(captures.game.at(-1), "Hans (peter, 7) joined the server.");
+	assert.equal(captures.discord.at(-1), "Hans (peter, 7) joined the server.");
+});
+
 test("gateway 503 blocked answer sets the local quiet window and the reply explains it", { skip }, async () => {
 	const bannedUntil = Date.now() + 30 * 60 * 1000;
 	const fake = {
 		get: async (path) => {
 			if (path === "/v1/servers/S1/roster")
-				return {
-					ok: false,
-					status: 503,
-					body: { blocked: true, kind: "ip-ban", until: bannedUntil, detail: "Cloudflare IP ban" },
-				};
+				return { ok: false, status: 503, body: { blocked: true, kind: "ip-ban", until: bannedUntil, detail: "Cloudflare IP ban" } };
 			throw new Error("unexpected GET " + path);
 		},
 		post: async () => ok({ data: [] }),
@@ -254,7 +302,7 @@ test("gateway 503 blocked answer sets the local quiet window and the reply expla
 	const tracker = bot.playerTracker;
 	tracker.bmServerId = "S1";
 	tracker.serverResolved = true;
-	tracker.tracked.set("1", { name: "Alice", online: false });
+	tracker.tracked.set("1", { trackedName: "Alice", lastName: "Alice", online: false });
 	tracker.stateSeeded = true;
 
 	await tracker.poll(); // hits the 503 -> adopts the gateway's until
@@ -263,22 +311,7 @@ test("gateway 503 blocked answer sets the local quiet window and the reply expla
 	assert.equal(tracker.bmBlockKind, "ip-ban");
 	assert.equal(captures.game.length, 0, "no transitions fabricated while blocked");
 
-	// !track while blocked: resolvePlayer short-circuits and the reply explains.
+	// !track while blocked: the roster read is skipped and the reply explains.
 	await tracker.track("Alice");
 	assert.match(captures.game.at(-1), /BattleMetrics is blocking requests from this host/);
-});
-
-test("stale: name matches but nobody seen here in 30 days -> not tracked", { skip }, async () => {
-	const { bot, captures } = await runTrack({
-		search: [{ id: "900", name: "Тазалаг" }],
-		players: { 900: { name: "Тазалаг", online: false, hours: 12, daysAgo: 60 } },
-	});
-
-	assert.equal(bot.playerTracker.tracked.size, 0);
-	// In-game sanitized, Discord keeps the real name, and it explains the 30-day cutoff.
-	assert.equal(
-		captures.discord.at(-1),
-		"Closest match Тазалаг hasn't played here in the last 30 days - not tracking.",
-	);
-	assert.match(captures.game.at(-1), /hasn't played here in the last 30 days/);
 });

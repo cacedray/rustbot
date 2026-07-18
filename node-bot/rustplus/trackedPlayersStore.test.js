@@ -5,12 +5,18 @@ const {
 	deserializeTracked,
 } = require("./trackedPlayersStore.js");
 
-test("serialize drops runtime online state, keeps id->name", () => {
+test("serialize keeps id->trackedName, drops runtime state (lastName/online)", () => {
 	const m = new Map([
-		["123", { name: "Alice", online: true }],
-		["456", { name: "Bob", online: false }],
+		["123", { trackedName: "Alice", lastName: "Alice2", online: true }],
+		["456", { trackedName: "Bob", lastName: "Bob", online: false }],
 	]);
 	assert.deepEqual(serializeTracked(m), { 123: "Alice", 456: "Bob" });
+});
+
+test("serialize falls back to legacy `name` when trackedName is absent", () => {
+	// Entries written before the trackedName rename still serialize correctly.
+	const m = new Map([["123", { name: "Alice", online: true }]]);
+	assert.deepEqual(serializeTracked(m), { 123: "Alice" });
 });
 
 test("serialize handles empty / non-map input", () => {
@@ -52,9 +58,11 @@ test("deserialize tolerates null / array / nested-object forms", () => {
 
 test("round-trip: serialize(in-memory) -> deserialize == durable view", () => {
 	const m = new Map([
-		["111", { name: "Carol", online: true }],
-		["222", { name: "Dave", online: false }],
+		["111", { trackedName: "Carol", lastName: "Carol", online: true }],
+		["222", { trackedName: "Dave", lastName: "Dave", online: false }],
 	]);
+	// deserialize returns { id, name } where `name` is the remembered trackedName the
+	// tracker loads back as the label — the stored shape never changed.
 	const entries = deserializeTracked(serializeTracked(m));
 	assert.deepEqual(entries, [
 		{ id: "111", name: "Carol" },
