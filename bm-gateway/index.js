@@ -21,8 +21,13 @@ const { buildApp } = require("./server.js");
 
 const token = process.env.BATTLEMETRICS || "";
 const disabled = String(process.env.BM_DISABLED).toLowerCase() === "true";
-const maxRpm = Number(process.env.BM_MAX_RPM) || 25;
-const burst = Number(process.env.BM_BURST) || 5;
+// BM allows this account 60 req/min and 15 req/s. The gateway's hard ceiling
+// stays strictly below both — 59/min, burst 14 — and is baked in here so no
+// env value (typo or otherwise) can ever push past it.
+const MAX_RPM_CEILING = 59;
+const BURST_CEILING = 14;
+const maxRpm = Math.min(Number(process.env.BM_MAX_RPM) || 25, MAX_RPM_CEILING);
+const burst = Math.min(Number(process.env.BM_BURST) || 5, BURST_CEILING);
 const port = Number(process.env.PORT) || 3000;
 
 const disabledReason = disabled ? "disabled" : !token ? "no-token" : null;

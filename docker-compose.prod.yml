@@ -120,8 +120,20 @@ services:
       retries: 3
       start_period: 20s
     environment:
-      BATTLEMETRICS: ${BATTLEMETRICS}
-      BM_MAX_RPM: ${BM_MAX_RPM:-25}
+      # The relay (Vercel, clean egress IP) holds the real BM token; the
+      # gateway only needs a non-empty BATTLEMETRICS to arm itself — the
+      # sentinel "relay-anon" means "no local token, relay decides auth".
+      BATTLEMETRICS: ${BATTLEMETRICS:-relay-anon}
+      # All upstream traffic rides the relay — never api.battlemetrics.com
+      # directly (home IP is CF-1006-banned, and BM's WAF blocks rustplus* UAs).
+      BM_BASE_URL: ${BM_BASE_URL:-https://bm-relay.example.vercel.app}
+      # Shared secret the relay requires on every BM-touching route; the
+      # gateway is its only holder. Set in the server's .env.
+      BM_RELAY_KEY: ${BM_RELAY_KEY:-}
+      # BM allows 60/min & 15/s — stay strictly under both. index.js also
+      # hard-clamps to 59/14, so larger .env values cannot exceed them.
+      BM_MAX_RPM: ${BM_MAX_RPM:-59}
+      BM_BURST: ${BM_BURST:-14}
       BM_DISABLED: ${BM_DISABLED:-false}
       BM_CONTACT: ${BM_CONTACT:-}
     # Port 3000 is internal — the single BattleMetrics egress for the stack,
