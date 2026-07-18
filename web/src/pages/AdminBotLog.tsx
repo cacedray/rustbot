@@ -4,7 +4,9 @@ import { useAuth } from "../context/AuthContext";
 import {
   AdminBot,
   ChatLogRow,
+  TeamSnapshot,
   getAdminBotChat,
+  getAdminBotTeam,
   getAdminOverview,
 } from "../services/adminService";
 
@@ -13,6 +15,8 @@ import {
 // retained month with "Load older" (the backend drops the previous month's rows
 // on the 1st via a Mongo TTL index).
 const POLL_MS = 5000;
+// The roster is background info (the bot itself polls 1/s) — 30s is plenty.
+const TEAM_POLL_MS = 30000;
 const PAGE_SIZE = 200;
 
 const fmtTime = (ts?: number | null) => (ts ? new Date(ts).toLocaleTimeString() : "—");
@@ -38,6 +42,7 @@ const AdminBotLog = () => {
   const { token, isSystemAdmin, user } = useAuth();
   const navigate = useNavigate();
   const [bot, setBot] = useState<AdminBot | null | undefined>(undefined);
+  const [team, setTeam] = useState<TeamSnapshot | null>(null);
   const [rows, setRows] = useState<ChatLogRow[] | null>(null);
   const [lastRefresh, setLastRefresh] = useState<number | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -62,9 +67,18 @@ const AdminBotLog = () => {
     };
     poll();
     const timer = setInterval(poll, POLL_MS);
+
+    const pollTeam = async () => {
+      const t = await getAdminBotTeam(botId, token);
+      if (live) setTeam(t);
+    };
+    pollTeam();
+    const teamTimer = setInterval(pollTeam, TEAM_POLL_MS);
+
     return () => {
       live = false;
       clearInterval(timer);
+      clearInterval(teamTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [botId]);
@@ -107,10 +121,10 @@ const AdminBotLog = () => {
         <section className="admin-panel">
           <h3>
             {bot === undefined
-              ? "Bot log"
+              ? "Bot"
               : bot === null
                 ? "Unknown bot"
-                : `${bot.name || "(unnamed)"} — chat log`}
+                : bot.name || "(unnamed)"}
           </h3>
           {bot === null && (
             <p className="admin-empty">
@@ -128,6 +142,45 @@ const AdminBotLog = () => {
             </div>
           )}
 
+          <h4>Team</h4>
+          {!team ? (
+            <p className="admin-empty">
+              No team data — {bot && !bot.running
+                ? "the bot isn't running."
+                : "waiting for the bot's team poll."}
+            </p>
+          ) : team.members.length === 0 ? (
+            <p className="admin-empty">The team is empty.</p>
+          ) : (
+            <table className="admin-table admin-team">
+              <thead>
+                <tr>
+                  <th>player</th>
+                  <th>status</th>
+                  <th>life</th>
+                </tr>
+              </thead>
+              <tbody>
+                {team.members.map((m) => (
+                  <tr key={m.steamId}>
+                    <td title={m.steamId}>
+                      {m.name}
+                      {m.steamId === team.leaderSteamId ? " 👑" : ""}
+                    </td>
+                    <td>
+                      <span className={`admin-state ${m.isOnline ? "on" : "off"}`}>
+                        <span className="admin-state-dot" />
+                        {m.isOnline ? "online" : "offline"}
+                      </span>
+                    </td>
+                    <td>{m.isAlive ? "alive" : "dead"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          <h4>Chat log</h4>
           {!rows ? (
             <p className="admin-empty">loading transcript…</p>
           ) : rows.length === 0 ? (

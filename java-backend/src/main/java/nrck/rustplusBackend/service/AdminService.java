@@ -92,6 +92,15 @@ public class AdminService {
         return proxyJson(botConfig.REST_URL() + "/stats", "node-bot");
     }
 
+    /**
+     * Live team roster for one bot (online/offline + alive/dead), proxied from
+     * the node-bot's existing 1/s team poll — read-only, no chat-cycle contact.
+     * Body is JSON null while the bot is down or hasn't polled yet.
+     */
+    public ResponseEntity<String> botTeam(String botId) {
+        return proxyJson(botConfig.REST_URL() + "/bots/team?botId=" + botId, "node-bot");
+    }
+
     /** bm-gateway ledger (budget, breaker, counters, recent upstream calls). */
     public ResponseEntity<String> bmStats() {
         if (bmGatewayUrl == null || bmGatewayUrl.isBlank()) {

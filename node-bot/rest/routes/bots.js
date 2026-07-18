@@ -33,6 +33,18 @@ module.exports = function (botManager) {
 		}
 	});
 
+	// Live team roster (admin panel) — read-through of the existing 1/s team
+	// poll; body is null while the bot is down or hasn't polled yet.
+	router.get("/team", (req, res) => {
+		const { botId } = req.query;
+		if (!botId) return res.status(400).json({ error: "botId required" });
+		try {
+			res.json(botManager.getTeamSnapshot(botId));
+		} catch (err) {
+			res.status(500).json({ error: "couldnt read team info" });
+		}
+	});
+
 	router.get("/running", (req, res) => {
 		try {
 			res.json(botManager.getStatus());

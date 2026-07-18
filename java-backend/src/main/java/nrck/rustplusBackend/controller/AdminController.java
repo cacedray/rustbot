@@ -44,6 +44,12 @@ public class AdminController {
         return adminService.bmStats();
     }
 
+    // Live team roster from the node-bot's team poll (null while down/pending).
+    @GetMapping("/bots/{botId}/team")
+    public ResponseEntity<String> botTeam(@PathVariable String botId) {
+        return adminService.botTeam(botId);
+    }
+
     // A bot's chat transcript, newest first. `before` (epoch millis) pages
     // backwards for the "Load older" button.
     @GetMapping("/bots/{botId}/chat")

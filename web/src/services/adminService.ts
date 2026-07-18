@@ -130,6 +130,23 @@ export const getAdminBotChat = (botId: string, token: TOKEN, limit = 200, before
     token,
   );
 
+// Live team roster from the node-bot's 1/s team poll (proxied). null while the
+// bot is down or its first poll hasn't landed yet.
+export interface TeamMember {
+  steamId: string;
+  name: string;
+  isOnline: boolean;
+  isAlive: boolean;
+}
+
+export interface TeamSnapshot {
+  leaderSteamId: string | null;
+  members: TeamMember[];
+}
+
+export const getAdminBotTeam = (botId: string, token: TOKEN) =>
+  getJson<TeamSnapshot | null>(`/admin/bots/${botId}/team`, token);
+
 // Admin kill switch / restart for any bot (not just owned ones).
 export const adminToggleBot = async (
   botId: string,
