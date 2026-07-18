@@ -6,6 +6,9 @@
 //   BM_BURST        token-bucket burst (default 5)
 //   BM_DISABLED     "true" => permanently blocked, zero upstream calls (test stacks)
 //   BM_CONTACT      contact info baked into the User-Agent (BM etiquette)
+//   BM_BASE_URL     upstream base override — point it at the Vercel relay
+//                   (bm-edge-probe proxy) when the host IP can't reach BM
+//   BM_RELAY_KEY    sent as x-relay-key (matches the relay's RELAY_KEY env)
 //   PORT            listen port (default 3000; compose-internal only)
 
 const { Limiter } = require("./lib/limiter.js");
@@ -28,9 +31,12 @@ const limiter = new Limiter({ ratePerMin: maxRpm, burst });
 const breaker = new Breaker({ disabledReason });
 const cache = new TtlCache();
 const ledger = new Ledger();
+const baseUrl = process.env.BM_BASE_URL || undefined;
 const bmClient = createBmClient({
 	token,
 	contact: process.env.BM_CONTACT || "",
+	baseUrl,
+	relayKey: process.env.BM_RELAY_KEY || "",
 	version: require("./package.json").version,
 });
 const pipeline = createPipeline({ bmClient, limiter, breaker, cache, ledger });
@@ -48,7 +54,8 @@ limiter.start();
 const server = app.listen(port, () => {
 	console.log(
 		`bm-gateway listening on ${port} — budget ${maxRpm}/min (burst ${burst})` +
-			(disabledReason ? `, upstream ${disabledReason.toUpperCase()}` : ""),
+			(baseUrl ? `, upstream via ${baseUrl}` : "") +
+				(disabledReason ? `, upstream ${disabledReason.toUpperCase()}` : ""),
 	);
 });
 

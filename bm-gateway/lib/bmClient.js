@@ -9,6 +9,7 @@ function createBmClient({
 	token,
 	contact,
 	baseUrl = DEFAULT_BASE,
+	relayKey,
 	timeoutMs = 15000,
 	fetchImpl = fetch,
 	version = "1.0.0",
@@ -18,6 +19,7 @@ function createBmClient({
 		Accept: "application/json",
 	};
 	if (token) headers.Authorization = `Bearer ${token}`;
+	if (relayKey) headers["x-relay-key"] = relayKey;
 
 	async function request(method, path, { params, body } = {}) {
 		const url = new URL(path, baseUrl);
