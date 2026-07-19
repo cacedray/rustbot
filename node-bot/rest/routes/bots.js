@@ -20,12 +20,21 @@ module.exports = function (botManager) {
 	});
 
 	router.post("/start", (req, res) => {
-		const { id, ip, port, steam, token, discordChannelId } = req.body;
+		const { id, ip, port, steam, token, discordChannelId, teamTimesEnabled } =
+			req.body;
 		if (!id || !ip || !port || !steam || !token) {
 			return res.status(400).json({ error: "Incomplete Json/Bot data" });
 		}
 		try {
-			botManager.startServer(id, ip, port, steam, token, discordChannelId);
+			botManager.startServer(
+				id,
+				ip,
+				port,
+				steam,
+				token,
+				discordChannelId,
+				teamTimesEnabled,
+			);
 			//TODO: MAKE THIS PROPER: IF A RUSTBOT STARTED AND IS CONNECT RETURN SUCCESS OTHERWISE CALL ERR
 			res.json({ success: true });
 		} catch (err) {

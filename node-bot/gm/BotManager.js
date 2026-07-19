@@ -139,7 +139,7 @@ class BotManager {
 	// forever — every event/announcement sent N times (the server dedupes the copies,
 	// which reads as "messages get refused"), Discord mirrored N times, and
 	// BattleMetrics polled N times over (which got this host IP-banned).
-	startServer(botId, serverIp, serverPort, steam, token, discordChannelId) {
+	startServer(botId, serverIp, serverPort, steam, token, discordChannelId, teamTimesEnabled) {
 		const existing = this.runningServers[botId];
 		if (existing) {
 			// Re-pairing the same server issues fresh credentials (new playerToken):
@@ -152,6 +152,11 @@ class BotManager {
 			if (!credsChanged) {
 				log.info(`bot ${botId} already running - keeping existing instance`);
 				if (discordChannelId) existing.setDiscordChannel(discordChannelId);
+				// The doc is authoritative for the persisted toggle (every in-chat
+				// flip is pushed there) — re-apply so a failed persist can't drift.
+				if (teamTimesEnabled !== undefined) {
+					existing.teamTimesEnabled = !!teamTimesEnabled;
+				}
 				this.sendStatusUpdate();
 				return;
 			}
@@ -167,6 +172,7 @@ class BotManager {
 			token,
 			this,
 			discordChannelId,
+			teamTimesEnabled,
 		);
 		this.sendStatusUpdate();
 	}
@@ -265,6 +271,11 @@ class BotManager {
 
 	sendNameUpdate(botId, newName) {
 		return this.rest.sendNameUpdate(botId, newName);
+	}
+
+	// Persist the !teamtimes toggle (best-effort — same contract as logChat).
+	setTeamTimes(botId, enabled) {
+		if (this.rest && botId) this.rest.setTeamTimes(botId, enabled);
 	}
 
 	// FCM listener control. `desired` "on"/"off" is explicit and idempotent — the

@@ -393,6 +393,16 @@ public class RustPlusService {
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
+    // The node-bot pushes the !teamtimes toggle here on every in-chat flip, so
+    // the setting survives its restarts (it rides back on the /bots/start payload).
+    public ResponseEntity<String> setTeamTimes(Authentication authentication, String botId, boolean enabled) {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
+            bot.setTeamTimesEnabled(enabled);
+            botRepository.save(bot);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
     // Full-set replace of this bot's tracked players (BM playerId -> name); the node-bot
     // tracker owns the list and pushes the whole map on every change.
     public ResponseEntity<String> setTrackedPlayers(Authentication authentication, String botId, HashMap<String, String> trackedPlayers) {

@@ -113,6 +113,11 @@ public class BotController {
         return rustplusService.setTrackedPlayers(authentication, botId, trackedPlayers);
     }
 
+    @PostMapping("/setTeamTimes")
+    public ResponseEntity<?> setTeamTimes(Authentication authentication, @RequestParam String botId, @RequestParam boolean enabled) {
+        return rustplusService.setTeamTimes(authentication, botId, enabled);
+    }
+
     @PostMapping("/updateName")
     public ResponseEntity<?> updateName(Authentication authentication, @RequestParam String botId, @RequestBody ServerNameRequest rq) {
         return rustplusService.updateServerName(authentication, botId, rq.getServername());

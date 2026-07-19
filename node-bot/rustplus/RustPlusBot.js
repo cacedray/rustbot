@@ -104,10 +104,11 @@ class RustPlusBot {
 	// apiLedger.js for the limits; throttled low-bucket warning below.
 	apiLedger = new ApiLedger();
 	lastBucketWarn = 0;
-	// !teamtimes: online/offline + AFK chat announcements. Default OFF, toggled
-	// per bot, in-memory (a bot-instance restart resets it to off). The state
-	// machine (teamTimes.js) runs on every team poll regardless, so toggling on
-	// knows how long someone has ALREADY been idle.
+	// !teamtimes: online/offline + AFK chat announcements. Default OFF; toggled
+	// per bot and PERSISTED on the bot doc (backend /bots/setTeamTimes), so the
+	// setting survives restarts — the constructor takes it from the /bots/start
+	// payload. The state machine (teamTimes.js) runs on every team poll
+	// regardless, so toggling on knows how long someone has ALREADY been idle.
 	teamTimesEnabled = false;
 	teamTimesState = null;
 	// Every ad-hoc setTimeout this bot arms. Retry chains (pushServerName, the status
@@ -123,6 +124,7 @@ class RustPlusBot {
 		playerToken,
 		botManager,
 		discordChannelId,
+		teamTimesEnabled,
 	) {
 		this.botId = botId;
 		this.server = server;
@@ -131,6 +133,8 @@ class RustPlusBot {
 		this.playerToken = playerToken;
 		this.botManager = botManager;
 		this.discordChannel = discordChannelId;
+		// Persisted !teamtimes toggle, delivered on the /bots/start payload.
+		this.teamTimesEnabled = !!teamTimesEnabled;
 		this.log = makeLog("bot").child(botId);
 		// Server-global map events (heli/cargo/vending/oil) come from the shared
 		// per-server feed — one marker poll per GAME SERVER, not per bot.
@@ -1517,6 +1521,10 @@ class RustPlusBot {
 
 	toggleTeamTimes() {
 		this.teamTimesEnabled = !this.teamTimesEnabled;
+		// Persist best-effort (tryBool contract): a down backend keeps the flip
+		// in-memory for this instance; the doc re-asserts itself on the next
+		// /bots/start push either way.
+		this.botManager.setTeamTimes(this.botId, this.teamTimesEnabled);
 		this.sendTeamMessage(
 			this.teamTimesEnabled
 				? "Team times ON: announcing teammate online/offline and AFK (5min+ without moving). !teamtimes again to turn off."

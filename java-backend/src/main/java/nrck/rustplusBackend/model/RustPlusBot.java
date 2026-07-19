@@ -27,6 +27,12 @@ public class RustPlusBot {
     String steam;
     String token;
     String discordChannelId;
+    // !teamtimes chat toggle (teammate online/offline + AFK announcements) —
+    // persisted so the setting survives node-bot restarts/redeploys. Default
+    // false; docs predating the field read as false. NOT @JsonIgnore on
+    // purpose: startBot() POSTs this whole object to the node-bot's
+    // /bots/start, which reads the flag from that payload.
+    boolean teamTimesEnabled;
 
     @JsonIgnore
     List<String> allowedUsers;

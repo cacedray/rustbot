@@ -301,6 +301,17 @@ class RestHandler {
 		);
 	}
 
+	// Persist the !teamtimes toggle on the bot doc — it comes back to us on
+	// every /bots/start payload, which is how the setting survives restarts.
+	setTeamTimes(botId, enabled) {
+		return this.tryBool(
+			"POST",
+			"/bots/setTeamTimes?botId=" + botId + "&enabled=" + !!enabled,
+			undefined,
+			"setTeamTimes",
+		);
+	}
+
 	// One line of the bot's chat transcript for the admin panel
 	// ({kind, sender, steamId, message}). Strictly best-effort: a down backend
 	// only warn-logs, the chat flow itself must never notice.
