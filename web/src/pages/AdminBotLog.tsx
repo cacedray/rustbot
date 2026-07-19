@@ -170,7 +170,7 @@ const AdminBotLog = () => {
               ) : team.members.length === 0 ? (
                 <p className="admin-empty">The team is empty.</p>
               ) : (
-                <table className="admin-table admin-team">
+                <table className="admin-table">
                   <thead>
                     <tr>
                       <th>player</th>
@@ -224,7 +224,7 @@ const AdminBotLog = () => {
                       total {rt.rustplus.totalCalls} calls · {rt.rustplus.totalTokens} tokens
                     </span>
                   </div>
-                  <table className="admin-table admin-team">
+                  <table className="admin-table">
                     <thead>
                       <tr>
                         <th>request</th>
