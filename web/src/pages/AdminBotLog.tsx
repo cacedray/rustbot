@@ -127,7 +127,7 @@ const AdminBotLog = () => {
         </div>
       </header>
 
-      <main className="admin-page">
+      <main className="admin-page admin-page-wide">
         <section className="admin-panel">
           <h3>
             {bot === undefined
@@ -157,91 +157,97 @@ const AdminBotLog = () => {
             </div>
           )}
 
-          <h4>Team</h4>
-          {!team ? (
-            <p className="admin-empty">
-              No team data — {bot && !bot.running
-                ? "the bot isn't running."
-                : "waiting for the bot's team poll."}
-            </p>
-          ) : team.members.length === 0 ? (
-            <p className="admin-empty">The team is empty.</p>
-          ) : (
-            <table className="admin-table admin-team">
-              <thead>
-                <tr>
-                  <th>player</th>
-                  <th>status</th>
-                  <th>life</th>
-                </tr>
-              </thead>
-              <tbody>
-                {team.members.map((m) => (
-                  <tr key={m.steamId}>
-                    <td title={m.steamId}>
-                      {m.name}
-                      {m.steamId === team.leaderSteamId ? " 👑" : ""}
-                    </td>
-                    <td>
-                      <span className={`admin-state ${m.isOnline ? "on" : "off"}`}>
-                        <span className="admin-state-dot" />
-                        {m.isOnline ? "online" : "offline"}
-                      </span>
-                    </td>
-                    <td>{m.isAlive ? "alive" : "dead"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-
-          <h4>Rust+ API</h4>
-          {!rt?.rustplus ? (
-            <p className="admin-empty">
-              No API data — {bot && !bot.running
-                ? "the bot isn't running."
-                : "waiting for the node-bot runtime."}
-            </p>
-          ) : (
-            <>
-              <div className="admin-chips">
-                <RateChip s={rt.rustplus} />
-                <span className="admin-chip">
-                  server bucket ~{rt.rustplus.bucket.tokens}/{rt.rustplus.bucket.cap} tokens
-                  (+{rt.rustplus.bucket.refillPerSec}/s)
-                </span>
-                <span className="admin-chip">
-                  last min {rt.rustplus.lastMinCalls} calls · {rt.rustplus.lastMinTokens} tokens
-                </span>
-                <span className="admin-chip">
-                  last hour {rt.rustplus.lastHourCalls} calls · {rt.rustplus.lastHourTokens} tokens
-                </span>
-                <span className="admin-chip">
-                  total {rt.rustplus.totalCalls} calls · {rt.rustplus.totalTokens} tokens
-                </span>
-              </div>
-              <table className="admin-table admin-team">
-                <thead>
-                  <tr>
-                    <th>request</th>
-                    <th className="num">calls</th>
-                    <th className="num">tokens</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {Object.entries(rt.rustplus.byType)
-                    .sort(([, a], [, b]) => b.tokens - a.tokens)
-                    .map(([type, c]) => (
-                      <tr key={type}>
-                        <td>{type}</td>
-                        <td className="num">{c.calls}</td>
-                        <td className="num">{c.tokens}</td>
+          {/* Team and Rust+ API side by side (stacks under 1000px); chat below. */}
+          <div className="admin-grid">
+            <div>
+              <h4>Team</h4>
+              {!team ? (
+                <p className="admin-empty">
+                  No team data — {bot && !bot.running
+                    ? "the bot isn't running."
+                    : "waiting for the bot's team poll."}
+                </p>
+              ) : team.members.length === 0 ? (
+                <p className="admin-empty">The team is empty.</p>
+              ) : (
+                <table className="admin-table admin-team">
+                  <thead>
+                    <tr>
+                      <th>player</th>
+                      <th>status</th>
+                      <th>life</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {team.members.map((m) => (
+                      <tr key={m.steamId}>
+                        <td title={m.steamId}>
+                          {m.name}
+                          {m.steamId === team.leaderSteamId ? " 👑" : ""}
+                        </td>
+                        <td>
+                          <span className={`admin-state ${m.isOnline ? "on" : "off"}`}>
+                            <span className="admin-state-dot" />
+                            {m.isOnline ? "online" : "offline"}
+                          </span>
+                        </td>
+                        <td>{m.isAlive ? "alive" : "dead"}</td>
                       </tr>
                     ))}
-                </tbody>
-              </table>
-            </>
-          )}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            <div>
+              <h4>Rust+ API</h4>
+              {!rt?.rustplus ? (
+                <p className="admin-empty">
+                  No API data — {bot && !bot.running
+                    ? "the bot isn't running."
+                    : "waiting for the node-bot runtime."}
+                </p>
+              ) : (
+                <>
+                  <div className="admin-chips">
+                    <RateChip s={rt.rustplus} />
+                    <span className="admin-chip">
+                      server bucket ~{rt.rustplus.bucket.tokens}/{rt.rustplus.bucket.cap} tokens
+                      (+{rt.rustplus.bucket.refillPerSec}/s)
+                    </span>
+                    <span className="admin-chip">
+                      last min {rt.rustplus.lastMinCalls} calls · {rt.rustplus.lastMinTokens} tokens
+                    </span>
+                    <span className="admin-chip">
+                      last hour {rt.rustplus.lastHourCalls} calls · {rt.rustplus.lastHourTokens} tokens
+                    </span>
+                    <span className="admin-chip">
+                      total {rt.rustplus.totalCalls} calls · {rt.rustplus.totalTokens} tokens
+                    </span>
+                  </div>
+                  <table className="admin-table admin-team">
+                    <thead>
+                      <tr>
+                        <th>request</th>
+                        <th className="num">calls</th>
+                        <th className="num">tokens</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.entries(rt.rustplus.byType)
+                        .sort(([, a], [, b]) => b.tokens - a.tokens)
+                        .map(([type, c]) => (
+                          <tr key={type}>
+                            <td>{type}</td>
+                            <td className="num">{c.calls}</td>
+                            <td className="num">{c.tokens}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </>
+              )}
+            </div>
+          </div>
 
           <h4>Chat log</h4>
           {!rows ? (
