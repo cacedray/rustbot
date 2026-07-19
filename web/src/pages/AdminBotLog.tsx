@@ -141,24 +141,49 @@ const AdminBotLog = () => {
               No bot with this id in the system — it may have been deleted.
             </p>
           )}
-          {bot && (
-            <div className="admin-chips">
-              <span className="admin-chip">{bot.running ? "running" : "stopped"}</span>
-              {rt?.hibernating && (
-                <span className="admin-chip" title="24h without a teammate online — map/BM scans released, team poll 1/min until someone returns">
-                  💤 hibernating
-                </span>
-              )}
-              <span className="admin-chip">{bot.ip}:{bot.port}</span>
-              <span className="admin-chip">owner {bot.ownerName}</span>
-              <span className="admin-chip">
-                discord {bot.discordBound ? "bound" : "not bound"}
-              </span>
-            </div>
-          )}
-
-          {/* Team and Rust+ API side by side (stacks under 1000px); chat below. */}
+          {/* 2×2 grid: chips row on top (bot info | API stats), tables below
+              (Team | Rust+ API). Grid rows are what keep the two headings —
+              and so the two table header rows — on one line, even when either
+              chip row wraps. Stacks to one column under 1000px, where the
+              natural order still reads: bot info, API stats, Team, Rust+ API. */}
           <div className="admin-grid">
+            <div className="admin-chips">
+              {bot && (
+                <>
+                  <span className="admin-chip">{bot.running ? "running" : "stopped"}</span>
+                  {rt?.hibernating && (
+                    <span className="admin-chip" title="24h without a teammate online — map/BM scans released, team poll 1/min until someone returns">
+                      💤 hibernating
+                    </span>
+                  )}
+                  <span className="admin-chip">{bot.ip}:{bot.port}</span>
+                  <span className="admin-chip">owner {bot.ownerName}</span>
+                  <span className="admin-chip">
+                    discord {bot.discordBound ? "bound" : "not bound"}
+                  </span>
+                </>
+              )}
+            </div>
+            <div className="admin-chips">
+              {rt?.rustplus && (
+                <>
+                  <RateChip s={rt.rustplus} />
+                  <span className="admin-chip">
+                    server bucket ~{rt.rustplus.bucket.tokens}/{rt.rustplus.bucket.cap} tokens
+                    (+{rt.rustplus.bucket.refillPerSec}/s)
+                  </span>
+                  <span className="admin-chip">
+                    last min {rt.rustplus.lastMinCalls} calls · {rt.rustplus.lastMinTokens} tokens
+                  </span>
+                  <span className="admin-chip">
+                    last hour {rt.rustplus.lastHourCalls} calls · {rt.rustplus.lastHourTokens} tokens
+                  </span>
+                  <span className="admin-chip">
+                    total {rt.rustplus.totalCalls} calls · {rt.rustplus.totalTokens} tokens
+                  </span>
+                </>
+              )}
+            </div>
             <div>
               <h4>Team</h4>
               {!team ? (
@@ -207,44 +232,26 @@ const AdminBotLog = () => {
                     : "waiting for the node-bot runtime."}
                 </p>
               ) : (
-                <>
-                  <div className="admin-chips">
-                    <RateChip s={rt.rustplus} />
-                    <span className="admin-chip">
-                      server bucket ~{rt.rustplus.bucket.tokens}/{rt.rustplus.bucket.cap} tokens
-                      (+{rt.rustplus.bucket.refillPerSec}/s)
-                    </span>
-                    <span className="admin-chip">
-                      last min {rt.rustplus.lastMinCalls} calls · {rt.rustplus.lastMinTokens} tokens
-                    </span>
-                    <span className="admin-chip">
-                      last hour {rt.rustplus.lastHourCalls} calls · {rt.rustplus.lastHourTokens} tokens
-                    </span>
-                    <span className="admin-chip">
-                      total {rt.rustplus.totalCalls} calls · {rt.rustplus.totalTokens} tokens
-                    </span>
-                  </div>
-                  <table className="admin-table">
-                    <thead>
-                      <tr>
-                        <th>request</th>
-                        <th className="num">calls</th>
-                        <th className="num">tokens</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {Object.entries(rt.rustplus.byType)
-                        .sort(([, a], [, b]) => b.tokens - a.tokens)
-                        .map(([type, c]) => (
-                          <tr key={type}>
-                            <td>{type}</td>
-                            <td className="num">{c.calls}</td>
-                            <td className="num">{c.tokens}</td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>request</th>
+                      <th className="num">calls</th>
+                      <th className="num">tokens</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(rt.rustplus.byType)
+                      .sort(([, a], [, b]) => b.tokens - a.tokens)
+                      .map(([type, c]) => (
+                        <tr key={type}>
+                          <td>{type}</td>
+                          <td className="num">{c.calls}</td>
+                          <td className="num">{c.tokens}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
               )}
             </div>
           </div>
