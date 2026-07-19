@@ -64,7 +64,13 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, token: string | null)
     console.warn("No auth token, WebSocket not initialized");
     return;
   }
-  if (socket && socket.readyState === WebSocket.OPEN) return;
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    // Re-mount on a live socket (e.g. browser back from /admin): the server
+    // only pushes the bot list on connect and on changes, so ask it to
+    // re-send — otherwise a wiped/stale list stays empty until a reload.
+    socket.send("refresh");
+    return;
+  }
 
   socket = new WebSocket(`${wsURL}?token=${token}`);
 

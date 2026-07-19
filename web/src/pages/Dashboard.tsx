@@ -14,7 +14,11 @@ const Dashboard = () => {
   const { token, user, getBotsFromLogin, logout } = useAuth();
 
   useEffect(() => {
-    setBots(getBotsFromLogin());
+    // Seed from the login payload only when the list is empty: on a remount
+    // (browser back from /admin or /docs) the context already holds the live
+    // websocket list, while loginBots is stale — and empty after any page
+    // load that restored the session from localStorage instead of the form.
+    setBots(prev => (prev.length ? prev : getBotsFromLogin()));
     initWebSocket(setBots, token);
 
     // The status sign reflects whether the node-bot runtime is up. Poll it on an
