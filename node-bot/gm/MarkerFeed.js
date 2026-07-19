@@ -22,13 +22,17 @@ const { makeLog } = require("../util/log.js");
 //     event fans out to every subscriber, which renders/announces itself.
 //
 // Lifecycle: created on first subscribe (BotManager.getMarkerFeed), ticks
-// every second while it has subscribers, survives individual bot reconnects
+// every TICK_MS while it has subscribers, survives individual bot reconnects
 // (its id-set continuity prevents re-announcing an ongoing heli), and stops
 // when the last subscriber unsubscribes. If the delegate's socket drops, the
 // next tick just picks another connected subscriber.
 
 class MarkerFeed {
-	static TICK_MS = 1000;
+	// 1.5s, not 1s: the game server refills a player's token bucket at 3/s and
+	// the delegate bot pays for BOTH this poll and its own team poll — at 1s
+	// each that idled at 67% of the sustained ceiling (apiLedger data,
+	// 2026-07-19). 1.5s brings the pair down to ~44% with no visible lag.
+	static TICK_MS = 1500;
 	// Ocean vendys appear in a burst when the deep-sea event spawns. Collect
 	// off-map vending appearances and flush this many ticks after the last one:
 	// >= DEEPSEA_MIN_VENDYS together = one "deepsea" event instead of N

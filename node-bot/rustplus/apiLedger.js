@@ -7,9 +7,10 @@
 // Limits (from CompanionServer.Listener via the rustplus.js README):
 //   per PlayerID: 25 tokens, +3/s  <- the bucket estimated here
 //   per IP:       50 tokens, +15/s (shared by every bot on one game server)
-// A MarkerFeed delegate bot idles at ~2.05 tokens/s of its 3/s refill (team
-// poll 1/s + marker poll 1/s), so the estimate is the number that actually
-// predicts throttling during chat/command bursts.
+// A MarkerFeed delegate bot idles at ~1.4 tokens/s of its 3/s refill (team
+// poll + marker poll, both 1.5s since 2026-07-19 — at 1s each they ate 67%
+// of the refill), so the estimate is the number that actually predicts
+// throttling during chat/command bursts.
 //
 // Pure + injectable clock, mirroring bm-gateway/lib/ledger.js. Tracking only —
 // nothing here throttles (that's PLAN phase 3, a separate decision).

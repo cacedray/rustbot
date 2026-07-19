@@ -254,9 +254,9 @@ class RustPlusBot {
 		}
 	}
 
-	// Any Rust+ response proves the link is genuinely alive. Stamped by the 1/s
-	// team-info poll (runs per bot whenever the socket claims connected) and on
-	// connect itself; keepConAlive treats 30s without a stamp as a dead socket.
+	// Any Rust+ response proves the link is genuinely alive. Stamped by the
+	// team-info poll (1.5s, runs per bot whenever the socket claims connected)
+	// and on connect itself; keepConAlive treats 30s without a stamp as dead.
 	noteAlive() {
 		this.lastAliveAt = Date.now();
 	}
@@ -354,8 +354,8 @@ class RustPlusBot {
 	// narrate every attempt.
 	static DOWN_LOG_THROTTLE_MS = 60000;
 	// An open socket with NO responses for this long is treated as dead (half-open
-	// TCP). The team-info poll answers every ~1s while the server is really up, so
-	// 30s of silence is unambiguous — and generous enough for server-side lag.
+	// TCP). The team-info poll answers every ~1.5s while the server is really up,
+	// so 30s of silence is unambiguous — and generous enough for server-side lag.
 	static STALL_MS = 30000;
 	// Warn (throttled to DOWN_LOG_THROTTLE_MS) when the estimated server-side
 	// player bucket drops below this many tokens — the forensic breadcrumb for a
@@ -1411,8 +1411,10 @@ class RustPlusBot {
 		this.watchSeen = nextSeen;
 	}
 
-	// Team-death polling stays PER BOT (each bot watches its own team) at the
-	// same 1/s cadence the old marker loop gave it.
+	// Team-death polling stays PER BOT (each bot watches its own team). 1.5s
+	// cadence, matched to MarkerFeed.TICK_MS — together the two polls are the
+	// bot's whole idle token drain (see apiLedger.js), and 1s each ran at 67%
+	// of the server's sustained refill.
 	startDeathChecker() {
 		if (this.deathInterval) clearInterval(this.deathInterval);
 		this.deathInterval = setInterval(() => {
@@ -1420,7 +1422,7 @@ class RustPlusBot {
 				return;
 			}
 			this.playerDiedCheck();
-		}, 1000);
+		}, 1500);
 	}
 
 	getItemIdbyName(itemName) {
@@ -1453,7 +1455,7 @@ class RustPlusBot {
 	playerDiedCheck() {
 		this.rustplus.getTeamInfo((msg) => {
 			// Any answer at all (even an error response) proves the link is alive —
-			// the stall guard in keepConAlive() feeds on this 1/s heartbeat.
+			// the stall guard in keepConAlive() feeds on this poll's heartbeat.
 			this.noteAlive();
 			if (msg.response.teamInfo) {
 				if (!this.teamInfo) {
@@ -1500,7 +1502,7 @@ class RustPlusBot {
 		for (const name of left) post(`🔴 ${name} went offline`);
 	}
 
-	// Vending lookups read the shared feed's latest snapshot (≤1s old) instead
+	// Vending lookups read the shared feed's latest snapshot (≤1.5s old) instead
 	// of issuing their own getMapMarkers; direct call only as a cold-start
 	// fallback before the feed's first pass.
 	withMarkers(fn) {

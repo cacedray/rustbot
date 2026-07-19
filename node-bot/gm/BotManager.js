@@ -362,9 +362,9 @@ class BotManager {
 		if (this.rest && botId) this.rest.logChat(botId, entry);
 	}
 
-	// Live team roster for the admin panel — a read-through of the 1/s
-	// team-info poll every bot already runs. No extra Rust+ traffic, nothing
-	// enters the chat cycle. null = bot not running or first poll still pending.
+	// Live team roster for the admin panel — a read-through of the team-info
+	// poll every bot already runs. No extra Rust+ traffic, nothing enters the
+	// chat cycle. null = bot not running or first poll still pending.
 	getTeamSnapshot(botId) {
 		const bot = this.runningServers[botId];
 		if (!bot || !bot.teamInfo || !bot.teamInfo.members) return null;
