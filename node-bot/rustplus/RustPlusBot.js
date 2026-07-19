@@ -92,6 +92,11 @@ class RustPlusBot {
 	downSince = null;
 	reconnectAttempts = 0;
 	lastDownLog = 0;
+	// Last time the server PROVED it was alive (a response arrived, or the socket
+	// just connected). "websocket open" alone is not that proof: a restarting game
+	// server can leave the TCP link established but mute for its entire ~20-min
+	// reboot (2026-07-19, Rustopia) — see the stall guard in keepConAlive().
+	lastAliveAt = 0;
 	// Every ad-hoc setTimeout this bot arms. Retry chains (pushServerName, the status
 	// panel kick, the tracker's backend reload) used to be untracked, so they outlived
 	// stop() and fired into a torn-down instance.
@@ -182,12 +187,23 @@ class RustPlusBot {
 			this.everConnected = true;
 			this.downSince = null;
 			this.reconnectAttempts = 0;
+			// Fresh link, fresh liveness clock — a stale stamp from the previous
+			// socket must not trip the stall guard on a connection that just came up.
+			this.lastAliveAt = Date.now();
 
 			this.log.info(
 				first
 					? `connected to ${this.server}:${this.port}`
 					: `reconnected after ${formatDuration(downMs)} down (${attempts} attempt${attempts === 1 ? "" : "s"})`,
 			);
+			if (!first) {
+				this.botManager.logChat(this.botId, {
+					kind: "system",
+					sender: null,
+					steamId: null,
+					message: `Server back online - was down ${formatDuration(downMs)}`,
+				});
+			}
 
 			// startUp() first so the team-chat listener is attached before the greeting
 			// is sent — otherwise the greeting's echo races the listener and the
@@ -208,6 +224,13 @@ class RustPlusBot {
 		}
 	}
 
+	// Any Rust+ response proves the link is genuinely alive. Stamped by the 1/s
+	// team-info poll (runs per bot whenever the socket claims connected) and on
+	// connect itself; keepConAlive treats 30s without a stamp as a dead socket.
+	noteAlive() {
+		this.lastAliveAt = Date.now();
+	}
+
 	// The single place that records "the socket is not up". Called from the error and
 	// disconnected events and from the checker, so it must be safe to call repeatedly:
 	// only the first call of an outage starts the clock and says anything.
@@ -220,6 +243,17 @@ class RustPlusBot {
 				? `connection lost (${reason}) - reconnecting`
 				: `cannot reach ${this.server}:${this.port} (${reason}) - retrying`,
 		);
+		// One admin-log row per outage (transitions only, like the log lines).
+		// "Did the bot break?" usually means "the SERVER was down" — make that
+		// readable in the panel without shell access to the container logs.
+		this.botManager.logChat(this.botId, {
+			kind: "system",
+			sender: null,
+			steamId: null,
+			message: this.everConnected
+				? `Server offline or restarting (${reason})`
+				: `Server unreachable (${reason}) - retrying`,
+		});
 	}
 
 	startUp() {
@@ -289,13 +323,29 @@ class RustPlusBot {
 	// point of these is to make the SHAPE of an outage readable a week later, not to
 	// narrate every attempt.
 	static DOWN_LOG_THROTTLE_MS = 60000;
+	// An open socket with NO responses for this long is treated as dead (half-open
+	// TCP). The team-info poll answers every ~1s while the server is really up, so
+	// 30s of silence is unambiguous — and generous enough for server-side lag.
+	static STALL_MS = 30000;
 
 	keepConAlive() {
 		if (this.stopped) return;
 		const rp = this.rustplus;
 		const ws = rp && rp.websocket;
 
-		if (rp && ws && rp.isConnected()) return; // healthy
+		if (rp && ws && rp.isConnected()) {
+			// Half-open guard: "connected" is only trusted while responses flow.
+			// Without this, a server whose reboot never closed our TCP link reads
+			// as up for the whole outage, and the eventual RST logs it as "down 1s".
+			if (Date.now() - this.lastAliveAt > RustPlusBot.STALL_MS) {
+				this.noteDown(
+					`no responses for ${Math.round(RustPlusBot.STALL_MS / 1000)}s (half-open socket)`,
+				);
+				this.cleanupRustplusInstance();
+				this.initConnection();
+			}
+			return; // healthy (or redialing)
+		}
 
 		if (
 			ws &&
@@ -1298,11 +1348,33 @@ class RustPlusBot {
 				"Deepsea has spawned in " + this.mapCoords(marker) + ".",
 			);
 		}
+		if (kind === "server-restart") {
+			// Admin-log only — the restart is server-side housekeeping, not team
+			// news (the team just lived through the disconnect themselves).
+			this.botManager.logChat(this.botId, {
+				kind: "system",
+				sender: null,
+				steamId: null,
+				message: "Server restarted (all map entities re-registered)",
+			});
+		}
 	}
 
 	// Per-tick marker snapshot (type-1 filtered) — this bot's own watch list.
 	onFeedMarkers(markers) {
 		this.checkWatchedItems(markers);
+	}
+
+	// Feed detected a server-restart id reshuffle: every `markerId|itemId` key in
+	// watchSeen is stale. Re-key against the new snapshot WITHOUT announcing, or
+	// every watched listing on the map would re-post as freshly stocked.
+	onFeedReseed(markers) {
+		const { nextSeen } = diffWatchedListings(
+			markers,
+			new Set(this.watchedItems.keys()),
+			this.watchSeen,
+		);
+		this.watchSeen = nextSeen;
 	}
 
 	// Team-death polling stays PER BOT (each bot watches its own team) at the
@@ -1346,6 +1418,9 @@ class RustPlusBot {
 
 	playerDiedCheck() {
 		this.rustplus.getTeamInfo((msg) => {
+			// Any answer at all (even an error response) proves the link is alive —
+			// the stall guard in keepConAlive() feeds on this 1/s heartbeat.
+			this.noteAlive();
 			if (msg.response.teamInfo) {
 				if (!this.teamInfo) {
 					// First read: adopt state silently (no baseline to diff against).

@@ -173,6 +173,73 @@ test("noteDown() on a stopped bot neither logs nor starts an outage clock", () =
 	assert.strictEqual(bot.downSince, undefined);
 });
 
+// A minimal LIVE bot (not stopped) for the outage-transition tests: real
+// prototype, recording botManager.logChat, no sockets or timers.
+function liveBot() {
+	const rows = [];
+	const bot = Object.create(RustPlusBot.prototype);
+	bot.log = noopLog;
+	bot.stopped = false;
+	bot.botId = "test-bot";
+	bot.server = "1.2.3.4";
+	bot.port = 28082;
+	bot.downSince = null;
+	bot.everConnected = true;
+	bot.reconnectAttempts = 0;
+	bot.lastDownLog = 0;
+	bot.lastAliveAt = 0;
+	bot.botManager = {
+		logChat(botId, entry) {
+			rows.push(entry);
+		},
+	};
+	return { bot, rows };
+}
+
+test("noteDown() writes ONE system admin-log row per outage, not per attempt", () => {
+	const { bot, rows } = liveBot();
+	bot.noteDown("socket closed");
+	bot.noteDown("socket down"); // same outage, repeated by the checker
+	assert.strictEqual(rows.length, 1);
+	assert.strictEqual(rows[0].kind, "system");
+	assert.match(rows[0].message, /Server offline or restarting \(socket closed\)/);
+});
+
+test("noteDown() before the first connect words the row as unreachable", () => {
+	const { bot, rows } = liveBot();
+	bot.everConnected = false;
+	bot.noteDown("ETIMEDOUT");
+	assert.match(rows[0].message, /Server unreachable \(ETIMEDOUT\)/);
+});
+
+test("keepConAlive() tears down a half-open socket: connected but mute for 30s", () => {
+	const { bot, rows } = liveBot();
+	bot.rustplus = {
+		websocket: {},
+		isConnected: () => true,
+		removeAllListeners() {},
+		on() {},
+		disconnect() {},
+	};
+	let redialed = false;
+	bot.initConnection = () => {
+		redialed = true;
+	};
+
+	// Responses flowing: nothing happens.
+	bot.noteAlive();
+	bot.keepConAlive();
+	assert.strictEqual(redialed, false, "fresh liveness must not redial");
+	assert.strictEqual(bot.downSince, null);
+
+	// 30s+ of silence on a socket that still claims connected: dead, rebuild.
+	bot.lastAliveAt = Date.now() - (RustPlusBot.STALL_MS + 1000);
+	bot.keepConAlive();
+	assert.strictEqual(redialed, true, "stalled socket must be torn down and redialed");
+	assert.ok(bot.downSince, "outage clock started at stall detection");
+	assert.match(rows[0].message, /Server offline or restarting \(no responses/);
+});
+
 test("keepConAlive() on a stopped bot never dials", () => {
 	const { bot } = botWithLiveTimers();
 	bot.stop();

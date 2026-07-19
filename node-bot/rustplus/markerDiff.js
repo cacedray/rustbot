@@ -54,6 +54,25 @@ function vanished(prevMarker, nextIds) {
 	return !!(prevMarker && !nextIds.has(prevMarker.id));
 }
 
+// A game-server restart re-registers every entity under a NEW network id, so
+// the first diff after one reads as "every vending machine on the map was just
+// placed" AND "every id we knew is gone" — which spammed N "New Vendy placed"
+// lines into team chat (2026-07-19, ~60 sends after Rustopia's restart).
+// Real gameplay can't do either in one poll: players can't place 8+ machines
+// in a second, and a deep-sea burst ADDS ids without removing any. Requiring
+// both signals keeps every legitimate event below the trigger.
+// (A tiny modded map with <8 vendys total slips through — the 5s duplicate
+// window in _sendRaw still dampens that to a few lines.)
+const RESHUFFLE_MIN = 8;
+function isIdReshuffle(prevIds, nextIds, events) {
+	let newVendys = 0;
+	for (const e of events) if (e.kind === "vending") newVendys++;
+	if (newVendys < RESHUFFLE_MIN) return false;
+	let removed = 0;
+	for (const id of prevIds) if (!nextIds.has(id)) removed++;
+	return removed >= RESHUFFLE_MIN;
+}
+
 // Which oil rigs a new CH47 marker is calling at: within OIL_CALL_RADIUS of the
 // monument. `monuments` comes from the Rust+ map response.
 function oilRigCalls(monuments, marker) {
@@ -67,4 +86,12 @@ function oilRigCalls(monuments, marker) {
 	return { large: near("large_oil_rig"), small: near("oil_rig_small") };
 }
 
-module.exports = { seedIds, diffMarkers, vanished, oilRigCalls, OIL_CALL_RADIUS };
+module.exports = {
+	seedIds,
+	diffMarkers,
+	vanished,
+	oilRigCalls,
+	isIdReshuffle,
+	OIL_CALL_RADIUS,
+	RESHUFFLE_MIN,
+};

@@ -1,4 +1,9 @@
-const { seedIds, diffMarkers, oilRigCalls } = require("../rustplus/markerDiff.js");
+const {
+	seedIds,
+	diffMarkers,
+	oilRigCalls,
+	isIdReshuffle,
+} = require("../rustplus/markerDiff.js");
 const { isOffMap } = require("../rustplus/mapCoords.js");
 const { makeLog } = require("../util/log.js");
 
@@ -159,6 +164,32 @@ class MarkerFeed {
 			this.markerIds,
 			markers,
 		);
+
+		// Server restart: every entity came back under a new network id, so the
+		// diff claims the whole map's vending machines were "just placed". Adopt
+		// the new ids silently — exactly like a seed pass. A heli/cargo that the
+		// restart removed is swallowed too (nobody shot it down / it didn't
+		// leave), and each bot re-keys its !watch seen-set (keyed by marker id).
+		if (isIdReshuffle(this.markerIds, nextIds, events)) {
+			this.log.info(
+				`marker ids reshuffled (server restart) - re-seeded ${nextIds.size} ids silently`,
+			);
+			this.markerIds = nextIds;
+			this.heliMarker = heliMarker;
+			this.cargoMarker = cargoMarker;
+			this.latestMarkers = markers.filter((m) => m.type !== 1);
+			this.pendingOffMapVendys = [];
+			this.offMapVendyFlushIn = 0;
+			for (const sub of [...this.subscribers]) {
+				try {
+					if (sub.onFeedReseed) sub.onFeedReseed(this.latestMarkers);
+				} catch (err) {
+					this.log.warn("onFeedReseed failed:", err.message);
+				}
+			}
+			this.emit({ kind: "server-restart" });
+			return;
+		}
 
 		for (const { kind, marker } of events) {
 			if (kind === "vending") {

@@ -226,6 +226,60 @@ test("resetForWipe drops all event history and re-seeds the new map silently", (
 	assert.equal(a.events.length, 1, "genuinely new markers announce again");
 });
 
+// --- server restart: every entity id is re-assigned (the vendy-spam bug) ---
+
+const manyVendys = (n, base) =>
+	Array.from({ length: n }, (_, i) => vending(base + i));
+
+test("server-restart id reshuffle re-seeds silently instead of spamming vendys", () => {
+	let markers = manyVendys(10, 1);
+	const a = fakeBot("A", () => markers);
+	const reseeds = [];
+	a.onFeedReseed = (m) => reseeds.push(m);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	feed.tick(); // seed
+	// Restart: the same 10 machines come back under new network ids.
+	markers = manyVendys(10, 101);
+	feed.tick();
+
+	assert.deepEqual(
+		a.events.map((e) => e.kind),
+		["server-restart"],
+		"no vendy announcements, only the admin-log marker event",
+	);
+	assert.equal(reseeds.length, 1, "watch seen-set re-keyed once");
+
+	// Continuity after the re-seed: a genuinely new vendy announces again.
+	markers = [...markers, vending(999)];
+	feed.tick();
+	const vendings = a.events.filter((e) => e.kind === "vending");
+	assert.equal(vendings.length, 1);
+	assert.equal(vendings[0].marker.id, 999);
+});
+
+test("reshuffle swallows the heli restart-vanish (nobody shot it down)", () => {
+	let markers = [...manyVendys(10, 1), heli(50)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	feed.tick(); // seed (heli excluded)
+	feed.tick(); // heli announces as in-progress spawn
+	assert.deepEqual(a.events.map((e) => e.kind), ["heli"]);
+	a.events.length = 0;
+
+	// Restart: vendys re-keyed, heli did not survive the reboot.
+	markers = manyVendys(10, 101);
+	feed.tick();
+
+	assert.deepEqual(a.events.map((e) => e.kind), ["server-restart"]);
+	assert.equal(feed.heliMarker, null, "gone heli adopted silently");
+	assert.equal(feed.heliLeft, null, "not recorded as 'left' — the server reset");
+	assert.ok(feed.lastHeli > 0, "spawn history survives the restart");
+});
+
 // --- deep-sea heuristic: bursts of ocean vendys coalesce into one event ---
 const oceanVendy = (id, x, y) => ({ id, type: 3, x, y });
 

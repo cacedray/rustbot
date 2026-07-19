@@ -1,6 +1,13 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { seedIds, diffMarkers, vanished, oilRigCalls } = require("./markerDiff.js");
+const {
+	seedIds,
+	diffMarkers,
+	vanished,
+	oilRigCalls,
+	isIdReshuffle,
+	RESHUFFLE_MIN,
+} = require("./markerDiff.js");
 
 // Behavior snapshot of the marker polling logic that used to live inline in
 // RustPlusBot.refreshMapMarkers/initMapMarkers — locked in before the shared
@@ -58,6 +65,38 @@ test("player markers (type 1) never create events", () => {
 test("new CH47 fires a ch47 event for the oil-call check", () => {
 	const { events } = diffMarkers(new Set(), [ch47(42)]);
 	assert.equal(events[0].kind, "ch47");
+});
+
+// --- isIdReshuffle: server restart re-keys every entity id ---
+
+// N vendys with ids offset by `base` — "the same machines, re-registered".
+const vendys = (n, base) =>
+	Array.from({ length: n }, (_, i) => vending(base + i));
+
+test("isIdReshuffle: a restart (mass new vendys + mass vanished ids) trips it", () => {
+	const pass1 = diffMarkers(new Set(), vendys(10, 1));
+	const pass2 = diffMarkers(pass1.nextIds, vendys(10, 101));
+	assert.equal(isIdReshuffle(pass1.nextIds, pass2.nextIds, pass2.events), true);
+});
+
+test("isIdReshuffle: a deep-sea burst (new ids, nothing removed) does NOT trip it", () => {
+	const prev = diffMarkers(new Set(), vendys(20, 1));
+	const burst = [...vendys(20, 1), ...vendys(RESHUFFLE_MIN + 2, 500)];
+	const next = diffMarkers(prev.nextIds, burst);
+	assert.equal(isIdReshuffle(prev.nextIds, next.nextIds, next.events), false);
+});
+
+test("isIdReshuffle: normal churn (one placed, one picked up) does NOT trip it", () => {
+	const prev = diffMarkers(new Set(), vendys(20, 1));
+	const churned = [...vendys(19, 2), vending(999)]; // id 1 gone, 999 new
+	const next = diffMarkers(prev.nextIds, churned);
+	assert.equal(isIdReshuffle(prev.nextIds, next.nextIds, next.events), false);
+});
+
+test("isIdReshuffle: below-threshold reshuffle stays quiet (tiny map tradeoff)", () => {
+	const pass1 = diffMarkers(new Set(), vendys(RESHUFFLE_MIN - 1, 1));
+	const pass2 = diffMarkers(pass1.nextIds, vendys(RESHUFFLE_MIN - 1, 101));
+	assert.equal(isIdReshuffle(pass1.nextIds, pass2.nextIds, pass2.events), false);
 });
 
 test("oilRigCalls: within 600 of the rig counts as a call, farther doesn't", () => {
