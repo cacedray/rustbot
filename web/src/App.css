@@ -1228,11 +1228,6 @@
   margin-top: 10px;
 }
 
-/* Team roster on the bot detail page — narrow on purpose, it's a side panel */
-.admin-team {
-  max-width: 480px;
-}
-
 /* Row-kind badges: who produced the line */
 .admin-kind {
   display: inline-block;
