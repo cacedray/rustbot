@@ -5,12 +5,12 @@ import {
   AdminOverview,
   BmStats,
   RuntimeStats,
-  RustplusApiStats,
   adminToggleBot,
   getAdminBm,
   getAdminOverview,
   getAdminRuntime,
 } from "../services/adminService";
+import RateChip from "../components/RateChip";
 
 const POLL_MS = 10000;
 
@@ -52,24 +52,6 @@ const StateDot = ({ on, labels }: { on: boolean; labels: [string, string] }) => 
     {on ? labels[0] : labels[1]}
   </span>
 );
-
-// Rust+ tokens/min vs the game server's sustained per-player ceiling
-// (refillPerSec * 60 ≈ 180). Amber from 70%, red from 90% — at 100% the
-// server starts dropping requests and eventually kicks the websocket.
-const RateChip = ({ s, onClick }: { s: RustplusApiStats; onClick: () => void }) => {
-  const ceiling = s.bucket.refillPerSec * 60;
-  const pct = s.lastMinTokens / ceiling;
-  const cls = pct >= 0.9 ? "err" : pct >= 0.7 ? "warn" : "ok";
-  return (
-    <button
-      className={`admin-rate ${cls}`}
-      onClick={onClick}
-      title={`estimated server bucket ~${s.bucket.tokens}/${s.bucket.cap} tokens — click for breakdown`}
-    >
-      {s.lastMinTokens}/{ceiling}
-    </button>
-  );
-};
 
 const Admin = () => {
   const { token, isSystemAdmin, user } = useAuth();
