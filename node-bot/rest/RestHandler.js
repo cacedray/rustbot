@@ -312,6 +312,18 @@ class RestHandler {
 		);
 	}
 
+	// Persist the hibernation clock (epoch ms of the last teammate seen online)
+	// on the bot doc — rides back on /bots/start like teamTimes, so a redeploy
+	// resumes the 24h countdown instead of restarting it.
+	setLastTeamOnline(botId, atMs) {
+		return this.tryBool(
+			"POST",
+			"/bots/setLastTeamOnline?botId=" + botId + "&at=" + Math.round(atMs),
+			undefined,
+			"setLastTeamOnline",
+		);
+	}
+
 	// One line of the bot's chat transcript for the admin panel
 	// ({kind, sender, steamId, message}). Strictly best-effort: a down backend
 	// only warn-logs, the chat flow itself must never notice.
