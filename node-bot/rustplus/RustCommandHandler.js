@@ -195,6 +195,10 @@ class RustCommandHandler {
 			"!promote": (args) => {
 				this.rustBot.promoteToLeader(args);
 			},
+			// Toggle teammate online/offline + AFK announcements (default off).
+			"!teamtimes": (args) => {
+				this.rustBot.toggleTeamTimes();
+			},
 			"!discord": (args) => {
 				// Two messages: a short explainer, then the exact command to
 				// copy-paste into the target Discord channel to bind it. One

@@ -64,6 +64,11 @@ class MarkerFeed {
 		this.mapSize = null; // world size, read from the delegate's serverInfo (off-map checks)
 		this.pendingOffMapVendys = []; // burst buffer for the deep-sea heuristic
 		this.offMapVendyFlushIn = 0;
+		// An OPEN deep-sea event: the ids of the machines that ARE the event
+		// (null = none open) + the marker the spawn was announced with, so the
+		// close can name the same sector. Their collective despawn = the close.
+		this.deepseaIds = null;
+		this.deepseaMarker = null;
 	}
 
 	get size() {
@@ -112,6 +117,8 @@ class MarkerFeed {
 		this.mapSize = null; // may change with the new map — re-read from the delegate
 		this.pendingOffMapVendys = [];
 		this.offMapVendyFlushIn = 0;
+		this.deepseaIds = null; // wipe kills the event with the map — no close line
+		this.deepseaMarker = null;
 	}
 
 	// Any subscriber with a live socket can read the server-global markers.
@@ -184,6 +191,24 @@ class MarkerFeed {
 			this.latestMarkers = markers.filter((m) => m.type !== 1);
 			this.pendingOffMapVendys = [];
 			this.offMapVendyFlushIn = 0;
+			// An open deep-sea event got re-keyed with everything else. Its
+			// machines are exactly the current ocean vendys — adopt those ids; if
+			// there are none, the event ended during the restart (close it now).
+			// Without a mapSize we can't tell ocean from land: drop it silently
+			// rather than risk a false "closed".
+			if (this.deepseaIds) {
+				const ocean = this.mapSize
+					? markers.filter((m) => m.type === 3 && isOffMap(m, this.mapSize))
+					: null;
+				if (ocean && ocean.length > 0) {
+					this.deepseaIds = new Set(ocean.map((m) => m.id));
+				} else {
+					const marker = this.deepseaMarker;
+					this.deepseaIds = null;
+					this.deepseaMarker = null;
+					if (ocean) this.emit({ kind: "deepsea-gone", marker });
+				}
+			}
 			for (const sub of [...this.subscribers]) {
 				try {
 					if (sub.onFeedReseed) sub.onFeedReseed(this.latestMarkers);
@@ -254,6 +279,21 @@ class MarkerFeed {
 			this.emit({ kind: "cargo-left" });
 		}
 
+		// Deep-sea close: the event is over when ALL of its machines are gone
+		// (they despawn together; a partial read never has fewer markers).
+		if (this.deepseaIds) {
+			let remaining = 0;
+			for (const id of this.deepseaIds) {
+				if (this.markerIds.has(id)) remaining++;
+			}
+			if (remaining === 0) {
+				const marker = this.deepseaMarker;
+				this.deepseaIds = null;
+				this.deepseaMarker = null;
+				this.emit({ kind: "deepsea-gone", marker });
+			}
+		}
+
 		this.flushOffMapVendys();
 	}
 
@@ -266,7 +306,15 @@ class MarkerFeed {
 		const pending = this.pendingOffMapVendys;
 		this.pendingOffMapVendys = [];
 		if (pending.length >= MarkerFeed.DEEPSEA_MIN_VENDYS) {
-			this.emit({ kind: "deepsea", marker: pending[0] });
+			// Remember which machines ARE the event so their collective despawn
+			// can announce the close. A late burst while one is already open just
+			// extends it — the spawn was announced once.
+			if (!this.deepseaIds) {
+				this.deepseaIds = new Set();
+				this.deepseaMarker = pending[0];
+				this.emit({ kind: "deepsea", marker: pending[0] });
+			}
+			for (const marker of pending) this.deepseaIds.add(marker.id);
 		} else {
 			for (const marker of pending) this.emit({ kind: "vending", marker });
 		}

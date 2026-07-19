@@ -37,6 +37,7 @@ const { reconnectDelay, formatDuration } = require("./reconnectPolicy.js");
 const { ApiLedger, classifyAppRequest } = require("./apiLedger.js");
 const { markerPosition, isOffMap } = require("./mapCoords.js");
 const { diffTeamPresence } = require("./teamPresence.js");
+const { stepTeamTimes, renderTeamTimesEvent } = require("./teamTimes.js");
 const { specificOrders, direktOrders, findOptions } = require("./shopLookup.js");
 const { makeLog } = require("../util/log.js");
 const { clearInterval } = require("timers");
@@ -103,6 +104,12 @@ class RustPlusBot {
 	// apiLedger.js for the limits; throttled low-bucket warning below.
 	apiLedger = new ApiLedger();
 	lastBucketWarn = 0;
+	// !teamtimes: online/offline + AFK chat announcements. Default OFF, toggled
+	// per bot, in-memory (a bot-instance restart resets it to off). The state
+	// machine (teamTimes.js) runs on every team poll regardless, so toggling on
+	// knows how long someone has ALREADY been idle.
+	teamTimesEnabled = false;
+	teamTimesState = null;
 	// Every ad-hoc setTimeout this bot arms. Retry chains (pushServerName, the status
 	// panel kick, the tracker's backend reload) used to be untracked, so they outlived
 	// stop() and fired into a torn-down instance.
@@ -1382,6 +1389,14 @@ class RustPlusBot {
 				"Deepsea has spawned in " + this.mapCoords(marker) + ".",
 			);
 		}
+		if (kind === "deepsea-gone") {
+			// The event's machines all despawned — same sector as the spawn line.
+			this.sendTeamMessage(
+				marker
+					? "Deepsea in " + this.mapCoords(marker) + " has closed."
+					: "Deepsea has closed.",
+			);
+		}
 		if (kind === "server-restart") {
 			// Admin-log only — the restart is server-side housekeeping, not team
 			// news (the team just lived through the disconnect themselves).
@@ -1458,6 +1473,7 @@ class RustPlusBot {
 			// the stall guard in keepConAlive() feeds on this poll's heartbeat.
 			this.noteAlive();
 			if (msg.response.teamInfo) {
+				this.trackTeamTimes(msg.response.teamInfo.members);
 				if (!this.teamInfo) {
 					// First read: adopt state silently (no baseline to diff against).
 					this.teamInfo = msg.response.teamInfo;
@@ -1480,6 +1496,32 @@ class RustPlusBot {
 				this.teamInfo = msg.response.teamInfo;
 			}
 		});
+	}
+
+	// !teamtimes: online/offline + AFK lines for TEAM CHAT (unlike the Discord
+	// presence notices below — different audience, so deliberately separate).
+	// The state machine always runs on the poll; `enabled` gates the output.
+	trackTeamTimes(members) {
+		const { events, nextState } = stepTeamTimes(
+			this.teamTimesState,
+			members,
+			Date.now(),
+			this.teamTimesEnabled,
+		);
+		this.teamTimesState = nextState;
+		for (const ev of events) {
+			const line = renderTeamTimesEvent(ev);
+			if (line) this.sendTeamMessage(line);
+		}
+	}
+
+	toggleTeamTimes() {
+		this.teamTimesEnabled = !this.teamTimesEnabled;
+		this.sendTeamMessage(
+			this.teamTimesEnabled
+				? "Team times ON: announcing teammate online/offline and AFK (5min+ without moving). !teamtimes again to turn off."
+				: "Team times OFF.",
+		);
 	}
 
 	// Teammate server join/leave -> the bound Discord channel ONLY (in-game the

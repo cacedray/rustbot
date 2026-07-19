@@ -330,6 +330,82 @@ test("a lone ocean vendy still announces as a normal vendy (a window later)", ()
 	assert.equal(a.events[0].marker.id, 50);
 });
 
+test("deepsea close: all event machines despawning announces ONE close", () => {
+	let markers = [vending(1)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.tick(); // seed
+
+	markers = [
+		vending(1),
+		oceanVendy(50, -400, 1500),
+		oceanVendy(51, -420, 1600),
+		oceanVendy(52, 3400, 900),
+	];
+	feed.tick(); // burst buffered
+	feed.tick();
+	feed.tick(); // flushed
+	assert.deepEqual(a.events.map((e) => e.kind), ["deepsea"]);
+
+	// Only some machines gone: the event is still open.
+	markers = [vending(1), oceanVendy(50, -400, 1500)];
+	feed.tick();
+	assert.deepEqual(a.events.map((e) => e.kind), ["deepsea"]);
+
+	// All gone: closed — once, with the spawn's sector marker.
+	markers = [vending(1)];
+	feed.tick();
+	feed.tick();
+	assert.deepEqual(a.events.map((e) => e.kind), ["deepsea", "deepsea-gone"]);
+	assert.equal(a.events[1].marker.id, 50);
+});
+
+test("server-restart reshuffle re-keys an open deepsea instead of false-closing", () => {
+	let markers = manyVendys(10, 1);
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.tick(); // seed
+
+	markers = [...manyVendys(10, 1), oceanVendy(50, -400, 1500), oceanVendy(51, 3400, 900)];
+	feed.tick(); // burst
+	feed.tick();
+	feed.tick(); // deepsea open
+	a.events.length = 0;
+
+	// Restart: everything re-keyed, the ocean machines survived under new ids.
+	markers = [...manyVendys(10, 101), oceanVendy(150, -400, 1500), oceanVendy(151, 3400, 900)];
+	feed.tick();
+	assert.deepEqual(a.events.map((e) => e.kind), ["server-restart"]);
+
+	// Their despawn later still announces the close, via the re-keyed ids.
+	markers = manyVendys(10, 101);
+	feed.tick();
+	assert.deepEqual(a.events.map((e) => e.kind), ["server-restart", "deepsea-gone"]);
+});
+
+test("a deepsea that ended during the restart closes on the reshuffle pass", () => {
+	let markers = manyVendys(10, 1);
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.tick(); // seed
+
+	markers = [...manyVendys(10, 1), oceanVendy(50, -400, 1500), oceanVendy(51, 3400, 900)];
+	feed.tick();
+	feed.tick();
+	feed.tick(); // deepsea open
+	a.events.length = 0;
+
+	markers = manyVendys(10, 101); // restart; no ocean vendys came back
+	feed.tick();
+	assert.deepEqual(
+		a.events.map((e) => e.kind).sort(),
+		["deepsea-gone", "server-restart"],
+	);
+});
+
 test("on-map vendys are untouched by the deep-sea buffering", () => {
 	let markers = [vending(1)];
 	const a = fakeBot("A", () => markers);
