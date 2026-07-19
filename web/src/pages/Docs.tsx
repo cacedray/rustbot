@@ -1,5 +1,5 @@
 import React from "react";
-import { useNavigate } from "react-router-dom";
+import Header from "../components/DashboardHeader";
 
 // Static documentation page — what the bot can do and how to use it.
 // Rendered like a markdown file: short intro per section, command tables,
@@ -38,19 +38,9 @@ const NAV = [
 ] as const;
 
 const Docs = () => {
-  const navigate = useNavigate();
   return (
     <div className="content">
-      <header className="topbar">
-        <div className="topbar-left">
-          <div className="logo-tile">R</div>
-          <span className="wordmark">Rustbot</span>
-          <span className="docs-badge">Docs</span>
-        </div>
-        <button className="ghost-btn" onClick={() => navigate("/dashboard")}>
-          &larr; Back to dashboard
-        </button>
-      </header>
+      <Header />
 
       <main className="docs-page">
         <h1>What the bot can do</h1>

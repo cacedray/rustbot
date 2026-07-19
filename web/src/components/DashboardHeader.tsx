@@ -1,12 +1,9 @@
+import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import UserSettings from "./UserSettings";
 import { useAuth } from "../context/AuthContext";
-
-interface HeaderProps {
-    user: string | null;
-    isBotSystemOn: boolean;
-    handleLogOut: () => void;
-}
+import { useBots } from "../context/BotsContext";
+import { getSystemStatus } from "../services/botservices";
 
 // OAuth2 invite URL for the shared Rust+ Discord bot. The client id is public;
 // override via VITE_DISCORD_INVITE_URL if the bot application ever changes.
@@ -15,21 +12,46 @@ const DISCORD_INVITE_URL =
     import.meta.env.VITE_DISCORD_INVITE_URL ||
     'https://discord.com/api/oauth2/authorize?client_id=1357714226818453707&scope=bot&permissions=68608';
 
+const STATUS_POLL_MS = 5000;
+
 const openDiscordInvite = () => {
     window.open(DISCORD_INVITE_URL, 'discord-invite', 'width=500,height=850');
 };
 
-const Header: React.FC<HeaderProps> = ({ user, isBotSystemOn, handleLogOut }) => {
-    const { isSystemAdmin } = useAuth();
+// The one shared topbar. Self-contained (auth + bot-runtime status come from
+// the contexts) so every page renders the identical header; the logo/wordmark
+// is the way back to the dashboard.
+const Header = () => {
+    const { user, token, isSystemAdmin, logout } = useAuth();
+    const { systemStatus, setSystemStatus } = useBots();
     const navigate = useNavigate();
+
+    // The status sign reflects whether the node-bot runtime is up. The header
+    // owns the poll, so it stays live on any page that shows it.
+    useEffect(() => {
+        let active = true;
+        const pollStatus = async () => {
+            const running = await getSystemStatus(token);
+            if (active) setSystemStatus(running);
+        };
+        pollStatus();
+        const statusTimer = setInterval(pollStatus, STATUS_POLL_MS);
+        return () => {
+            active = false;
+            clearInterval(statusTimer);
+        };
+    }, [token]);
+
     return (
         <header className="topbar">
             <div className="topbar-left">
-                <div className="logo-tile">R</div>
-                <span className="wordmark">Rustbot</span>
-                <div className={`bot-status ${isBotSystemOn ? 'online' : 'offline'}`} title={isBotSystemOn ? 'Bot runtime is connected' : 'Bot runtime is offline'}>
+                <button className="topbar-brand" onClick={() => navigate('/dashboard')} title="Back to the dashboard">
+                    <div className="logo-tile">R</div>
+                    <span className="wordmark">Rustbot</span>
+                </button>
+                <div className={`bot-status ${systemStatus ? 'online' : 'offline'}`} title={systemStatus ? 'Bot runtime is connected' : 'Bot runtime is offline'}>
                     <span className="bot-status-dot" />
-                    {isBotSystemOn ? 'Bot online' : 'Bot offline'}
+                    {systemStatus ? 'Bot online' : 'Bot offline'}
                 </div>
                 <button id='docs-link' className='ghost-btn' onClick={() => navigate('/docs')} title='What the bot can do and how to use it'>
                     Docs
@@ -55,7 +77,7 @@ const Header: React.FC<HeaderProps> = ({ user, isBotSystemOn, handleLogOut }) =>
                     </button>
                 )}
                 <UserSettings/>
-                <button id='logout' className='ghost-btn' onClick={() => handleLogOut()}>Log out</button>
+                <button id='logout' className='ghost-btn' onClick={() => logout()}>Log out</button>
             </div>
         </header>
     );
