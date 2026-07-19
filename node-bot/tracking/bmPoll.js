@@ -26,22 +26,30 @@ function parseOnlineMap(body) {
 	return map;
 }
 
-// Resolve a typed !track query against the current online roster. Case-insensitive:
-// exact-name matches win; only if there are none do we fall back to substring
-// ("contains") matches. Returns the chosen tier as [{ id, name }] (name = the
-// roster's current name for that player). The caller decides on 0 / 1 / >1.
+// Resolve a typed !track query against the current online roster, in three
+// tiers — the first non-empty one wins: case-SENSITIVE exact, then
+// case-insensitive exact, then case-insensitive substring ("contains"). The
+// sensitive tier exists so "Hans" and "hans" both online don't force a trip
+// through !tracki when the query already names one of them precisely.
+// Returns the chosen tier as [{ id, name }] (name = the roster's current name
+// for that player). The caller decides on 0 / 1 / >1.
 // Roster-only by design: you can name-bind someone only while they're online —
 // offline players are tracked by id via !tracki.
 function matchRosterName(onlineMap, query) {
-	const q = String(query == null ? "" : query).trim().toLowerCase();
+	const raw = String(query == null ? "" : query).trim();
+	const q = raw.toLowerCase();
 	if (!q || !onlineMap) return [];
+	const exactCase = [];
 	const exact = [];
 	const partial = [];
 	for (const [id, name] of onlineMap) {
-		const n = String(name || "").toLowerCase();
-		if (n === q) exact.push({ id, name });
-		else if (n.includes(q)) partial.push({ id, name });
+		const n = String(name || "");
+		const nl = n.toLowerCase();
+		if (n === raw) exactCase.push({ id, name });
+		if (nl === q) exact.push({ id, name });
+		else if (nl.includes(q)) partial.push({ id, name });
 	}
+	if (exactCase.length) return exactCase;
 	return exact.length ? exact : partial;
 }
 

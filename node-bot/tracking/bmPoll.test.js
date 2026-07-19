@@ -34,9 +34,27 @@ test("matchRosterName: exact (case-insensitive) match wins over substring", () =
 		["2", "Peterson"],
 		["3", "peter"],
 	]);
-	// Two exact ci matches (Peter, peter), Peterson is only a substring -> excluded.
+	// Neither "PETER" spelling is online, so the case-sensitive tier is empty;
+	// two exact ci matches (Peter, peter), Peterson is only a substring -> excluded.
 	const m = matchRosterName(roster, "PETER");
 	assert.deepEqual(m.map((x) => x.id).sort(), ["1", "3"]);
+});
+
+test("matchRosterName: case-sensitive exact beats case-insensitive exact", () => {
+	const roster = new Map([
+		["1", "Peter"],
+		["2", "peter"],
+		["3", "PeterPan"],
+	]);
+	// The query names one of the two spellings precisely -> only that one, no
+	// "multiple players match" detour through !tracki.
+	assert.deepEqual(matchRosterName(roster, "peter"), [{ id: "2", name: "peter" }]);
+	assert.deepEqual(matchRosterName(roster, "Peter"), [{ id: "1", name: "Peter" }]);
+	// No case-sensitive hit -> ci-exact tier returns both spellings (ambiguous).
+	assert.deepEqual(
+		matchRosterName(roster, "PETER").map((x) => x.id).sort(),
+		["1", "2"],
+	);
 });
 
 test("matchRosterName: falls back to substring only when no exact match", () => {
