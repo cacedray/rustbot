@@ -4,11 +4,14 @@ import { useAuth } from "../context/AuthContext";
 import {
   AdminBot,
   ChatLogRow,
+  RuntimeBot,
   TeamSnapshot,
   getAdminBotChat,
   getAdminBotTeam,
   getAdminOverview,
+  getAdminRuntime,
 } from "../services/adminService";
+import RateChip from "../components/RateChip";
 
 // Per-bot chat transcript, one level below /admin. Opens with the newest page,
 // stays live via a poll that merges by row id, and pages backwards through the
@@ -43,6 +46,8 @@ const AdminBotLog = () => {
   const navigate = useNavigate();
   const [bot, setBot] = useState<AdminBot | null | undefined>(undefined);
   const [team, setTeam] = useState<TeamSnapshot | null>(null);
+  // This bot's node-bot runtime row (ws state, hibernation, Rust+ API ledger).
+  const [rt, setRt] = useState<RuntimeBot | null>(null);
   const [rows, setRows] = useState<ChatLogRow[] | null>(null);
   const [lastRefresh, setLastRefresh] = useState<number | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -69,8 +74,13 @@ const AdminBotLog = () => {
     const timer = setInterval(poll, POLL_MS);
 
     const pollTeam = async () => {
-      const t = await getAdminBotTeam(botId, token);
-      if (live) setTeam(t);
+      const [t, r] = await Promise.all([
+        getAdminBotTeam(botId, token),
+        getAdminRuntime(token),
+      ]);
+      if (!live) return;
+      setTeam(t);
+      setRt(r?.bots.find((b) => b.botId === botId) ?? null);
     };
     pollTeam();
     const teamTimer = setInterval(pollTeam, TEAM_POLL_MS);
@@ -134,6 +144,11 @@ const AdminBotLog = () => {
           {bot && (
             <div className="admin-chips">
               <span className="admin-chip">{bot.running ? "running" : "stopped"}</span>
+              {rt?.hibernating && (
+                <span className="admin-chip" title="24h without a teammate online — map/BM scans released, team poll 1/min until someone returns">
+                  💤 hibernating
+                </span>
+              )}
               <span className="admin-chip">{bot.ip}:{bot.port}</span>
               <span className="admin-chip">owner {bot.ownerName}</span>
               <span className="admin-chip">
@@ -178,6 +193,54 @@ const AdminBotLog = () => {
                 ))}
               </tbody>
             </table>
+          )}
+
+          <h4>Rust+ API</h4>
+          {!rt?.rustplus ? (
+            <p className="admin-empty">
+              No API data — {bot && !bot.running
+                ? "the bot isn't running."
+                : "waiting for the node-bot runtime."}
+            </p>
+          ) : (
+            <>
+              <div className="admin-chips">
+                <RateChip s={rt.rustplus} />
+                <span className="admin-chip">
+                  server bucket ~{rt.rustplus.bucket.tokens}/{rt.rustplus.bucket.cap} tokens
+                  (+{rt.rustplus.bucket.refillPerSec}/s)
+                </span>
+                <span className="admin-chip">
+                  last min {rt.rustplus.lastMinCalls} calls · {rt.rustplus.lastMinTokens} tokens
+                </span>
+                <span className="admin-chip">
+                  last hour {rt.rustplus.lastHourCalls} calls · {rt.rustplus.lastHourTokens} tokens
+                </span>
+                <span className="admin-chip">
+                  total {rt.rustplus.totalCalls} calls · {rt.rustplus.totalTokens} tokens
+                </span>
+              </div>
+              <table className="admin-table admin-team">
+                <thead>
+                  <tr>
+                    <th>request</th>
+                    <th className="num">calls</th>
+                    <th className="num">tokens</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(rt.rustplus.byType)
+                    .sort(([, a], [, b]) => b.tokens - a.tokens)
+                    .map(([type, c]) => (
+                      <tr key={type}>
+                        <td>{type}</td>
+                        <td className="num">{c.calls}</td>
+                        <td className="num">{c.tokens}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </>
           )}
 
           <h4>Chat log</h4>

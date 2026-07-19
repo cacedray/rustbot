@@ -61,6 +61,8 @@ export interface RuntimeBot {
   serverName: string;
   wsConnected: boolean;
   discordBound: boolean;
+  // 24h without a teammate online: marker/BM polling released, team poll 1/min.
+  hibernating?: boolean;
   trackedCount: number;
   bmServerId: string | null;
   bmBlocked: boolean;
