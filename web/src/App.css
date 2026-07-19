@@ -941,6 +941,11 @@
   color: var(--text-body);
 }
 
+/* Bot detail page: team + Rust+ API sit side by side, so it earns extra width. */
+.admin-page-wide {
+  max-width: 1400px;
+}
+
 .admin-badge {
   font-size: var(--fs-xs);
   font-weight: 600;
