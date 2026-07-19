@@ -24,9 +24,16 @@ Chrome / Edge / Brave:
 
 1. Get the files: **User Settings → Rust+ Credentials → Manual install →
    Download the extension** (serves `web/public/rustplus-link-extension.zip` —
-   rebuild that zip whenever this folder changes: `Compress-Archive -Path
-   browser-extension\* -DestinationPath web\public\rustplus-link-extension.zip
-   -Force`), or use this folder from a repo checkout directly.
+   rebuild that zip whenever this folder changes with `python
+   browser-extension/build-zip.py`), or use this folder from a repo checkout
+   directly.
+
+   > Do **not** rebuild it with PowerShell's `Compress-Archive`: on Windows
+   > PowerShell 5.1 it stores entry names with backslash separators
+   > (`icons\icon16.png`), which the ZIP spec forbids and which makes Chrome —
+   > and the Web Store uploader — read the icons as flat files, failing with
+   > "Could not load icon 'icons/icon16.png'". `build-zip.py` always writes
+   > forward slashes.
 2. Open `chrome://extensions` (Edge: `edge://extensions`).
 3. Enable **Developer mode** (toggle, top right).
 4. Click **Load unpacked** and select the (unzipped) folder. After updating the
@@ -75,9 +82,12 @@ button right beside it. The zip + `Load unpacked` route still exists — collaps
 under "Manual install (no Web Store)" — for development and for anyone who can't
 use the store. It is the fallback, never the offer.
 
-**Re-uploading after a change:** bump `version` in `manifest.json`, rebuild the zip
-(command in the install section above), upload it to the listing, and remember the
-zip the dashboard serves is the *same* artifact — so rebuild it in the repo too.
+**Re-uploading after a change:** bump `version` in `manifest.json` (and the mirror
+in `present.json`), rebuild the zip with `python browser-extension/build-zip.py`,
+then upload that zip to the **existing** listing via *Package → Upload new package*
+— do not create a new item, or the extension id changes and the dashboard's baked-in
+`EXT_ID` (detection + "Add to Chrome") breaks. The zip the dashboard serves is the
+*same* artifact, so committing the rebuilt zip ships both at once.
 
 ## How the dashboard knows the extension is installed
 
