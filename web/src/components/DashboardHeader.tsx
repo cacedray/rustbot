@@ -31,6 +31,9 @@ const Header: React.FC<HeaderProps> = ({ user, isBotSystemOn, handleLogOut }) =>
                     <span className="bot-status-dot" />
                     {isBotSystemOn ? 'Bot online' : 'Bot offline'}
                 </div>
+                <button id='docs-link' className='ghost-btn' onClick={() => navigate('/docs')} title='What the bot can do and how to use it'>
+                    Docs
+                </button>
             </div>
             <div className='user-controll'>
                 <button

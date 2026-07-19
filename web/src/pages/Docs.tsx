@@ -1,0 +1,284 @@
+import React from "react";
+import { useNavigate } from "react-router-dom";
+
+// Static documentation page — what the bot can do and how to use it.
+// Rendered like a markdown file: short intro per section, command tables,
+// minimal prose. Content mirrors node-bot's RustCommandHandler command set;
+// when a command is added/changed there, update its row here.
+
+type CmdRow = { cmd: string; alt?: string; desc: React.ReactNode };
+
+const CmdTable = ({ rows }: { rows: CmdRow[] }) => (
+  <table className="docs-table">
+    <tbody>
+      {rows.map((r) => (
+        <tr key={r.cmd}>
+          <td className="docs-table-cmd">
+            <code className="docs-cmd">{r.cmd}</code>
+            {r.alt && (
+              <>
+                {" "}
+                <code className="docs-cmd docs-cmd-alt">{r.alt}</code>
+              </>
+            )}
+          </td>
+          <td>{r.desc}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+);
+
+const NAV = [
+  ["start", "Getting started"],
+  ["commands", "Commands"],
+  ["alerts", "Automatic alerts"],
+  ["discord", "Discord"],
+  ["notes", "Good to know"],
+] as const;
+
+const Docs = () => {
+  const navigate = useNavigate();
+  return (
+    <div className="content">
+      <header className="topbar">
+        <div className="topbar-left">
+          <div className="logo-tile">R</div>
+          <span className="wordmark">Rustbot</span>
+          <span className="docs-badge">Docs</span>
+        </div>
+        <button className="ghost-btn" onClick={() => navigate("/dashboard")}>
+          &larr; Back to dashboard
+        </button>
+      </header>
+
+      <main className="docs-page">
+        <h1>What the bot can do</h1>
+        <p className="docs-intro">
+          The bot sits in your team chat. Type commands right there — or in the
+          bound Discord channel, both work the same. Multi-word names go in{" "}
+          <code className="docs-cmd">"quotes"</code>.
+        </p>
+
+        <nav className="docs-nav">
+          {NAV.map(([id, label]) => (
+            <a key={id} href={`#${id}`}>
+              {label}
+            </a>
+          ))}
+        </nav>
+
+        <section id="start" className="docs-section">
+          <h2>Getting started</h2>
+          <ol className="docs-steps">
+            <li>
+              <strong>Link Rust+.</strong> Open the settings gear on the
+              dashboard and follow “Link with Rust+” once.
+            </li>
+            <li>
+              <strong>Pair your server.</strong> In game: <em>ESC → Rust+ →
+              Pair</em>. The server shows up on your dashboard — flip it on.
+            </li>
+            <li>
+              <strong>Say hi.</strong> Type{" "}
+              <code className="docs-cmd">!help</code> in team chat. Smart
+              switches, alarms and storage monitors are added by pairing them
+              from their in-game panel.
+            </li>
+          </ol>
+        </section>
+
+        <section id="commands" className="docs-section">
+          <h2>Commands</h2>
+
+          <h3>Server &amp; events</h3>
+          <CmdTable
+            rows={[
+              { cmd: "!pop", desc: "How many players are online (current / max)." },
+              { cmd: "!time", desc: "In-game clock, plus minutes until sunset or sunrise." },
+              { cmd: "!wipe", desc: "When the server last wiped and the next scheduled wipe." },
+              { cmd: "!heli", desc: "Patrol helicopter: current grid, or how long since it left." },
+              { cmd: "!cargo", desc: "Cargo ship: current grid, or how long since it left." },
+              { cmd: "!small", alt: "!large", desc: "Minutes since the oil rig was last called." },
+            ]}
+          />
+
+          <h3>Shops</h3>
+          <CmdTable
+            rows={[
+              { cmd: '!price "item"', desc: "Shops selling the item, any currency." },
+              { cmd: '!price "currency" "item"', desc: "Shops selling it for that currency, with prices." },
+              { cmd: '!find "item"', desc: "The 5 best buying options: price, currency and grid." },
+              { cmd: '!watch "item"', desc: "Announce whenever the item is newly listed or restocked." },
+              { cmd: '!unwatch "item"', alt: "!watchlist", desc: "Stop watching an item / list what's watched." },
+            ]}
+          />
+
+          <h3>Smart devices</h3>
+          <p className="docs-note">
+            Pair the device in game first. Smart Alarms register themselves on
+            pairing — their alerts use the title and message you set in game,
+            nothing else to do.
+          </p>
+          <CmdTable
+            rows={[
+              {
+                cmd: "!add <name>",
+                desc: (
+                  <>
+                    Save the most recently paired switch/monitor under a name.
+                    For an older pairing: <code className="docs-cmd">!add &lt;name&gt; &lt;id&gt;</code>.
+                  </>
+                ),
+              },
+              { cmd: "!t <name>", alt: "!toggle", desc: "Flip a switch — or a whole group — on/off." },
+              { cmd: "!toggleh <id>", desc: "Flip a switch by its raw entity id." },
+              { cmd: "!devices", desc: "List every saved device." },
+              { cmd: "!remove <name>", desc: "Forget a device." },
+            ]}
+          />
+
+          <h3>Device groups</h3>
+          <p className="docs-note">
+            Toggling a group sets every member to the same state, so mixed
+            switches converge.
+          </p>
+          <CmdTable
+            rows={[
+              { cmd: "!newgroup <group>", desc: "Create an empty group." },
+              { cmd: "!gadd <group> <device>", desc: "Add a saved device to a group." },
+              { cmd: "!gremove <group> <device>", desc: "Take a device out of a group." },
+              { cmd: "!gdelete <group>", desc: "Delete the group (devices stay saved)." },
+              { cmd: "!groups", desc: "List all groups and their members." },
+            ]}
+          />
+
+          <h3>Upkeep</h3>
+          <p className="docs-note">
+            Pair a Storage Monitor on a tool cupboard to enable this.
+          </p>
+          <CmdTable
+            rows={[
+              { cmd: "!upkeep", desc: "Every monitored TC with its remaining time, on one line." },
+              { cmd: "!upkeep <name>", desc: "One TC in full: exact time left plus wood/stone/frags/HQM stock." },
+            ]}
+          />
+
+          <h3>Player tracking</h3>
+          <p className="docs-note">
+            Powered by BattleMetrics — works on servers that expose a player
+            list (most community and modded servers; Facepunch officials hide
+            it). Players are tracked by their stable id, so renaming doesn't
+            shake them off.
+          </p>
+          <CmdTable
+            rows={[
+              { cmd: "!track <name>", desc: "Track an online player by name; joins and leaves are announced in team chat." },
+              { cmd: "!tracki <id>", desc: "Track by BattleMetrics id — also works while the player is offline." },
+              { cmd: "!untrack <name>", alt: "!tracklist", desc: "Stop tracking / list who's tracked." },
+            ]}
+          />
+
+          <h3>Team</h3>
+          <CmdTable
+            rows={[
+              { cmd: '!promote "name"', desc: "Hand team lead to a teammate (works while the bot holds lead)." },
+              { cmd: "!teamtimes", desc: "Toggle online/offline + AFK announcements in team chat (off by default)." },
+              { cmd: "!help", desc: "List every command in chat." },
+            ]}
+          />
+        </section>
+
+        <section id="alerts" className="docs-section">
+          <h2>Automatic alerts</h2>
+          <p className="docs-note">
+            No setup beyond pairing — the bot announces these on its own.
+          </p>
+          <ul className="docs-alerts">
+            <li>
+              <strong>Raid alarms</strong> — a triggered Smart Alarm posts
+              “Raid Alert” with your alarm's title and message, in team chat
+              and Discord. Works even while the bot hibernates.
+            </li>
+            <li>
+              <strong>Map events</strong> — patrol heli and cargo arriving,
+              leaving or going down (with grid), oil rig calls, and new
+              vending machines.
+            </li>
+            <li>
+              <strong>Deaths</strong> — a teammate dying is announced with the
+              grid it happened in.
+            </li>
+            <li>
+              <strong>Join / leave</strong> — teammates going online or
+              offline are posted to the bound Discord channel.
+            </li>
+            <li>
+              <strong>Upkeep</strong> — “LOW UPKEEP” when a monitored TC drops
+              under an hour, “UPKEEP EXPIRED” when it runs dry.
+            </li>
+            <li>
+              <strong>Housekeeping</strong> — destroyed devices are removed
+              automatically; a server wipe clears devices, groups and tracked
+              players on its own.
+            </li>
+            <li>
+              <strong>Hibernation</strong> — after 24h with no teammate online
+              the bot goes quiet to save resources, and wakes the moment
+              someone returns. Raid alarms still come through.
+            </li>
+          </ul>
+        </section>
+
+        <section id="discord" className="docs-section">
+          <h2>Discord</h2>
+          <ol className="docs-steps">
+            <li>
+              <strong>Invite the bot</strong> with “Add to Discord” in the
+              dashboard header.
+            </li>
+            <li>
+              <strong>Bind a channel.</strong> Type{" "}
+              <code className="docs-cmd">!discord</code> in team chat — the bot
+              answers with the exact <code className="docs-cmd">!bind</code>{" "}
+              line to paste into the Discord channel you want. One server per
+              channel; <code className="docs-cmd">!switch &lt;server&gt;</code>{" "}
+              rebinds a busy one.
+            </li>
+          </ol>
+          <p className="docs-note">
+            Once bound, chat flows both ways: team chat mirrors into the
+            channel, plain Discord messages are relayed into team chat as{" "}
+            <em>name: text</em> — and every <code className="docs-cmd">!command</code>{" "}
+            works from Discord too.
+          </p>
+        </section>
+
+        <section id="notes" className="docs-section">
+          <h2>Good to know</h2>
+          <ul className="docs-alerts">
+            <li>
+              Rust chat only renders ASCII — fancy characters in names show up
+              as <code className="docs-cmd">?</code> in game. The Discord side
+              always gets the real name.
+            </li>
+            <li>
+              In-game replies are capped at 128 characters, so long lists are
+              shortened or split.
+            </li>
+            <li>
+              Multi-word item and player names need{" "}
+              <code className="docs-cmd">"quotes"</code>.
+            </li>
+          </ul>
+        </section>
+
+        <footer className="page-footer">
+          <span>Rustbot · Rust+ bot hosting</span>
+        </footer>
+      </main>
+    </div>
+  );
+};
+
+export default Docs;
