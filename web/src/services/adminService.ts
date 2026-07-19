@@ -40,6 +40,21 @@ export interface AdminOverview {
   runningCount: number;
 }
 
+// Rust+ API usage vs the GAME SERVER's token buckets (node-bot apiLedger.js).
+// The sustained per-player ceiling is refillPerSec * 60 = ~180 tokens/min;
+// bucket.tokens is a client-side ESTIMATE of the server's 25-token bucket.
+export interface RustplusApiStats {
+  startedAt: number;
+  totalCalls: number;
+  totalTokens: number;
+  lastMinCalls: number;
+  lastMinTokens: number;
+  lastHourCalls: number;
+  lastHourTokens: number;
+  bucket: { tokens: number; cap: number; refillPerSec: number };
+  byType: Record<string, { calls: number; tokens: number }>;
+}
+
 export interface RuntimeBot {
   botId: string;
   server: string;
@@ -50,6 +65,7 @@ export interface RuntimeBot {
   bmServerId: string | null;
   bmBlocked: boolean;
   bmBlockKind: string | null;
+  rustplus: RustplusApiStats | null;
 }
 
 export interface RuntimeStats {

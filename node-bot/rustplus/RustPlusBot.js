@@ -34,6 +34,7 @@ const { RecentMessages } = require("./recentMessages.js");
 const { shouldSend } = require("./outboundGate.js");
 const { splitForChat } = require("./chatSplit.js");
 const { reconnectDelay, formatDuration } = require("./reconnectPolicy.js");
+const { ApiLedger, classifyAppRequest } = require("./apiLedger.js");
 const { markerPosition, isOffMap } = require("./mapCoords.js");
 const { diffTeamPresence } = require("./teamPresence.js");
 const { specificOrders, direktOrders, findOptions } = require("./shopLookup.js");
@@ -97,6 +98,11 @@ class RustPlusBot {
 	// server can leave the TCP link established but mute for its entire ~20-min
 	// reboot (2026-07-19, Rustopia) — see the stall guard in keepConAlive().
 	lastAliveAt = 0;
+	// Rust+ API call tracking against the game server's token buckets — survives
+	// reconnects (each new socket gets re-wrapped in initConnection). See
+	// apiLedger.js for the limits; throttled low-bucket warning below.
+	apiLedger = new ApiLedger();
+	lastBucketWarn = 0;
 	// Every ad-hoc setTimeout this bot arms. Retry chains (pushServerName, the status
 	// panel kick, the tracker's backend reload) used to be untracked, so they outlived
 	// stop() and fired into a torn-down instance.
@@ -160,6 +166,30 @@ class RustPlusBot {
 			this.playerId,
 			this.playerToken,
 		);
+		// Count every outgoing request against the game server's token buckets.
+		// Assigning on the INSTANCE shadows the prototype method, so the library's
+		// internal this.sendRequest() calls (sendTeamMessage, getInfo, …) hit the
+		// wrapper too — one hook covers every call site in the repo, including the
+		// shared MarkerFeed polling through this bot as delegate. Tracking must
+		// never break the socket write path, hence the try/catch.
+		const origSendRequest = this.rustplus.sendRequest.bind(this.rustplus);
+		this.rustplus.sendRequest = (data, callback) => {
+			try {
+				const bucket = this.apiLedger.record(classifyAppRequest(data));
+				if (
+					bucket < RustPlusBot.API_BUCKET_WARN_FLOOR &&
+					Date.now() - this.lastBucketWarn >= RustPlusBot.DOWN_LOG_THROTTLE_MS
+				) {
+					this.lastBucketWarn = Date.now();
+					this.log.warn(
+						`rust+ token bucket low (~${bucket.toFixed(1)}/25) - server may start dropping requests`,
+					);
+				}
+			} catch (err) {
+				/* ledger bugs must not take down the request path */
+			}
+			return origSendRequest(data, callback);
+		};
 		this.RustCommandHandler = new RustCommandHandler(
 			this.rustplus,
 			this,
@@ -327,6 +357,10 @@ class RustPlusBot {
 	// TCP). The team-info poll answers every ~1s while the server is really up, so
 	// 30s of silence is unambiguous — and generous enough for server-side lag.
 	static STALL_MS = 30000;
+	// Warn (throttled to DOWN_LOG_THROTTLE_MS) when the estimated server-side
+	// player bucket drops below this many tokens — the forensic breadcrumb for a
+	// rate-limit disconnect, which otherwise reads as a plain connection failure.
+	static API_BUCKET_WARN_FLOOR = 5;
 
 	keepConAlive() {
 		if (this.stopped) return;

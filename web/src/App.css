@@ -1136,6 +1136,26 @@
 .admin-state.off { color: var(--text-muted); }
 .admin-state.off .admin-state-dot { background: var(--text-faint); }
 
+/* Rust+ API rate chip (bots table) — click expands the per-type breakdown */
+.admin-rate {
+  background: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.admin-rate.ok { color: var(--ok); }
+.admin-rate.warn { color: var(--warn); }
+.admin-rate.err { color: var(--text-danger); }
+
+.admin-api-row td {
+  background: var(--bg-raised);
+  padding: 8px 12px;
+}
+
 /* Buttons */
 .admin-btn {
   background: var(--bg-control);

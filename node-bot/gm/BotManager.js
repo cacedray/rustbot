@@ -237,6 +237,8 @@ class BotManager {
 					bmServerId: tracker ? tracker.bmServerId : null,
 					bmBlocked: tracker ? tracker.bmBlocked() : false,
 					bmBlockKind: tracker ? tracker.bmBlockKind : null,
+					// Rust+ API usage vs the game server's token buckets (apiLedger.js).
+					rustplus: bot.apiLedger ? bot.apiLedger.snapshot() : null,
 				};
 			});
 		return {

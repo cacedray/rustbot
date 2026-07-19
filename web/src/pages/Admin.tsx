@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import {
   AdminOverview,
   BmStats,
   RuntimeStats,
+  RustplusApiStats,
   adminToggleBot,
   getAdminBm,
   getAdminOverview,
@@ -52,6 +53,24 @@ const StateDot = ({ on, labels }: { on: boolean; labels: [string, string] }) => 
   </span>
 );
 
+// Rust+ tokens/min vs the game server's sustained per-player ceiling
+// (refillPerSec * 60 ≈ 180). Amber from 70%, red from 90% — at 100% the
+// server starts dropping requests and eventually kicks the websocket.
+const RateChip = ({ s, onClick }: { s: RustplusApiStats; onClick: () => void }) => {
+  const ceiling = s.bucket.refillPerSec * 60;
+  const pct = s.lastMinTokens / ceiling;
+  const cls = pct >= 0.9 ? "err" : pct >= 0.7 ? "warn" : "ok";
+  return (
+    <button
+      className={`admin-rate ${cls}`}
+      onClick={onClick}
+      title={`estimated server bucket ~${s.bucket.tokens}/${s.bucket.cap} tokens — click for breakdown`}
+    >
+      {s.lastMinTokens}/{ceiling}
+    </button>
+  );
+};
+
 const Admin = () => {
   const { token, isSystemAdmin, user } = useAuth();
   const navigate = useNavigate();
@@ -60,6 +79,8 @@ const Admin = () => {
   const [bm, setBm] = useState<BmStats | null>(null);
   const [lastRefresh, setLastRefresh] = useState<number | null>(null);
   const [busyBot, setBusyBot] = useState<string | null>(null);
+  // Bot whose Rust+ API per-type breakdown row is expanded (rate chip click).
+  const [apiBot, setApiBot] = useState<string | null>(null);
 
   const refresh = async () => {
     const [o, r, b] = await Promise.all([
@@ -256,6 +277,7 @@ const Admin = () => {
                 <th>ws</th>
                 <th>discord</th>
                 <th>BM listening</th>
+                <th className="num">rust+ tok/min</th>
                 <th className="num">tracked</th>
                 <th className="num">shared</th>
                 <th className="admin-col-action"></th>
@@ -264,13 +286,15 @@ const Admin = () => {
             <tbody>
               {overview.bots.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="admin-empty">no bots in the system</td>
+                  <td colSpan={11} className="admin-empty">no bots in the system</td>
                 </tr>
               )}
               {overview.bots.map((bot) => {
                 const rt = runtimeByBot.get(bot.id);
+                const api = rt?.rustplus ?? null;
                 return (
-                  <tr key={bot.id}>
+                  <Fragment key={bot.id}>
+                  <tr>
                     <td>
                       {/* Opens the bot's chat transcript (one level deeper). */}
                       <button
@@ -292,6 +316,16 @@ const Admin = () => {
                         ? `BM ${rt.bmServerId}${rt.bmBlocked ? ` (${rt.bmBlockKind || "blocked"})` : ""}`
                         : "—"}
                     </td>
+                    <td className="num">
+                      {api ? (
+                        <RateChip
+                          s={api}
+                          onClick={() => setApiBot(apiBot === bot.id ? null : bot.id)}
+                        />
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                     <td className="num">{rt ? rt.trackedCount : bot.trackedCount}</td>
                     <td className="num">{bot.sharedWith}</td>
                     <td className="admin-col-action">
@@ -304,6 +338,48 @@ const Admin = () => {
                       </button>
                     </td>
                   </tr>
+                  {api && apiBot === bot.id && (
+                    <tr className="admin-api-row">
+                      <td colSpan={11}>
+                        <div className="admin-chips">
+                          <span className="admin-chip">
+                            server bucket ~{api.bucket.tokens}/{api.bucket.cap} tokens
+                            (+{api.bucket.refillPerSec}/s)
+                          </span>
+                          <span className="admin-chip">
+                            last min {api.lastMinCalls} calls · {api.lastMinTokens} tokens
+                          </span>
+                          <span className="admin-chip">
+                            last hour {api.lastHourCalls} calls · {api.lastHourTokens} tokens
+                          </span>
+                          <span className="admin-chip">
+                            total {api.totalCalls} calls · {api.totalTokens} tokens
+                          </span>
+                        </div>
+                        <table className="admin-table">
+                          <thead>
+                            <tr>
+                              <th>request</th>
+                              <th className="num">calls</th>
+                              <th className="num">tokens</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {Object.entries(api.byType)
+                              .sort(([, a], [, b]) => b.tokens - a.tokens)
+                              .map(([type, c]) => (
+                                <tr key={type}>
+                                  <td>{type}</td>
+                                  <td className="num">{c.calls}</td>
+                                  <td className="num">{c.tokens}</td>
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
