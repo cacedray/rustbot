@@ -51,6 +51,12 @@ export interface DashboardEvents {
   deepsea: { open: boolean; marker: { x: number; y: number } | null };
 }
 
+// Number of currently-active events, for the events panel-head meta.
+export const activeEventCount = (events: DashboardEvents | null): number =>
+  !events
+    ? 0
+    : [events.heli.active, events.cargo.active, events.deepsea.open].filter(Boolean).length;
+
 export interface DashboardVendy {
   id: number;
   x: number;

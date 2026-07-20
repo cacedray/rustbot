@@ -2,9 +2,9 @@ import React from "react";
 import { DashboardEvents } from "../../services/dashboardService";
 import { fmtDuration, positionLabel } from "../../utils/mapMath";
 
-// "Heli: 2h ago · Cargo: not seen yet · Large: called 13m ago" — last-seen
-// status per event type, not a history (matches !heli/!cargo semantics: the
-// clock restarts with the bot process / a wipe).
+// Event rail rows, last-seen style — "Patrol Heli · on map in G12",
+// "Cargo Ship · 2h ago", "not seen yet". Matches !heli/!cargo semantics:
+// the clock restarts with the bot process / a wipe.
 
 interface EventStatusProps {
   events: DashboardEvents | null;
@@ -54,26 +54,20 @@ const EventStatus: React.FC<EventStatusProps> = ({ events, mapSize, now }) => {
     {
       name: "Deepsea",
       active: events.deepsea.open,
-      text: events.deepsea.open
-        ? `open${grid(events.deepsea.marker)}`
-        : "closed",
+      text: events.deepsea.open ? `open${grid(events.deepsea.marker)}` : "closed",
     },
   ];
 
   return (
-    <table className="live-events">
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.name}>
-            <td className="live-events-name">{r.name}</td>
-            <td className={`live-events-state${r.active ? " active" : ""}`}>
-              {r.active && <span className="live-dot on pulse" />}
-              {r.text}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <ul className="live-rows">
+      {rows.map((r) => (
+        <li key={r.name} className={`live-row${r.active ? "" : " dim"}`}>
+          {r.active && <span className="live-dot on pulse" />}
+          <span className="grow">{r.name}</span>
+          <span className={`num${r.active ? " state-active" : ""}`}>{r.text}</span>
+        </li>
+      ))}
+    </ul>
   );
 };
 

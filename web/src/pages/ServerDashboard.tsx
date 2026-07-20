@@ -10,6 +10,7 @@ import {
 } from "../backendConnection/websocket";
 import {
   MapMeta,
+  activeEventCount,
   fetchMapImage,
   getMapMeta,
 } from "../services/dashboardService";
@@ -210,6 +211,7 @@ const ServerDashboard = () => {
   const bot = bots.find((b) => b.botId === botId);
   const serverName = snapshot?.server?.name || bot?.serverName || "Server";
   const now = snapshot?.now ?? Date.now();
+  const mapSize = snapshot?.server?.mapSize ?? meta?.mapSize ?? null;
   const stale = lastPushAt !== null && Date.now() - lastPushAt > STALE_AFTER_MS;
 
   const banner = !push
@@ -222,8 +224,28 @@ const ServerDashboard = () => {
           ? "bot is not running — start it from the dashboard"
           : null;
 
+  const team = snapshot?.team ?? null;
+  const teamMeta = team
+    ? `${team.members.filter((m) => m.isOnline).length}/${team.members.length}`
+    : "—";
+  const activeEvents = activeEventCount(snapshot?.events ?? null);
+  const mapMetaLabel = `${mapSize ?? "—"} · ${
+    push?.error ? "offline" : stale || !push ? "…" : "live"
+  }`;
+
+  const chip = (key: keyof LayerPrefs, label: string) => (
+    <button
+      type="button"
+      className="live-chip"
+      aria-pressed={layerPrefs[key]}
+      onClick={() => setLayerPrefs((p) => ({ ...p, [key]: !p[key] }))}
+    >
+      {label}
+    </button>
+  );
+
   return (
-    <div className="content live-content">
+    <div className="content">
       <header className="topbar">
         <div className="topbar-left">
           <div className="logo-tile">R</div>
@@ -243,58 +265,52 @@ const ServerDashboard = () => {
         </div>
       </header>
 
-      <main className="live-page">
-        <div className="live-map-pane">
-          <LiveMap
-            imageUrl={imageUrl}
-            meta={meta}
-            layers={layers}
-            showGrid={layerPrefs.grid}
-            dimmed={push?.error === "bot-offline"}
-          />
-          {banner && <div className="live-banner">{banner}</div>}
-          <div className="live-layer-toggles">
-            <label>
-              <input
-                type="checkbox"
-                checked={layerPrefs.grid}
-                onChange={(e) => setLayerPrefs((p) => ({ ...p, grid: e.target.checked }))}
-              />
-              grid
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={layerPrefs.monuments}
-                onChange={(e) => setLayerPrefs((p) => ({ ...p, monuments: e.target.checked }))}
-              />
-              monuments
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={layerPrefs.vendys}
-                onChange={(e) => setLayerPrefs((p) => ({ ...p, vendys: e.target.checked }))}
-              />
-              shops
-            </label>
-          </div>
-        </div>
+      <main className="live-wrap">
+        <div className="live-grid-main">
+          <section className="lpanel map">
+            <div className="lpanel-head">
+              <span className="lpanel-title">Map</span>
+              <span className="lpanel-meta">{mapMetaLabel}</span>
+            </div>
+            <div className="lpanel-body flush">
+              <div className="live-map-canvas">
+                <LiveMap
+                  imageUrl={imageUrl}
+                  meta={meta}
+                  layers={layers}
+                  showGrid={layerPrefs.grid}
+                  dimmed={push?.error === "bot-offline"}
+                />
+                {banner && <div className="live-banner">{banner}</div>}
+                <div className="live-layer-toggles">
+                  {chip("grid", "Grid")}
+                  {chip("monuments", "Monuments")}
+                  {chip("vendys", "Shops")}
+                </div>
+              </div>
+            </div>
+          </section>
 
-        <aside className="live-side">
-          <section>
-            <h3 className="live-side-title">Team</h3>
-            <TeamRoster team={snapshot?.team ?? null} now={now} />
+          <section className="lpanel">
+            <div className="lpanel-head">
+              <span className="lpanel-title">Events</span>
+              <span className="lpanel-meta">{activeEvents || "—"}</span>
+            </div>
+            <div className="lpanel-body">
+              <EventStatus events={snapshot?.events ?? null} mapSize={mapSize} now={now} />
+            </div>
           </section>
-          <section>
-            <h3 className="live-side-title">Events</h3>
-            <EventStatus
-              events={snapshot?.events ?? null}
-              mapSize={snapshot?.server?.mapSize ?? null}
-              now={now}
-            />
+
+          <section className="lpanel">
+            <div className="lpanel-head">
+              <span className="lpanel-title">Team</span>
+              <span className="lpanel-meta">{teamMeta}</span>
+            </div>
+            <div className="lpanel-body">
+              <TeamRoster team={team} mapSize={mapSize} now={now} />
+            </div>
           </section>
-        </aside>
+        </div>
       </main>
     </div>
   );
