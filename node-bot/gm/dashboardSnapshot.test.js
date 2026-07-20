@@ -23,6 +23,7 @@ const serverInfo = () => ({
 	seed: 1387371408,
 	players: 143,
 	maxPlayers: 200,
+	queuedPlayers: 6,
 });
 
 test("buildDashboardSnapshot is null without a bot, degrades per-field otherwise", () => {
@@ -38,7 +39,7 @@ test("buildDashboardSnapshot is null without a bot, degrades per-field otherwise
 	assert.deepEqual(snap.vendys, []);
 });
 
-test("server block converts wipeTime seconds to ms", () => {
+test("server block converts wipeTime seconds to ms and carries the queue", () => {
 	const snap = buildDashboardSnapshot({ serverInfo: serverInfo() }, NOW);
 	assert.deepEqual(snap.server, {
 		name: "Test Server",
@@ -46,8 +47,99 @@ test("server block converts wipeTime seconds to ms", () => {
 		wipeTime: 1_752_000_000_000,
 		players: 143,
 		maxPlayers: 200,
+		queuedPlayers: 6,
 	});
 	assert.equal(snap.mapVersion, "1387371408:4250:1752000000");
+});
+
+test("time/switches/tcs are null before the lazy caches ever filled", () => {
+	const snap = buildDashboardSnapshot({ serverInfo: serverInfo() }, NOW);
+	assert.equal(snap.time, null);
+	assert.equal(snap.switches, null);
+	assert.equal(snap.tcs, null);
+});
+
+test("switches keep only answering type-1 entities; unknown payload -> value null", () => {
+	const snap = buildDashboardSnapshot(
+		{
+			deviceStates: [
+				{ id: 101, name: "main door", type: 1, payload: { value: true }, notFound: false },
+				{ id: 102, name: "furnaces", type: 1, payload: { value: false }, notFound: false },
+				{ id: 103, name: "lagged", type: 1, payload: null, notFound: false },
+				{ id: 104, name: "alarm-104", type: 2, payload: { value: false }, notFound: false },
+				{ id: 105, name: "tc", type: 3, payload: { hasProtection: true }, notFound: false },
+				{ id: 106, name: "gone", type: 1, payload: { value: true }, notFound: true },
+			],
+		},
+		NOW,
+	);
+	assert.deepEqual(snap.switches, [
+		{ id: "101", name: "main door", value: true },
+		{ id: "102", name: "furnaces", value: false },
+		{ id: "103", name: "lagged", value: null },
+	]);
+});
+
+test("tcs sum upkeep materials across slots and null out an expired timer", () => {
+	const expirySecs = Math.floor(NOW / 1000) + 8 * 3600; // 8h left
+	const snap = buildDashboardSnapshot(
+		{
+			deviceStates: [
+				{
+					id: 201,
+					name: "main base",
+					type: 3,
+					notFound: false,
+					payload: {
+						hasProtection: true,
+						protectionExpiry: expirySecs,
+						items: [
+							{ itemId: -151838493, quantity: 1000 }, // wood
+							{ itemId: -151838493, quantity: 400 }, // wood, second slot
+							{ itemId: -2099697608, quantity: 800 }, // stone
+							{ itemId: 69511070, quantity: 3100 }, // frags
+							{ itemId: 12345, quantity: 9 }, // a tool — not upkeep
+						],
+					},
+				},
+				{
+					id: 202,
+					name: "decayed",
+					type: 3,
+					notFound: false,
+					payload: { hasProtection: true, protectionExpiry: 1, items: [] },
+				},
+				{ id: 203, name: "box monitor", type: 3, notFound: false, payload: { hasProtection: false } },
+			],
+		},
+		NOW,
+	);
+	assert.deepEqual(snap.tcs, [
+		{
+			id: "201",
+			name: "main base",
+			expiresAt: expirySecs * 1000,
+			materials: { wood: 1400, stone: 800, frags: 3100, hqm: 0 },
+		},
+		{
+			id: "202",
+			name: "decayed",
+			expiresAt: null,
+			materials: { wood: 0, stone: 0, frags: 0, hqm: 0 },
+		},
+	]);
+});
+
+test("time cache passes through as-is", () => {
+	const gameTime = {
+		time: 18.7,
+		sunrise: 7,
+		sunset: 19.5,
+		dayLengthMinutes: 60,
+		fetchedAt: NOW - 5000,
+	};
+	const snap = buildDashboardSnapshot({ gameTime }, NOW);
+	assert.deepEqual(snap.time, gameTime);
 });
 
 test("team members merge teamTimesState and normalize proto timestamps", () => {

@@ -69,6 +69,24 @@ public class BotController {
         return rustplusService.dashboardMapMeta(authentication, botId);
     }
 
+    // Live-dashboard actions: smart-switch toggle + team-chat send.
+    @PostMapping("/dashboard/toggle")
+    public ResponseEntity<String> dashboardToggle(Authentication authentication, @RequestParam String botId,
+                                                  @RequestBody java.util.Map<String, Object> body) {
+        Object entityId = body.get("entityId");
+        if (entityId == null) return ResponseEntity.badRequest().build();
+        return rustplusService.dashboardToggle(authentication, botId,
+                String.valueOf(entityId), Boolean.TRUE.equals(body.get("value")));
+    }
+
+    @PostMapping("/dashboard/say")
+    public ResponseEntity<String> dashboardSay(Authentication authentication, @RequestParam String botId,
+                                               @RequestBody java.util.Map<String, Object> body) {
+        Object message = body.get("message");
+        return rustplusService.dashboardSay(authentication, botId,
+                message == null ? null : String.valueOf(message));
+    }
+
     @GetMapping("/dashboard/mapImage")
     public ResponseEntity<byte[]> dashboardMapImage(Authentication authentication, @RequestParam String botId,
                                                     @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch) {

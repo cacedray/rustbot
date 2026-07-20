@@ -28,6 +28,7 @@ class DashboardStreamServiceTest {
 
     private BotRepository botRepository;
     private UserRepository userRepository;
+    private ChatLogService chatLogService;
     private RestTemplate restTemplate;
     private DashboardStreamService service;
 
@@ -37,11 +38,12 @@ class DashboardStreamServiceTest {
     void setUp() {
         botRepository = mock(BotRepository.class);
         userRepository = mock(UserRepository.class);
+        chatLogService = mock(ChatLogService.class);
         restTemplate = mock(RestTemplate.class);
         // Poll fetches answer "bot offline" so async pushes never explode.
         when(restTemplate.getForObject(anyString(), eq(String.class))).thenReturn("null");
-        service = new DashboardStreamService(botRepository, userRepository, restTemplate,
-                new BackendConfig.BotConfig("http://node:2266", "ws://node:7090/ws"));
+        service = new DashboardStreamService(botRepository, userRepository, chatLogService,
+                restTemplate, new BackendConfig.BotConfig("http://node:2266", "ws://node:7090/ws"));
     }
 
     private User user(String id, String... authorities) {
@@ -138,13 +140,17 @@ class DashboardStreamServiceTest {
     void envelopeShapes() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
 
-        String ok = service.buildEnvelope(BOT_ID, mapper.readTree("{\"now\":123}"), null);
+        String ok = service.buildEnvelope(BOT_ID, mapper.readTree("{\"now\":123}"), null, null);
         assertEquals("{\"type\":\"dashboard\",\"botId\":\"bot-1\",\"snapshot\":{\"now\":123}}", ok);
 
-        String offline = service.buildEnvelope(BOT_ID, null, "bot-offline");
+        String withChat = service.buildEnvelope(BOT_ID, mapper.readTree("{}"),
+                mapper.readTree("[{\"message\":\"hi\"}]"), null);
+        assertTrue(withChat.contains("\"chat\":[{\"message\":\"hi\"}]"));
+
+        String offline = service.buildEnvelope(BOT_ID, null, null, "bot-offline");
         assertEquals("{\"type\":\"dashboard\",\"botId\":\"bot-1\",\"snapshot\":null,\"error\":\"bot-offline\"}", offline);
 
-        String unreachable = service.buildEnvelope(BOT_ID, null, "node-unreachable");
+        String unreachable = service.buildEnvelope(BOT_ID, null, null, "node-unreachable");
         assertTrue(unreachable.contains("\"error\":\"node-unreachable\""));
     }
 

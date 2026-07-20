@@ -115,6 +115,17 @@ class RustPlusBot {
 	// panel kick, the tracker's backend reload) used to be untracked, so they outlived
 	// stop() and fired into a torn-down instance.
 	timers = new Set();
+	// --- Live-dashboard lazy caches (web /servers page) ---
+	// Refreshed ONLY from getDashboardSnapshot reads — i.e. while a web viewer
+	// is actually watching — and at most once per interval, so an idle bot pays
+	// zero extra Rust+ tokens and a watched one pays ~1/min (time) + ~N/min
+	// (device scan, N = paired devices).
+	gameTime = null; // { time, sunrise, sunset, dayLengthMinutes, fetchedAt }
+	gameTimeFetchedAt = 0;
+	gameTimeInflight = false;
+	deviceStates = null; // scanDevices() result: [{id,name,payload,type,notFound}]
+	deviceStatesFetchedAt = 0;
+	deviceScanInflight = false;
 
 	constructor(
 		botId,
@@ -1791,6 +1802,9 @@ class RustPlusBot {
 		const payload = response.entityInfo && response.entityInfo.payload;
 		return {
 			payload: payload || null,
+			// AppEntityType: 1 Switch, 2 Alarm, 3 StorageMonitor (dashboard panels
+			// split switch rows from TC-monitor rows by this).
+			type: (response.entityInfo && response.entityInfo.type) || null,
 			notFound: !!(response.error && response.error.error === "not_found"),
 		};
 	}
@@ -1809,8 +1823,8 @@ class RustPlusBot {
 		if (!devices) return null;
 		return Promise.all(
 			Object.keys(devices).map(async (id) => {
-				const { payload, notFound } = await this.entityInfoOnce(id);
-				return { id, name: devices[id], payload, notFound };
+				const { payload, type, notFound } = await this.entityInfoOnce(id);
+				return { id, name: devices[id], payload, type, notFound };
 			}),
 		);
 	}
@@ -1877,6 +1891,81 @@ class RustPlusBot {
 		this.sendTeamMessage(
 			found.name + " - " + upkeepMessage(payload, (iid) => this.getItemNameById(iid)),
 		);
+	}
+
+	// --- Live-dashboard lazy refresh + web actions ---
+	static DASHBOARD_TIME_MS = 60 * 1000; // getTime while watched: 1 token/min
+	static DASHBOARD_DEVICES_MS = 60 * 1000; // device scan while watched: N tokens/min
+
+	// Fire-and-forget: called from every getDashboardSnapshot read. The read
+	// itself stays synchronous and zero-cost — fresh data lands in the caches
+	// for a LATER push (at the 2s push cadence the lag is invisible). Stamps
+	// fetchedAt even on failure so a broken call can't turn into a hammer.
+	maybeRefreshDashboardState() {
+		if (
+			this.stopped ||
+			!this.rustplus ||
+			!this.rustplus.websocket ||
+			!this.rustplus.isConnected()
+		) {
+			return;
+		}
+		const now = Date.now();
+		if (
+			!this.gameTimeInflight &&
+			now - this.gameTimeFetchedAt > RustPlusBot.DASHBOARD_TIME_MS
+		) {
+			this.gameTimeInflight = true;
+			this.rpRequest((cb) => this.rustplus.getTime(cb)).then((msg) => {
+				this.gameTimeInflight = false;
+				this.gameTimeFetchedAt = Date.now();
+				const t = msg && msg.response && msg.response.time;
+				if (t) {
+					this.gameTime = {
+						time: t.time,
+						sunrise: t.sunrise,
+						sunset: t.sunset,
+						dayLengthMinutes: t.dayLengthMinutes,
+						fetchedAt: Date.now(),
+					};
+				}
+			});
+		}
+		if (
+			!this.deviceScanInflight &&
+			now - this.deviceStatesFetchedAt > RustPlusBot.DASHBOARD_DEVICES_MS
+		) {
+			this.deviceScanInflight = true;
+			this.scanDevices()
+				.then((scans) => {
+					this.deviceScanInflight = false;
+					this.deviceStatesFetchedAt = Date.now();
+					if (scans) this.deviceStates = scans;
+				})
+				.catch(() => {
+					this.deviceScanInflight = false;
+					this.deviceStatesFetchedAt = Date.now();
+				});
+		}
+	}
+
+	// Web dashboard switch toggle — silent (no team-chat line, unlike !toggle).
+	// The cache is updated on success so the next 2s push confirms the flip
+	// without waiting out the 60s scan interval.
+	async setDeviceValueFromWeb(deviceId, value) {
+		if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
+			return false;
+		}
+		const resp = await this.rpRequest((cb) =>
+			this.rustplus.setEntityValue(deviceId, !!value, cb),
+		);
+		const err = resp && resp.response && resp.response.error;
+		const ok = !!resp && !err;
+		if (ok && this.deviceStates) {
+			const dev = this.deviceStates.find((d) => String(d.id) === String(deviceId));
+			if (dev && dev.payload) dev.payload.value = !!value;
+		}
+		return ok;
 	}
 
 	startDeviceMaintenance() {

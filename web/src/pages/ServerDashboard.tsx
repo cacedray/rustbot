@@ -9,6 +9,7 @@ import {
   unsubscribeDashboard,
 } from "../backendConnection/websocket";
 import {
+  DashboardChatRow,
   MapMeta,
   fetchMapImage,
   getMapMeta,
@@ -16,8 +17,11 @@ import {
 import LiveMap, { MapMarkerItem, MarkerLayerSpec } from "../components/dashboard/LiveMap";
 import TeamRoster from "../components/dashboard/TeamRoster";
 import EventStatus from "../components/dashboard/EventStatus";
+import SmartSwitches from "../components/dashboard/SmartSwitches";
+import TcUpkeep from "../components/dashboard/TcUpkeep";
+import CommandLog from "../components/dashboard/CommandLog";
 import { isHiddenMonument, monumentName } from "../utils/monumentNames";
-import { positionLabel } from "../utils/mapMath";
+import { duskNote, fmtGameClock, gameHourNow, positionLabel } from "../utils/mapMath";
 
 // Per-server live view, rebuilt to the design handoff (scratchpad
 // dashboard-design/design_handoff_rustbot_dashboard): scoped .lv-* skin
@@ -65,52 +69,6 @@ const identSub = (
   return parts.join(" · ");
 };
 
-const SmartSwitchesPanel = () => (
-  <section className="lv-panel">
-    <div className="lv-panel-head">
-      <span className="lv-panel-title">Smart Switches</span>
-    </div>
-    <p className="lv-empty">
-      Pair a smart switch in game, then <code>!add &lt;name&gt;</code>. Live state and
-      toggles land in this panel soon.
-    </p>
-  </section>
-);
-
-const TcUpkeepPanel = () => (
-  <section className="lv-panel">
-    <div className="lv-panel-head">
-      <span className="lv-panel-title">TC Upkeep</span>
-    </div>
-    <p className="lv-empty">
-      Pair a TC storage monitor to track upkeep here. Timers and material stock land in
-      this panel soon.
-    </p>
-  </section>
-);
-
-const CommandLogPanel = () => (
-  <section className="lv-panel">
-    <div className="lv-panel-head">
-      <span className="lv-panel-title">Command Log</span>
-      <span className="lv-panel-meta">team chat · in-game</span>
-    </div>
-    <p className="lv-empty">The live team-chat feed lands here soon.</p>
-    <div className="lv-chat-input">
-      <input
-        type="text"
-        placeholder="Send to team chat… commands start with !"
-        aria-label="Send to team chat"
-        disabled
-        title="coming soon"
-      />
-      <button type="button" className="lv-send-btn" disabled title="coming soon">
-        SEND
-      </button>
-    </div>
-  </section>
-);
-
 const ServerDashboard = () => {
   const { botId } = useParams<{ botId: string }>();
   const { token, user } = useAuth();
@@ -118,6 +76,7 @@ const ServerDashboard = () => {
   const navigate = useNavigate();
 
   const [push, setPush] = useState<DashboardPush | null>(null);
+  const [chatRows, setChatRows] = useState<DashboardChatRow[] | null>(null);
   const [lastPushAt, setLastPushAt] = useState<number | null>(null);
   const [meta, setMeta] = useState<MapMeta | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -135,6 +94,8 @@ const ServerDashboard = () => {
         return;
       }
       setPush(msg);
+      // chat may be absent on a backend Mongo blip — keep the last good rows.
+      if (msg.chat) setChatRows(msg.chat);
       setLastPushAt(Date.now());
     });
     return () => unsubscribeDashboard(botId);
@@ -301,8 +262,20 @@ const ServerDashboard = () => {
     : "—";
   const players = snapshot?.server?.players ?? null;
   const maxPlayers = snapshot?.server?.maxPlayers ?? null;
+  const queued = snapshot?.server?.queuedPlayers ?? 0;
   const popPct =
     players !== null && maxPlayers ? Math.min(100, Math.round((players / maxPlayers) * 100)) : 0;
+
+  // MAP header meta: in-game clock + dusk/dawn once the time cache filled;
+  // status text until then / while degraded.
+  const liveState = push?.error ? "offline" : stale || !push ? "…" : "live";
+  const gameTime = snapshot?.time ?? null;
+  const mapHeadMeta =
+    gameTime && liveState === "live"
+      ? `${fmtGameClock(gameHourNow(gameTime, now))} · ${duskNote(gameTime, gameHourNow(gameTime, now))}`
+      : `${mapSize ?? "—"} · ${liveState}`;
+
+  const actionsDisabled = !push || !!push.error || stale;
 
   const chip = (key: keyof LayerPrefs, label: string) => (
     <button
@@ -338,6 +311,7 @@ const ServerDashboard = () => {
             <div className="lv-pop-bar">
               <div className="lv-pop-fill" style={{ width: `${popPct}%` }} />
             </div>
+            {queued > 0 && <span className="lv-pop-queue">+{queued} queue</span>}
           </div>
         )}
         <div className={`lv-socket ${socket.cls}`}>
@@ -374,9 +348,7 @@ const ServerDashboard = () => {
           <section className="lv-panel">
             <div className="lv-panel-head">
               <span className="lv-panel-title">Map</span>
-              <span className="lv-panel-meta">
-                {mapSize ?? "—"} · {push?.error ? "offline" : stale || !push ? "…" : "live"}
-              </span>
+              <span className="lv-panel-meta">{mapHeadMeta}</span>
             </div>
             <div className="lv-map-canvas">
               <LiveMap
@@ -397,12 +369,33 @@ const ServerDashboard = () => {
           </section>
 
           <div className="lv-rail">
-            <SmartSwitchesPanel />
-            <TcUpkeepPanel />
+            <section className="lv-panel">
+              <div className="lv-panel-head">
+                <span className="lv-panel-title">Smart Switches</span>
+              </div>
+              <SmartSwitches
+                switches={snapshot?.switches ?? null}
+                botId={botId}
+                token={token}
+                disabled={actionsDisabled}
+              />
+            </section>
+            <section className="lv-panel">
+              <div className="lv-panel-head">
+                <span className="lv-panel-title">TC Upkeep</span>
+              </div>
+              <TcUpkeep tcs={snapshot?.tcs ?? null} now={now} />
+            </section>
           </div>
         </div>
 
-        <CommandLogPanel />
+        <section className="lv-panel">
+          <div className="lv-panel-head">
+            <span className="lv-panel-title">Command Log</span>
+            <span className="lv-panel-meta">team chat · in-game</span>
+          </div>
+          <CommandLog rows={chatRows} botId={botId} token={token} disabled={actionsDisabled} />
+        </section>
       </main>
     </div>
   );

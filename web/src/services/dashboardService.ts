@@ -71,6 +71,42 @@ export interface DashboardServerInfo {
   wipeTime: number | null;
   players: number;
   maxPlayers: number;
+  queuedPlayers: number;
+}
+
+// In-game clock cache (node-bot refreshes it every ~60s while watched). The
+// client extrapolates between pushes: elapsed = snapshot.now - fetchedAt
+// (both node-side clocks — immune to client skew).
+export interface GameTimeInfo {
+  time: number; // in-game hour [0, 24)
+  sunrise: number;
+  sunset: number;
+  dayLengthMinutes: number; // real minutes per in-game day
+  fetchedAt: number;
+}
+
+export interface DashboardSwitch {
+  id: string;
+  name: string;
+  value: boolean | null; // null = entity didn't answer the last scan
+}
+
+export interface DashboardTc {
+  id: string;
+  name: string;
+  expiresAt: number | null; // null = upkeep expired
+  materials: { wood: number; stone: number; frags: number; hqm: number };
+}
+
+// One transcript row riding the /ws envelope (backend chat_logs; the raw
+// stream ObjectMapper serializes Date as epoch ms, unlike the admin REST API).
+export interface DashboardChatRow {
+  id: string;
+  kind: "player" | "bot" | "discord" | "system" | "web";
+  sender: string | null;
+  steamId: string | null;
+  message: string;
+  createdAt: number;
 }
 
 // One /ws push frame's payload (node-bot gm/dashboardSnapshot.js). Sub-fields
@@ -82,6 +118,9 @@ export interface DashboardSnapshot {
   team: DashboardTeam | null;
   events: DashboardEvents | null;
   vendys: DashboardVendy[];
+  time: GameTimeInfo | null;
+  switches: DashboardSwitch[] | null; // null = no device scan yet
+  tcs: DashboardTc[] | null;
 }
 
 export interface MapMonument {
@@ -110,6 +149,51 @@ export const getMapMeta = async (botId: string, token: TOKEN): Promise<MapMeta |
   } catch (err) {
     console.error("GET mapMeta failed:", err);
     return null;
+  }
+};
+
+// Smart-switch toggle: optimistic UI on the caller side; the node updates its
+// cache on success so the next 2s push confirms.
+export const toggleSwitch = async (
+  botId: string,
+  entityId: string,
+  value: boolean,
+  token: TOKEN,
+): Promise<boolean> => {
+  try {
+    const res = await authedFetch(`/bots/dashboard/toggle?botId=${botId}`, token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entityId, value }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return data?.success === true;
+  } catch (err) {
+    console.error("toggle failed:", err);
+    return false;
+  }
+};
+
+// Send to team chat. "!commands" dispatch like Discord input; the backend
+// stamps the authenticated username as sender.
+export const sendTeamChat = async (
+  botId: string,
+  message: string,
+  token: TOKEN,
+): Promise<boolean> => {
+  try {
+    const res = await authedFetch(`/bots/dashboard/say?botId=${botId}`, token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return data?.success === true;
+  } catch (err) {
+    console.error("chat send failed:", err);
+    return false;
   }
 };
 

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import nrck.rustplusBackend.BackendConfig;
+import nrck.rustplusBackend.model.ChatLog;
 import nrck.rustplusBackend.model.User;
 import nrck.rustplusBackend.repo.BotRepository;
 import nrck.rustplusBackend.repo.UserRepository;
@@ -14,6 +15,7 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,9 +41,13 @@ public class DashboardStreamService {
 
     private static final Logger log = LoggerFactory.getLogger(DashboardStreamService.class);
     static final long POLL_MS = 2000;
+    // Chat rows attached to every envelope — enough for the Command Log panel;
+    // history/paging stays an admin feature.
+    static final int CHAT_ROWS = 30;
 
     private final BotRepository botRepository;
     private final UserRepository userRepository;
+    private final ChatLogService chatLogService;
     private final RestTemplate restTemplate;
     private final BackendConfig.BotConfig botConfig;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -55,9 +61,11 @@ public class DashboardStreamService {
     private ScheduledFuture<?> pollTask; // guarded by this
 
     public DashboardStreamService(BotRepository botRepository, UserRepository userRepository,
-                                  RestTemplate restTemplate, BackendConfig.BotConfig botConfig) {
+                                  ChatLogService chatLogService, RestTemplate restTemplate,
+                                  BackendConfig.BotConfig botConfig) {
         this.botRepository = botRepository;
         this.userRepository = userRepository;
+        this.chatLogService = chatLogService;
         this.restTemplate = restTemplate;
         this.botConfig = botConfig;
     }
@@ -65,7 +73,7 @@ public class DashboardStreamService {
     public void subscribe(WebSocketSession session, String username, String botId) {
         if (botId == null || botId.isBlank()) return;
         if (!hasDashboardAccess(username, botId)) {
-            send(session, buildEnvelope(botId, null, "forbidden"));
+            send(session, buildEnvelope(botId, null, null, "forbidden"));
             return;
         }
         subscribersByBot.computeIfAbsent(botId, k -> ConcurrentHashMap.newKeySet()).add(session);
@@ -144,12 +152,12 @@ public class DashboardStreamService {
             // node answers JSON null while the bot isn't running.
             JsonNode snapshot = body == null ? null : objectMapper.readTree(body);
             if (snapshot == null || snapshot.isNull()) {
-                envelope = buildEnvelope(botId, null, "bot-offline");
+                envelope = buildEnvelope(botId, null, recentChat(botId), "bot-offline");
             } else {
-                envelope = buildEnvelope(botId, snapshot, null);
+                envelope = buildEnvelope(botId, snapshot, recentChat(botId), null);
             }
         } catch (Exception ex) {
-            envelope = buildEnvelope(botId, null, "node-unreachable");
+            envelope = buildEnvelope(botId, null, null, "node-unreachable");
         }
         for (WebSocketSession session : targets) {
             if (!send(session, envelope)) {
@@ -159,11 +167,23 @@ public class DashboardStreamService {
         }
     }
 
-    String buildEnvelope(String botId, JsonNode snapshot, String error) {
+    // Recent transcript rows for the Command Log panel. Best-effort: a Mongo
+    // blip must not kill the push (the client just keeps its current rows).
+    private JsonNode recentChat(String botId) {
+        try {
+            List<ChatLog> rows = chatLogService.recent(botId, CHAT_ROWS, null).getBody();
+            return rows == null ? null : objectMapper.valueToTree(rows);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    String buildEnvelope(String botId, JsonNode snapshot, JsonNode chat, String error) {
         ObjectNode node = objectMapper.createObjectNode();
         node.put("type", "dashboard");
         node.put("botId", botId);
         if (snapshot == null) node.putNull("snapshot"); else node.set("snapshot", snapshot);
+        if (chat != null) node.set("chat", chat);
         if (error != null) node.put("error", error);
         return node.toString();
     }

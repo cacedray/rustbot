@@ -25,6 +25,7 @@ import org.springframework.web.client.RestTemplate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executors;
@@ -463,6 +464,47 @@ public class RustPlusService {
     private static void copyHeader(HttpHeaders from, HttpHeaders to, String name) {
         String value = from.getFirst(name);
         if (value != null) to.set(name, value);
+    }
+
+    // Web dashboard smart-switch toggle: silent setEntityValue on the node
+    // side (no team-chat line, unlike the in-game !toggle).
+    public ResponseEntity<String> dashboardToggle(Authentication auth, String botId, String entityId, boolean value) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            try {
+                String body = restTemplate.postForObject(
+                        botConfig.REST_URL() + "/bots/toggleDevice",
+                        Map.of("botId", botId, "entityId", entityId, "value", value),
+                        String.class);
+                return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
+            } catch (Exception e) {
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"node-bot unreachable\"}");
+            }
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    // Web dashboard chat input → node-bot: "!commands" dispatch like Discord
+    // input, plain text relays into team chat as "<user>: <text>". The sender
+    // is ALWAYS the authenticated username — never client-supplied.
+    public ResponseEntity<String> dashboardSay(Authentication auth, String botId, String message) {
+        if (message == null || message.isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+        UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            try {
+                String body = restTemplate.postForObject(
+                        botConfig.REST_URL() + "/bots/webChat",
+                        Map.of("botId", botId, "sender", usrDetails.getUsername(), "message", message),
+                        String.class);
+                return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
+            } catch (Exception e) {
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"node-bot unreachable\"}");
+            }
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     //Update All

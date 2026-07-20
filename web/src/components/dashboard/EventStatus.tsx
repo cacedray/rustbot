@@ -69,8 +69,6 @@ const EventStatus: React.FC<EventStatusProps> = ({ events, mapSize, now }) => {
     events.deepsea.open
       ? { label: "Deepsea labs", detail: `open${grid(events.deepsea.marker)}`, state: "active", time: "LIVE" }
       : { label: "Deepsea labs", detail: "closed", state: "never", time: "—" },
-    // Airdrop detection isn't wired yet (crate markers unparsed) — honest "—".
-    { label: "Airdrop", detail: "no data yet", state: "never", time: "—" },
   ];
 
   return (

@@ -398,11 +398,42 @@ class BotManager {
 	}
 
 	// Live-dashboard reads (web "live map" page) — read-throughs of in-memory
-	// state, same zero-Rust+-traffic contract as getTeamSnapshot above.
+	// state, same zero-Rust+-traffic contract as getTeamSnapshot above. The
+	// read also KICKS the bot's lazy caches (game time, device scan) — that's
+	// the mechanism that scopes their Rust+ cost to "while somebody watches".
 	getDashboardSnapshot(botId) {
 		const bot = this.runningServers[botId];
 		if (!bot) return null;
+		try {
+			bot.maybeRefreshDashboardState();
+		} catch (err) {
+			/* cache refresh must never break the read */
+		}
 		return buildDashboardSnapshot(bot, Date.now());
+	}
+
+	// Web dashboard switch toggle (silent — no team-chat announcement).
+	async setDeviceValueFromWeb(botId, deviceId, value) {
+		const bot = this.runningServers[botId];
+		if (!bot) return false;
+		return bot.setDeviceValueFromWeb(deviceId, value);
+	}
+
+	// Web dashboard chat: a "!command" dispatches exactly like Discord input,
+	// anything else relays into team chat as "<user>: <text>". Both leave a
+	// transcript row (kind "web") like the Discord paths do.
+	webChat(botId, sender, message) {
+		const bot = this.runningServers[botId];
+		if (!bot) return false;
+		const text = String(message || "").trim();
+		if (!text) return false;
+		this.logChat(botId, { kind: "web", sender, steamId: null, message: text });
+		if (text.startsWith("!")) {
+			bot.RustCommandHandler.dispatch(text, sender);
+		} else {
+			bot.relayChatToGame(sender, text);
+		}
+		return true;
 	}
 
 	getMapMeta(botId) {

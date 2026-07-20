@@ -162,4 +162,5 @@ module.exports = {
 	upkeepHoursCompact,
 	upkeepSummaryLines,
 	diffUpkeepAlerts,
+	UPKEEP_MATERIAL_ORDER,
 };

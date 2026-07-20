@@ -1,5 +1,5 @@
 import { BotData } from "../types";
-import { DashboardSnapshot } from "../services/dashboardService";
+import { DashboardChatRow, DashboardSnapshot } from "../services/dashboardService";
 
 const wsURL = "/ws/ws";
 
@@ -28,6 +28,7 @@ export interface DashboardPush {
   type: "dashboard";
   botId: string;
   snapshot: DashboardSnapshot | null;
+  chat?: DashboardChatRow[]; // newest first; absent on backend Mongo blips
   error?: "bot-offline" | "node-unreachable" | "forbidden";
 }
 

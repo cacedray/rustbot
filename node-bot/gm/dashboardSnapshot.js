@@ -10,6 +10,14 @@
 // already ms but use 0 AND null interchangeably as "never" (lastHeli inits to
 // 0, lastCargo/lastLarge/lastSmall to null) — both normalize to null here.
 const { AFK_AFTER_MS } = require("../rustplus/teamTimes.js");
+const {
+	isToolCupboard,
+	UPKEEP_MATERIAL_ORDER,
+} = require("../rustplus/upkeep.js");
+
+// AppEntityType.Switch — dashboard switch rows are type-filtered so alarms
+// and storage monitors never grow a toggle.
+const ENTITY_TYPE_SWITCH = 1;
 
 // proto uint32 unix-seconds -> ms | null
 function secToMs(v) {
@@ -93,6 +101,46 @@ function eventsOf(feed) {
 	};
 }
 
+// Smart-switch rows from the lazy device scan (bot.deviceStates). Only
+// answering type-1 entities qualify — alarms/monitors never grow a toggle,
+// and a timed-out payload renders as unknown rather than guessed.
+function switchesOf(deviceStates) {
+	if (!deviceStates) return null; // no scan yet — panel shows its skeleton
+	return deviceStates
+		.filter((d) => d && !d.notFound && d.type === ENTITY_TYPE_SWITCH)
+		.map((d) => ({
+			id: String(d.id),
+			name: d.name,
+			value: d.payload ? !!d.payload.value : null,
+		}));
+}
+
+// TC-upkeep rows from the same scan: any answering monitor with protection.
+function tcsOf(deviceStates, now) {
+	if (!deviceStates) return null;
+	return deviceStates
+		.filter((d) => d && !d.notFound && isToolCupboard(d.payload))
+		.map((d) => {
+			const totals = new Map();
+			for (const i of d.payload.items || []) {
+				if (!i || !(Number(i.quantity) > 0)) continue;
+				const id = Number(i.itemId);
+				if (!UPKEEP_MATERIAL_ORDER.includes(id)) continue;
+				totals.set(id, (totals.get(id) || 0) + Number(i.quantity));
+			}
+			const [wood, stone, frags, hqm] = UPKEEP_MATERIAL_ORDER.map(
+				(id) => totals.get(id) || 0,
+			);
+			const expiresAt = secToMs(d.payload.protectionExpiry);
+			return {
+				id: String(d.id),
+				name: d.name,
+				expiresAt: expiresAt && expiresAt > now ? expiresAt : null, // null = expired
+				materials: { wood, stone, frags, hqm },
+			};
+		});
+}
+
 // Vending machines for the map layer. sellOrders are deliberately STRIPPED —
 // they dominate the payload (dozens of orders per shop) and the map only needs
 // dots; shop contents stay a !price/!find feature.
@@ -125,12 +173,19 @@ function buildDashboardSnapshot(bot, now) {
 					wipeTime: secToMs(info.wipeTime),
 					players: info.players || 0,
 					maxPlayers: info.maxPlayers || 0,
+					queuedPlayers: info.queuedPlayers || 0,
 				}
 			: null,
 		mapVersion: mapVersionOf(info),
 		team: teamOf(bot, now),
 		events: eventsOf(feed),
 		vendys: vendysOf(feed),
+		// In-game clock (lazy 60s getTime while watched). The client extrapolates
+		// between pushes from dayLengthMinutes + fetchedAt.
+		time: bot.gameTime || null,
+		// Lazy device scan (60s while watched): null = no scan yet.
+		switches: switchesOf(bot.deviceStates),
+		tcs: tcsOf(bot.deviceStates, now),
 	};
 }
 

@@ -103,6 +103,35 @@ module.exports = function (botManager) {
 		}
 	});
 
+	// Web dashboard switch toggle — silent setEntityValue, no chat line.
+	router.post("/toggleDevice", async (req, res) => {
+		const { botId, entityId, value } = req.body || {};
+		if (!botId || !entityId) {
+			return res.status(400).json({ error: "botId and entityId required" });
+		}
+		try {
+			const ok = await botManager.setDeviceValueFromWeb(botId, entityId, !!value);
+			res.json({ success: ok });
+		} catch (err) {
+			res.status(500).json({ error: "couldnt toggle device" });
+		}
+	});
+
+	// Web dashboard chat: "!commands" dispatch like Discord input, plain text
+	// relays into team chat as "<sender>: <text>".
+	router.post("/webChat", (req, res) => {
+		const { botId, sender, message } = req.body || {};
+		if (!botId || !message) {
+			return res.status(400).json({ error: "botId and message required" });
+		}
+		try {
+			const ok = botManager.webChat(botId, sender || "web", message);
+			res.json({ success: ok });
+		} catch (err) {
+			res.status(500).json({ error: "couldnt send chat" });
+		}
+	});
+
 	router.get("/running", (req, res) => {
 		try {
 			res.json(botManager.getStatus());

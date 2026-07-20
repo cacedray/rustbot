@@ -1412,6 +1412,8 @@
 
 .lv-pop-fill { height: 100%; background: var(--lv-ok); }
 
+.lv-pop-queue { color: var(--lv-fg3); }
+
 .lv-socket {
   display: flex;
   align-items: center;
@@ -1925,6 +1927,7 @@
 .lv-tc-time { font-family: var(--lv-mono); font-size: 12px; flex: none; }
 .lv-tc-time.ok { color: var(--lv-ok); }
 .lv-tc-time.warn { color: var(--lv-warn); }
+.lv-tc-time.expired { color: var(--lv-danger-b); }
 
 .lv-tc-bar { height: 4px; background: var(--lv-line); margin-top: 6px; }
 .lv-tc-fill { height: 100%; background: var(--lv-ok); }
@@ -1945,6 +1948,8 @@
   padding: 6px 14px 4px;
   font-family: var(--lv-mono);
   font-size: 12px;
+  max-height: 280px;
+  overflow-y: auto;
 }
 
 .lv-chat-row {
@@ -1957,6 +1962,7 @@
 .lv-chat-row:last-child { border-bottom: 0; }
 .lv-chat-time { color: var(--lv-fg3); flex: none; width: 44px; }
 .lv-chat-player { color: var(--lv-ok); flex: none; }
+.lv-chat-player.bot { color: var(--lv-fg3); }
 .lv-chat-cmd { color: var(--lv-warn); flex: none; }
 
 .lv-chat-resp {
@@ -1967,6 +1973,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.lv-chat-resp.player-msg { color: var(--lv-fg); }
+.lv-chat-resp.cmd { color: var(--lv-warn); }
 
 .lv-chat-input {
   display: flex;
