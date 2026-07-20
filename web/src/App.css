@@ -1382,6 +1382,29 @@
   -webkit-user-drag: none;
 }
 
+/* In-game grid overlay: SVG in world units over the playable square. Lines
+   stay hairline at any zoom (non-scaling-stroke); labels scale with the map,
+   so they fade into texture at full view and read clearly zoomed in. */
+.live-grid {
+  position: absolute;
+  pointer-events: none;
+}
+
+.live-grid-lines line {
+  stroke: rgba(0, 0, 0, 0.35);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.live-grid-labels text {
+  font-family: inherit;
+  font-size: 30px; /* world units via viewBox — scales with zoom */
+  fill: rgba(255, 255, 255, 0.5);
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 3px;
+}
+
 .live-map-pending {
   position: absolute;
   inset: 0;

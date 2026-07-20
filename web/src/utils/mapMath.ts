@@ -38,18 +38,17 @@ export const imageToWorld = (px: number, py: number, meta: MapMeta): WorldPoint 
 // Port of node-bot/rustplus/mapCoords.js (keep in sync — grid labels must
 // match the bot's chat announcements). Rust grids are always 150x150 world
 // units; row 0 is the BOTTOM of the map, grid numbers count down from the top.
-const CELL_SIZE = 150;
+export const CELL_SIZE = 150;
+
+// Column letter: A..Z, then AA, AB, ... (same continuation rule as the bot).
+export const gridColumnLetter = (col: number): string =>
+  (col > 25 ? "A" : "") + String.fromCharCode(65 + (col % 26));
 
 export const gridRef = (x: number, y: number, mapSize: number): string => {
   const col = Math.floor(x / CELL_SIZE);
   const row = Math.floor(y / CELL_SIZE);
-
-  let letter = "";
-  if (col > 25) letter += "A";
-  letter += String.fromCharCode(65 + (col % 26));
-
   const grids = Math.floor(mapSize / CELL_SIZE);
-  return `${letter}${grids - 1 - row}`;
+  return `${gridColumnLetter(col)}${grids - 1 - row}`;
 };
 
 // "G12" inside the playable square, "Top Left" style outside it (cargo on the

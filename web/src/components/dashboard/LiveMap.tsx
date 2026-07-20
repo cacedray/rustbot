@@ -1,6 +1,12 @@
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { MapMeta } from "../../services/dashboardService";
-import { imageToWorld, worldToImage, WorldPoint } from "../../utils/mapMath";
+import {
+  CELL_SIZE,
+  gridColumnLetter,
+  imageToWorld,
+  worldToImage,
+  WorldPoint,
+} from "../../utils/mapMath";
 
 // The interactive server map: pan/zoom container (CSS transform, no lib) with
 // the map JPEG as base layer and absolutely-positioned DOM markers on top.
@@ -34,6 +40,7 @@ interface LiveMapProps {
   imageUrl: string | null;
   meta: MapMeta | null;
   layers: MarkerLayerSpec[];
+  showGrid?: boolean;
   dimmed?: boolean; // bot offline — keep the last picture but mute it
   onMapClick?: (world: WorldPoint) => void;
 }
@@ -41,7 +48,58 @@ interface LiveMapProps {
 const MAX_ZOOM_OVER_FIT = 8;
 const CLICK_SLOP_PX = 4;
 
-const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, dimmed, onMapClick }) => {
+// The in-game grid, drawn once per map as a single SVG over the playable
+// square. viewBox is in WORLD units (y flipped when emitting coords), so
+// lines/labels are laid out with the same numbers gridRef uses — the "G12" in
+// a cell corner is exactly what the bot announces for that cell. Labels scale
+// WITH the map: near-invisible at full view, readable once zoomed — no
+// per-frame work.
+const GridOverlay: React.FC<{ meta: MapMeta }> = ({ meta }) => {
+  const { mapSize, oceanMargin, imageWidth, imageHeight } = meta;
+  const content = useMemo(() => {
+    const grids = Math.floor(mapSize / CELL_SIZE);
+    const lines: React.ReactNode[] = [];
+    const labels: React.ReactNode[] = [];
+    for (let k = 0; k * CELL_SIZE <= mapSize; k++) {
+      const at = k * CELL_SIZE;
+      lines.push(
+        <line key={`v${k}`} x1={at} y1={0} x2={at} y2={mapSize} />,
+        <line key={`h${k}`} x1={0} y1={mapSize - at} x2={mapSize} y2={mapSize - at} />,
+      );
+    }
+    for (let col = 0; col < grids; col++) {
+      const letter = gridColumnLetter(col);
+      for (let n = 0; n < grids; n++) {
+        // Cell number n (0 at the TOP) spans world y [(grids-1-n)*150, (grids-n)*150].
+        const topWorldY = (grids - n) * CELL_SIZE;
+        labels.push(
+          <text key={`${col}:${n}`} x={col * CELL_SIZE + 10} y={mapSize - topWorldY + 34}>
+            {letter}
+            {n}
+          </text>,
+        );
+      }
+    }
+    return { lines, labels };
+  }, [mapSize]);
+
+  return (
+    <svg
+      className="live-grid"
+      style={{ left: oceanMargin, top: oceanMargin }}
+      width={imageWidth - 2 * oceanMargin}
+      height={imageHeight - 2 * oceanMargin}
+      viewBox={`0 0 ${mapSize} ${mapSize}`}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <g className="live-grid-lines">{content.lines}</g>
+      <g className="live-grid-labels">{content.labels}</g>
+    </svg>
+  );
+};
+
+const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dimmed, onMapClick }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   // Pan/zoom lives OUTSIDE React state: mousemove/wheel write the transform
@@ -176,6 +234,7 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, dimmed, onMap
             alt="server map"
             draggable={false}
           />
+          {showGrid && <GridOverlay meta={meta} />}
           {layers.map((layer) =>
             !layer.visible
               ? null

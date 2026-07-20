@@ -31,14 +31,19 @@ const STALE_AFTER_MS = 10000;
 interface LayerPrefs {
   monuments: boolean;
   vendys: boolean;
+  grid: boolean;
 }
 
 const loadLayerPrefs = (): LayerPrefs => {
   try {
     const parsed = JSON.parse(localStorage.getItem("dash.layers") ?? "");
-    return { monuments: parsed.monuments !== false, vendys: parsed.vendys === true };
+    return {
+      monuments: parsed.monuments !== false,
+      vendys: parsed.vendys === true,
+      grid: parsed.grid !== false,
+    };
   } catch {
-    return { monuments: true, vendys: false };
+    return { monuments: true, vendys: false, grid: true };
   }
 };
 
@@ -244,10 +249,19 @@ const ServerDashboard = () => {
             imageUrl={imageUrl}
             meta={meta}
             layers={layers}
+            showGrid={layerPrefs.grid}
             dimmed={push?.error === "bot-offline"}
           />
           {banner && <div className="live-banner">{banner}</div>}
           <div className="live-layer-toggles">
+            <label>
+              <input
+                type="checkbox"
+                checked={layerPrefs.grid}
+                onChange={(e) => setLayerPrefs((p) => ({ ...p, grid: e.target.checked }))}
+              />
+              grid
+            </label>
             <label>
               <input
                 type="checkbox"
