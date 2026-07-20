@@ -54,6 +54,55 @@ module.exports = function (botManager) {
 		}
 	});
 
+	// Live-dashboard snapshot (backend DashboardStreamService polls this every
+	// 2s while a web viewer is subscribed) — read-through of in-memory state,
+	// no Rust+ traffic. Body is null while the bot is down; null sub-fields
+	// while its polls haven't landed yet.
+	router.get("/dashboard", (req, res) => {
+		const { botId } = req.query;
+		if (!botId) return res.status(400).json({ error: "botId required" });
+		try {
+			res.json(botManager.getDashboardSnapshot(botId));
+		} catch (err) {
+			res.status(500).json({ error: "couldnt read dashboard state" });
+		}
+	});
+
+	// Map geometry + monuments for the web map renderer — fetched once per
+	// page load and re-fetched after a wipe. null while feed.map is pending.
+	router.get("/mapMeta", (req, res) => {
+		const { botId } = req.query;
+		if (!botId) return res.status(400).json({ error: "botId required" });
+		try {
+			res.json(botManager.getMapMeta(botId));
+		} catch (err) {
+			res.status(500).json({ error: "couldnt read map meta" });
+		}
+	});
+
+	// The server's map JPEG (~1MB) from the retained getMap response. ETag is
+	// the wipe fingerprint, so a page refresh answers 304 instead of shipping
+	// the body again; a wipe changes the tag and busts every cache downstream.
+	router.get("/mapImage", (req, res) => {
+		const { botId } = req.query;
+		if (!botId) return res.status(400).json({ error: "botId required" });
+		try {
+			const image = botManager.getMapImage(botId);
+			if (!image) {
+				return res.status(404).json({ error: "map not available yet" });
+			}
+			const etag = `"${image.mapVersion}"`;
+			res.set("ETag", etag);
+			res.set("Cache-Control", "private, max-age=31536000, immutable");
+			if (req.headers["if-none-match"] === etag) {
+				return res.status(304).end();
+			}
+			res.type("image/jpeg").send(image.jpg);
+		} catch (err) {
+			res.status(500).json({ error: "couldnt read map image" });
+		}
+	});
+
 	router.get("/running", (req, res) => {
 		try {
 			res.json(botManager.getStatus());

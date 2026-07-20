@@ -1281,3 +1281,374 @@
     padding-right: 12px;
   }
 }
+
+
+/* ============================================================
+   Live server dashboard (/servers/:botId) — full-viewport page:
+   map pane left, roster/events sidebar right. Second-monitor use,
+   so the page itself never scrolls; the sidebar does.
+   ============================================================ */
+
+.live-content {
+  height: 100vh;
+  overflow: hidden;
+}
+
+.live-title {
+  font-size: var(--fs-md);
+  color: var(--text-primary);
+  font-weight: 600;
+  margin-left: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-pop {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.live-page {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 340px;
+}
+
+.live-map-pane {
+  position: relative;
+  min-width: 0;
+  background: var(--bg-page);
+  overflow: hidden;
+}
+
+.live-side {
+  border-left: 1px solid var(--border);
+  background: var(--bg-header);
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.live-side-title {
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.live-empty {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  margin: 0;
+}
+
+/* --- map viewport / world ----------------------------------- */
+
+.live-map-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.live-map-viewport:active {
+  cursor: grabbing;
+}
+
+.live-map-viewport.dimmed {
+  opacity: 0.35;
+}
+
+.live-map-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  --marker-scale: 1;
+}
+
+.live-map-img {
+  display: block;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.live-map-pending {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.live-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 6px 14px;
+  font-size: var(--fs-sm);
+  color: var(--text-body);
+  pointer-events: none;
+}
+
+.live-layer-toggles {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  display: flex;
+  gap: 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 6px 10px;
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+.live-layer-toggles label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+/* --- map markers ---------------------------------------------
+   Counter-scaled by --marker-scale (set imperatively on the world
+   div) so dots and labels keep constant screen size at any zoom. */
+
+.mm {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(var(--marker-scale));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.mm-label {
+  font-size: 11px;
+  line-height: 1.1;
+  white-space: nowrap;
+  color: var(--text-primary);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 4px rgba(0, 0, 0, 0.7);
+  margin-top: 2px;
+}
+
+.mm-teammate::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ok);
+  border: 2px solid rgba(0, 0, 0, 0.6);
+  box-sizing: border-box;
+}
+
+.mm-teammate.dead::before {
+  background: var(--accent);
+}
+
+.mm-teammate.dead .mm-label::after {
+  content: " \2620";
+}
+
+.mm-event-heli::before,
+.mm-event-cargo::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: var(--warn);
+  border: 2px solid rgba(0, 0, 0, 0.6);
+  box-sizing: border-box;
+  animation: mm-pulse 1.6s ease-in-out infinite;
+}
+
+.mm-event-heli::before {
+  transform: rotate(45deg);
+}
+
+.mm-event-cargo::before {
+  border-radius: 3px;
+}
+
+.mm-monument {
+  pointer-events: none;
+}
+
+.mm-monument .mm-label {
+  color: var(--text-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.mm-vendy::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--discord);
+  border: 1px solid rgba(0, 0, 0, 0.6);
+  box-sizing: border-box;
+}
+
+@keyframes mm-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* --- sidebar: roster ----------------------------------------- */
+
+.live-roster {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.live-roster-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg-raised);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+
+.live-roster-row.offline {
+  opacity: 0.55;
+}
+
+.live-roster-name {
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-roster-tags {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.live-roster-time {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.live-roster-tags + .live-roster-time {
+  margin-left: 8px;
+}
+
+.live-tag {
+  font-size: var(--fs-xs);
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.live-tag.dead {
+  background: rgba(205, 65, 43, 0.18);
+  color: var(--accent);
+}
+
+.live-tag.afk {
+  background: rgba(217, 165, 61, 0.15);
+  color: var(--warn);
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-block;
+}
+
+.live-dot.on {
+  background: var(--ok);
+}
+
+.live-dot.off {
+  background: var(--text-faint);
+}
+
+.live-dot.pulse {
+  animation: mm-pulse 1.6s ease-in-out infinite;
+  margin-right: 6px;
+}
+
+/* --- sidebar: events ----------------------------------------- */
+
+.live-events {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.live-events td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.live-events tr:last-child td {
+  border-bottom: none;
+}
+
+.live-events-name {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.live-events-state {
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.live-events-state.active {
+  color: var(--ok);
+}
+
+/* --- bot table: live-map column ------------------------------ */
+
+.bt-map {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.bt-map-btn {
+  padding: 4px 10px;
+  font-size: var(--fs-xs);
+}
+
+@media (max-width: 900px) {
+  .live-page {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto;
+  }
+  .live-side {
+    border-left: none;
+    border-top: 1px solid var(--border);
+    max-height: 40vh;
+  }
+}

@@ -11,11 +11,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.ArrayList;
@@ -411,6 +415,54 @@ public class RustPlusService {
             botRepository.save(bot);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    // Live-dashboard map data, proxied from the node-bot's in-memory getMap
+    // response. User-facing (owner/shared/admin via hasBotAccessNew) — the
+    // per-tick snapshot deliberately has NO REST endpoint, it only travels over
+    // the /ws channel (DashboardStreamService).
+    public ResponseEntity<String> dashboardMapMeta(Authentication auth, String botId) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            try {
+                String body = restTemplate.getForObject(
+                        botConfig.REST_URL() + "/bots/mapMeta?botId=" + botId, String.class);
+                return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
+            } catch (Exception e) {
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"node-bot unreachable\"}");
+            }
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    // The ~1MB map JPEG. If-None-Match is forwarded so the node's ETag (the
+    // wipe fingerprint) can answer 304 end-to-end — a page refresh re-ships
+    // nothing until the map actually changes.
+    public ResponseEntity<byte[]> dashboardMapImage(Authentication auth, String botId, String ifNoneMatch) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            try {
+                HttpHeaders headers = new HttpHeaders();
+                if (ifNoneMatch != null) headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
+                ResponseEntity<byte[]> upstream = restTemplate.exchange(
+                        botConfig.REST_URL() + "/bots/mapImage?botId=" + botId,
+                        HttpMethod.GET, new HttpEntity<>(headers), byte[].class);
+                HttpHeaders out = new HttpHeaders();
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.CONTENT_TYPE);
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.ETAG);
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.CACHE_CONTROL);
+                return ResponseEntity.status(upstream.getStatusCode()).headers(out).body(upstream.getBody());
+            } catch (HttpClientErrorException e) {
+                // 404 = map not fetched yet (bot just started / just wiped).
+                return ResponseEntity.status(e.getStatusCode()).<byte[]>build();
+            } catch (Exception e) {
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY).<byte[]>build();
+            }
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    private static void copyHeader(HttpHeaders from, HttpHeaders to, String name) {
+        String value = from.getFirst(name);
+        if (value != null) to.set(name, value);
     }
 
     //Update All

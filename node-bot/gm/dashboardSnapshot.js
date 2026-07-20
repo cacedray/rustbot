@@ -1,0 +1,158 @@
+// Live-dashboard snapshot assembly (web "live map" page) — pure functions over
+// the in-memory state the existing polls already maintain (bot.teamInfo,
+// bot.teamTimesState, bot.serverInfo, feed.*). No I/O, no Rust+ calls; the
+// callers in BotManager are plain read-throughs, same contract as
+// getTeamSnapshot.
+//
+// Timestamp conventions in the OUTPUT: everything is epoch MILLISECONDS or
+// null ("never"). Inputs are mixed: proto uint32s (spawnTime/deathTime/
+// wipeTime) are unix SECONDS with 0 = never, while MarkerFeed timestamps are
+// already ms but use 0 AND null interchangeably as "never" (lastHeli inits to
+// 0, lastCargo/lastLarge/lastSmall to null) — both normalize to null here.
+const { AFK_AFTER_MS } = require("../rustplus/teamTimes.js");
+
+// proto uint32 unix-seconds -> ms | null
+function secToMs(v) {
+	const n = Number(v) || 0;
+	return n > 0 ? n * 1000 : null;
+}
+
+// already-ms feed timestamp (0/null = never) -> ms | null
+function msOrNull(v) {
+	const n = Number(v) || 0;
+	return n > 0 ? n : null;
+}
+
+function point(marker) {
+	return marker ? { x: marker.x, y: marker.y } : null;
+}
+
+// Identity of the CURRENT map: a wipe changes wipeTime (and usually seed), so
+// the web client compares this across snapshots to know when its cached map
+// image + monuments went stale. Raw seconds/ints — only ever compared, never
+// parsed.
+function mapVersionOf(serverInfo) {
+	if (!serverInfo || !serverInfo.mapSize || !serverInfo.wipeTime) return null;
+	const seed = serverInfo.seed != null ? serverInfo.seed : "?";
+	return `${seed}:${serverInfo.mapSize}:${serverInfo.wipeTime}`;
+}
+
+function teamOf(bot, now) {
+	const ti = bot.teamInfo;
+	if (!ti || !ti.members) return null;
+	const state = bot.teamTimesState || null;
+	return {
+		leaderSteamId: ti.leaderSteamId ? String(ti.leaderSteamId) : null,
+		members: ti.members.map((m) => {
+			const id = String(m.steamId);
+			const st = state ? state.get(id) : null;
+			const lastMovedAt = st && st.lastMovedAt != null ? st.lastMovedAt : null;
+			return {
+				steamId: id,
+				name: m.name,
+				x: m.x || 0,
+				y: m.y || 0,
+				isOnline: !!m.isOnline,
+				isAlive: !!m.isAlive,
+				spawnTime: secToMs(m.spawnTime),
+				deathTime: secToMs(m.deathTime),
+				onlineSince: st && st.onlineSince != null ? st.onlineSince : null,
+				lastMovedAt,
+				// Same rule as the !teamtimes announcer: only an online, alive
+				// member can be AFK (a corpse not moving carries no signal).
+				isAfk: !!(
+					m.isOnline &&
+					m.isAlive &&
+					lastMovedAt != null &&
+					now - lastMovedAt >= AFK_AFTER_MS
+				),
+			};
+		}),
+	};
+}
+
+function eventsOf(feed) {
+	if (!feed) return null;
+	return {
+		heli: {
+			active: point(feed.heliMarker),
+			lastSpawn: msOrNull(feed.lastHeli),
+			lastGone: msOrNull(feed.heliLeft),
+		},
+		cargo: {
+			active: point(feed.cargoMarker),
+			lastSpawn: msOrNull(feed.lastCargo),
+			lastGone: msOrNull(feed.cargoLeft),
+		},
+		largeOil: { lastCalled: msOrNull(feed.lastLarge) },
+		smallOil: { lastCalled: msOrNull(feed.lastSmall) },
+		deepsea: {
+			open: feed.deepseaIds != null,
+			marker: point(feed.deepseaMarker),
+		},
+	};
+}
+
+// Vending machines for the map layer. sellOrders are deliberately STRIPPED —
+// they dominate the payload (dozens of orders per shop) and the map only needs
+// dots; shop contents stay a !price/!find feature.
+function vendysOf(feed) {
+	if (!feed || !feed.latestMarkers) return [];
+	return feed.latestMarkers
+		.filter((m) => m.type === 3)
+		.map((m) => ({
+			id: m.id,
+			x: m.x,
+			y: m.y,
+			name: m.name || null,
+			outOfStock: !!m.outOfStock,
+		}));
+}
+
+// The 2s push payload. null only when the bot itself is gone; missing
+// sub-state (first team poll pending, feed not seeded) yields null fields the
+// client renders as "waiting".
+function buildDashboardSnapshot(bot, now) {
+	if (!bot) return null;
+	const info = bot.serverInfo || null;
+	const feed = bot.feed || null;
+	return {
+		now,
+		server: info
+			? {
+					name: info.name || null,
+					mapSize: info.mapSize || null,
+					wipeTime: secToMs(info.wipeTime),
+					players: info.players || 0,
+					maxPlayers: info.maxPlayers || 0,
+				}
+			: null,
+		mapVersion: mapVersionOf(info),
+		team: teamOf(bot, now),
+		events: eventsOf(feed),
+		vendys: vendysOf(feed),
+	};
+}
+
+// Fetched once per page load (and again after a wipe): everything the map
+// renderer needs that does NOT change tick-to-tick. null while feed.map is
+// still pending (just after start/wipe) — the client retries.
+function mapMetaOf(feed, serverInfo) {
+	const map = feed && feed.map;
+	if (!map || !serverInfo || !serverInfo.mapSize) return null;
+	return {
+		mapVersion: mapVersionOf(serverInfo),
+		mapSize: serverInfo.mapSize,
+		imageWidth: map.width,
+		imageHeight: map.height,
+		oceanMargin: map.oceanMargin || 0,
+		background: map.background || null,
+		monuments: (map.monuments || []).map((mo) => ({
+			token: mo.token,
+			x: mo.x,
+			y: mo.y,
+		})),
+	};
+}
+
+module.exports = { buildDashboardSnapshot, mapVersionOf, mapMetaOf };

@@ -63,6 +63,18 @@ public class BotController {
         return rustplusService.getUserIdsForBot(authentication, botId);
     }
 
+    // Live-dashboard map data (the per-tick snapshot travels over /ws only).
+    @GetMapping("/dashboard/mapMeta")
+    public ResponseEntity<String> dashboardMapMeta(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.dashboardMapMeta(authentication, botId);
+    }
+
+    @GetMapping("/dashboard/mapImage")
+    public ResponseEntity<byte[]> dashboardMapImage(Authentication authentication, @RequestParam String botId,
+                                                    @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch) {
+        return rustplusService.dashboardMapImage(authentication, botId, ifNoneMatch);
+    }
+
     @PostMapping("/addDevice")
     public ResponseEntity<?> addDevice(Authentication authentication, @RequestParam String botId, @RequestBody RustDevice device) {
         return rustplusService.addDevice(authentication, botId, device);

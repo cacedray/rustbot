@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import Switch from './Switch';
 import { BotData, TOKEN } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -25,6 +26,7 @@ const SettingsIcon: React.FC<{ onClick: () => void }> = ({ onClick }) => (
 
 const BotTable: React.FC<BotTableProps> = ({ title, bots, toggleBot, botSystemOn, onOpenSettings, emptyMessage, showOwner = true, showSettings = true }) => {
     const { token } = useAuth();
+    const navigate = useNavigate();
 
     const runningCount = bots.filter(bot => bot.running && botSystemOn).length;
 
@@ -47,6 +49,7 @@ const BotTable: React.FC<BotTableProps> = ({ title, bots, toggleBot, botSystemOn
                                 {showOwner && <th className="bt-owner">Owner</th>}
                                 <th className="bt-status">Status</th>
                                 <th className="bt-toggle">Power</th>
+                                <th className="bt-map" aria-label="live map"></th>
                                 {showSettings && <th className="bt-actions" aria-label="actions"></th>}
                             </tr>
                         </thead>
@@ -74,6 +77,16 @@ const BotTable: React.FC<BotTableProps> = ({ title, bots, toggleBot, botSystemOn
                                                     onToggle={() => toggleBot(bot, token)}
                                                 />
                                             </div>
+                                        </td>
+                                        <td className="bt-map">
+                                            <button
+                                                type="button"
+                                                className="ghost-btn bt-map-btn"
+                                                title="Live server map"
+                                                onClick={() => navigate(`/servers/${bot.botId}`)}
+                                            >
+                                                Map
+                                            </button>
                                         </td>
                                         {showSettings && (
                                             <td className="bt-actions">

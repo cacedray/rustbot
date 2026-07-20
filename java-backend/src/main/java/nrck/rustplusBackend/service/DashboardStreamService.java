@@ -1,0 +1,186 @@
+package nrck.rustplusBackend.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import nrck.rustplusBackend.BackendConfig;
+import nrck.rustplusBackend.model.User;
+import nrck.rustplusBackend.repo.BotRepository;
+import nrck.rustplusBackend.repo.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Live-dashboard fan-out: browser sessions subscribe to a botId over the /ws
+ * channel; while at least one subscriber exists, ONE 2s poll of the node-bot's
+ * in-memory snapshot feeds every subscriber (five viewers of a shared bot =
+ * still one poll, and the node read itself costs zero Rust+ API tokens). The
+ * poll stops the moment the last viewer leaves.
+ *
+ * Deliberately independent of RustPlusService: its access gates are private,
+ * and depending on it would close a bean cycle (RustPlusService ->
+ * RustPlusEventHandler -> this). The access rule is re-stated here from the
+ * repositories: admin authority, or owner/allowedUsers on the bot doc.
+ */
+@Service
+public class DashboardStreamService {
+
+    private static final Logger log = LoggerFactory.getLogger(DashboardStreamService.class);
+    static final long POLL_MS = 2000;
+
+    private final BotRepository botRepository;
+    private final UserRepository userRepository;
+    private final RestTemplate restTemplate;
+    private final BackendConfig.BotConfig botConfig;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private final Map<String, Set<WebSocketSession>> subscribersByBot = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService poller = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "dashboard-stream");
+        t.setDaemon(true);
+        return t;
+    });
+    private ScheduledFuture<?> pollTask; // guarded by this
+
+    public DashboardStreamService(BotRepository botRepository, UserRepository userRepository,
+                                  RestTemplate restTemplate, BackendConfig.BotConfig botConfig) {
+        this.botRepository = botRepository;
+        this.userRepository = userRepository;
+        this.restTemplate = restTemplate;
+        this.botConfig = botConfig;
+    }
+
+    public void subscribe(WebSocketSession session, String username, String botId) {
+        if (botId == null || botId.isBlank()) return;
+        if (!hasDashboardAccess(username, botId)) {
+            send(session, buildEnvelope(botId, null, "forbidden"));
+            return;
+        }
+        subscribersByBot.computeIfAbsent(botId, k -> ConcurrentHashMap.newKeySet()).add(session);
+        ensurePolling();
+        // Immediate first push, off the WS thread — the viewer never waits out
+        // the poll interval for its first frame.
+        poller.execute(() -> pushSnapshot(botId, Set.of(session)));
+    }
+
+    public void unsubscribe(WebSocketSession session, String botId) {
+        if (botId == null) return;
+        Set<WebSocketSession> subs = subscribersByBot.get(botId);
+        if (subs != null) {
+            subs.remove(session);
+            if (subs.isEmpty()) subscribersByBot.remove(botId, subs);
+        }
+        stopPollingIfIdle();
+    }
+
+    /** WS closed: forget this session everywhere (called by the event handler). */
+    public void dropSession(WebSocketSession session) {
+        subscribersByBot.values().forEach(subs -> subs.remove(session));
+        subscribersByBot.entrySet().removeIf(e -> e.getValue().isEmpty());
+        stopPollingIfIdle();
+    }
+
+    // Admin authority, or owner/allowedUsers on the bot doc — the WS path only
+    // carries a username (handshake attribute), not an Authentication.
+    boolean hasDashboardAccess(String username, String botId) {
+        return userRepository.findByUsername(username).map(user ->
+                isAdmin(user) || botRepository.findById(botId)
+                        .map(bot -> bot.hasAccess(user.getId()))
+                        .orElse(false))
+                .orElse(false);
+    }
+
+    private boolean isAdmin(User user) {
+        return user.getGrantedAuthorities() != null && user.getGrantedAuthorities().stream()
+                .anyMatch(a -> "admin".equals(a.getAuthority()));
+    }
+
+    private synchronized void ensurePolling() {
+        if (pollTask == null || pollTask.isCancelled()) {
+            pollTask = poller.scheduleAtFixedRate(this::tick, POLL_MS, POLL_MS, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private synchronized void stopPollingIfIdle() {
+        if (subscribersByBot.isEmpty() && pollTask != null) {
+            pollTask.cancel(false);
+            pollTask = null;
+        }
+    }
+
+    boolean isPolling() {
+        synchronized (this) {
+            return pollTask != null && !pollTask.isCancelled();
+        }
+    }
+
+    Set<WebSocketSession> subscribersOf(String botId) {
+        return subscribersByBot.getOrDefault(botId, Set.of());
+    }
+
+    private void tick() {
+        for (Map.Entry<String, Set<WebSocketSession>> e : subscribersByBot.entrySet()) {
+            if (!e.getValue().isEmpty()) pushSnapshot(e.getKey(), e.getValue());
+        }
+    }
+
+    private void pushSnapshot(String botId, Set<WebSocketSession> targets) {
+        String envelope;
+        try {
+            String body = restTemplate.getForObject(
+                    botConfig.REST_URL() + "/bots/dashboard?botId=" + botId, String.class);
+            // node answers JSON null while the bot isn't running.
+            JsonNode snapshot = body == null ? null : objectMapper.readTree(body);
+            if (snapshot == null || snapshot.isNull()) {
+                envelope = buildEnvelope(botId, null, "bot-offline");
+            } else {
+                envelope = buildEnvelope(botId, snapshot, null);
+            }
+        } catch (Exception ex) {
+            envelope = buildEnvelope(botId, null, "node-unreachable");
+        }
+        for (WebSocketSession session : targets) {
+            if (!send(session, envelope)) {
+                // Dead socket that never fired a proper close — stop feeding it.
+                dropSession(session);
+            }
+        }
+    }
+
+    String buildEnvelope(String botId, JsonNode snapshot, String error) {
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put("type", "dashboard");
+        node.put("botId", botId);
+        if (snapshot == null) node.putNull("snapshot"); else node.set("snapshot", snapshot);
+        if (error != null) node.put("error", error);
+        return node.toString();
+    }
+
+    // Sends are synchronized per session: this poller thread and the bot-list
+    // status pushes (event-handler threads) may target the same socket, and a
+    // concurrent send on one WebSocketSession throws.
+    private boolean send(WebSocketSession session, String payload) {
+        if (session == null || !session.isOpen()) return false;
+        try {
+            synchronized (session) {
+                session.sendMessage(new TextMessage(payload));
+            }
+            return true;
+        } catch (Exception e) {
+            log.debug("dashboard push failed for session {}: {}", session.getId(), e.getMessage());
+            return false;
+        }
+    }
+}

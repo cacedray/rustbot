@@ -1,10 +1,12 @@
 package nrck.rustplusBackend;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import nrck.rustplusBackend.model.BotData;
-import nrck.rustplusBackend.model.BotStatus;
 import nrck.rustplusBackend.model.ClientConnectedEvent;
-import nrck.rustplusBackend.service.RustPlusService;
+import nrck.rustplusBackend.service.DashboardStreamService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -12,67 +14,122 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class RustPlusEventHandler extends TextWebSocketHandler {
 
-    private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
-    private final ApplicationEventPublisher eventPublisher;
+    private static final Logger log = LoggerFactory.getLogger(RustPlusEventHandler.class);
 
-    public RustPlusEventHandler(ApplicationEventPublisher eventPublisher) {
+    // username -> ALL of that user's open sessions. One entry per user used to
+    // mean a second tab silently replaced the first, which then never received
+    // another frame — a live-dashboard tab plus the normal dashboard tab is the
+    // norm now, so every session gets fed.
+    private final Map<String, Set<WebSocketSession>> sessions = new ConcurrentHashMap<>();
+    private final ApplicationEventPublisher eventPublisher;
+    private final DashboardStreamService dashboardStreamService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public RustPlusEventHandler(ApplicationEventPublisher eventPublisher,
+                                DashboardStreamService dashboardStreamService) {
         this.eventPublisher = eventPublisher;
+        this.dashboardStreamService = dashboardStreamService;
     }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         String user = getUser(session);
-        sessions.put(user, session);
+        sessions.computeIfAbsent(user, k -> ConcurrentHashMap.newKeySet()).add(session);
         eventPublisher.publishEvent(new ClientConnectedEvent(this, session));
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         String user = getUser(session);
-        sessions.remove(user);
+        Set<WebSocketSession> userSessions = sessions.get(user);
+        if (userSessions != null) {
+            userSessions.remove(session);
+            if (userSessions.isEmpty()) sessions.remove(user, userSessions);
+        }
+        dashboardStreamService.dropSession(session);
     }
 
     // App-level heartbeat: the SPA pings every 25s to keep NAT/proxy paths warm
     // and detect half-open sockets (see web/src/backendConnection/websocket.ts).
+    // Everything else on this channel is a JSON control message — today that is
+    // the live-dashboard subscribe/unsubscribe pair.
     @Override
-    protected void handleTextMessage(WebSocketSession session, TextMessage message) throws IOException {
-        if ("ping".equals(message.getPayload())) {
-            session.sendMessage(new TextMessage("pong"));
+    protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+        String payload = message.getPayload();
+        if ("ping".equals(payload)) {
+            send(session, "pong");
+            return;
+        }
+        try {
+            JsonNode msg = objectMapper.readTree(payload);
+            String type = msg.path("type").asText("");
+            String botId = msg.path("botId").asText(null);
+            switch (type) {
+                case "subscribe" -> dashboardStreamService.subscribe(session, getUser(session), botId);
+                case "unsubscribe" -> dashboardStreamService.unsubscribe(session, botId);
+                default -> log.debug("unknown ws message type: {}", type);
+            }
+        } catch (Exception e) {
+            log.debug("unparseable ws message: {}", e.getMessage());
         }
     }
 
-    public void sendUpdateToUser(String user, List<String> ids) throws IOException {
-        WebSocketSession session = sessions.get(user);
-        if (session != null && session.isOpen()) {
-            session.sendMessage(new TextMessage(new ObjectMapper().writeValueAsString(ids)));
-        }
+    public void sendUpdateToUser(String user, List<String> ids) {
+        sendToUser(user, toJson(ids));
     }
 
-    private String getUser(WebSocketSession session) {
-        return (String) session.getAttributes().get("user");
+    public void sendStatusUpdateToUser(String user, List<BotData> bots) {
+        // Kept as a RAW JSON ARRAY on purpose: the SPA discriminates frames by
+        // Array.isArray (array = bot list, object = typed envelope).
+        sendToUser(user, toJson(bots));
     }
 
     public List<String> getAllConnectedUsers() {
         return new ArrayList<>(sessions.keySet());
     }
 
-    public void sendStatusUpdateToUser(String user, List<BotData> bots) {
-        WebSocketSession session = sessions.get(user);
-        if (session != null && session.isOpen()) {
-            try {
-                session.sendMessage(new TextMessage(new ObjectMapper().writeValueAsString(bots)));
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
+    private void sendToUser(String user, String payload) {
+        Set<WebSocketSession> userSessions = sessions.get(user);
+        if (userSessions == null || payload == null) return;
+        // One dead tab must not starve the user's other tabs.
+        for (WebSocketSession session : userSessions) {
+            send(session, payload);
         }
+    }
+
+    // Sends are synchronized per session: DashboardStreamService's poller
+    // thread may target the same socket concurrently, and one WebSocketSession
+    // does not allow interleaved sends.
+    private void send(WebSocketSession session, String payload) {
+        if (session == null || !session.isOpen()) return;
+        try {
+            synchronized (session) {
+                session.sendMessage(new TextMessage(payload));
+            }
+        } catch (Exception e) {
+            log.debug("ws send to {} failed: {}", session.getId(), e.getMessage());
+        }
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception e) {
+            log.warn("ws payload serialization failed: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private String getUser(WebSocketSession session) {
+        return (String) session.getAttributes().get("user");
     }
 }

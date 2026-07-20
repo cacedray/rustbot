@@ -1,5 +1,10 @@
 const RustPlusBot = require("../rustplus/RustPlusBot.js");
 const MarkerFeed = require("./MarkerFeed.js");
+const {
+	buildDashboardSnapshot,
+	mapVersionOf,
+	mapMetaOf,
+} = require("./dashboardSnapshot.js");
 const { makeLog } = require("../util/log.js");
 
 const log = makeLog("manager");
@@ -390,6 +395,33 @@ class BotManager {
 				isAlive: !!m.isAlive,
 			})),
 		};
+	}
+
+	// Live-dashboard reads (web "live map" page) — read-throughs of in-memory
+	// state, same zero-Rust+-traffic contract as getTeamSnapshot above.
+	getDashboardSnapshot(botId) {
+		const bot = this.runningServers[botId];
+		if (!bot) return null;
+		return buildDashboardSnapshot(bot, Date.now());
+	}
+
+	getMapMeta(botId) {
+		const bot = this.runningServers[botId];
+		if (!bot) return null;
+		return mapMetaOf(bot.feed, bot.serverInfo);
+	}
+
+	// Map JPEG straight out of the retained getMap response (feed.map.jpgImage
+	// — fetched once per wipe for monuments; the bytes were never used until
+	// now). null while the feed hasn't fetched the map yet.
+	getMapImage(botId) {
+		const bot = this.runningServers[botId];
+		const map = bot && bot.feed && bot.feed.map;
+		if (!map || !map.jpgImage || !map.jpgImage.length) return null;
+		const jpg = Buffer.isBuffer(map.jpgImage)
+			? map.jpgImage
+			: Buffer.from(map.jpgImage);
+		return { jpg, mapVersion: mapVersionOf(bot.serverInfo) };
 	}
 
 	getBotByChannel(channelId) {

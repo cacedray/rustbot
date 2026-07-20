@@ -1,4 +1,5 @@
 import { BotData } from "../types";
+import { DashboardSnapshot } from "../services/dashboardService";
 
 const wsURL = "/ws/ws";
 
@@ -18,6 +19,40 @@ let lastActivity = 0;
 type BotUpdateCallback = (bots: BotData[]) => void;
 
 let onBotsUpdate: BotUpdateCallback | null = null;
+
+// Live-dashboard envelope pushed by the backend's DashboardStreamService.
+// Frame discrimination on this channel: a raw JSON ARRAY is the legacy bot
+// list, an OBJECT carries a `type` — that split keeps old and new payloads
+// coexisting on one socket.
+export interface DashboardPush {
+  type: "dashboard";
+  botId: string;
+  snapshot: DashboardSnapshot | null;
+  error?: "bot-offline" | "node-unreachable" | "forbidden";
+}
+
+type DashboardCallback = (msg: DashboardPush) => void;
+
+// Survives socket drops on purpose: every reconnect replays the subscriptions
+// (the backend forgets them with the session), so an all-day dashboard tab
+// heals itself. Page unmount removes its own entry via unsubscribeDashboard.
+const dashboardSubs = new Map<string, DashboardCallback>();
+
+const sendIfOpen = (payload: object) => {
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(payload));
+  }
+};
+
+export const subscribeDashboard = (botId: string, cb: DashboardCallback) => {
+  dashboardSubs.set(botId, cb);
+  sendIfOpen({ type: "subscribe", botId });
+};
+
+export const unsubscribeDashboard = (botId: string) => {
+  dashboardSubs.delete(botId);
+  sendIfOpen({ type: "unsubscribe", botId });
+};
 
 // Shape pushed by the backend status websocket — matches BotData except that
 // addedUsers may be omitted.
@@ -74,14 +109,23 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, token: string | null)
       reconnectInterval = null;
     }
     startPinging();
+    // Fresh socket = the backend knows nothing about us — replay every live
+    // dashboard subscription so the pushes resume without a page reload.
+    for (const botId of dashboardSubs.keys()) {
+      sendIfOpen({ type: "subscribe", botId });
+    }
   });
 
   socket.addEventListener("message", (event) => {
     lastActivity = Date.now();
-    if (event.data === "pong") return; // heartbeat answer, not a bot list
+    if (event.data === "pong") return; // heartbeat answer, not a payload
     try {
-      const data: RawBot[] = JSON.parse(event.data);
-      onBotsUpdate?.(data.map(toBotData));
+      const data = JSON.parse(event.data);
+      if (Array.isArray(data)) {
+        onBotsUpdate?.((data as RawBot[]).map(toBotData));
+      } else if (data && data.type === "dashboard") {
+        dashboardSubs.get(data.botId)?.(data as DashboardPush);
+      }
     } catch (err) {
       console.error("Invalid WS message:", err);
     }

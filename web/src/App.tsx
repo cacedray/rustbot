@@ -4,6 +4,7 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Admin from './pages/Admin';
 import AdminBotLog from './pages/AdminBotLog';
+import ServerDashboard from './pages/ServerDashboard';
 import ProtectedRoute from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import { BotsProvider } from './context/BotsContext';
@@ -22,6 +23,15 @@ const App: React.FC = () => {
             element={
               <ProtectedRoute>
                 <Dashboard />
+              </ProtectedRoute>
+            }
+          />
+          {/* Per-server live dashboard (map + team + events), user-facing. */}
+          <Route
+            path="/servers/:botId"
+            element={
+              <ProtectedRoute>
+                <ServerDashboard />
               </ProtectedRoute>
             }
           />
