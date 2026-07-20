@@ -10,7 +10,6 @@ import {
 } from "../backendConnection/websocket";
 import {
   MapMeta,
-  activeEventCount,
   fetchMapImage,
   getMapMeta,
 } from "../services/dashboardService";
@@ -20,33 +19,97 @@ import EventStatus from "../components/dashboard/EventStatus";
 import { isHiddenMonument, monumentName } from "../utils/monumentNames";
 import { positionLabel } from "../utils/mapMath";
 
-// Per-server live dashboard ("live map") — built to sit on a second monitor
-// all day. Snapshots arrive as pushes over the existing /ws socket (the page
-// subscribes by botId; the backend polls the node-bot only while somebody
-// watches). Map meta + JPEG are fetched once and re-fetched when the snapshot's
-// mapVersion says the map changed (wipe).
+// Per-server live view, rebuilt to the design handoff (scratchpad
+// dashboard-design/design_handoff_rustbot_dashboard): scoped .lv-* skin
+// (Archivo + JetBrains Mono, sharp corners), topbar with server identity /
+// pop / socket pill, EVENTS + TEAM top row, MAP + tools rail, COMMAND LOG.
+// Smart Switches / TC Upkeep / Command Log render empty states until their
+// data paths exist (see tasks); snapshots ride the /ws dashboard envelope.
 
 const MAP_RETRY_MS = 5000;
 const STALE_AFTER_MS = 10000;
 
 interface LayerPrefs {
+  grid: boolean;
   monuments: boolean;
   vendys: boolean;
-  grid: boolean;
+  events: boolean;
 }
 
 const loadLayerPrefs = (): LayerPrefs => {
   try {
     const parsed = JSON.parse(localStorage.getItem("dash.layers") ?? "");
     return {
+      grid: parsed.grid !== false,
       monuments: parsed.monuments !== false,
       vendys: parsed.vendys === true,
-      grid: parsed.grid !== false,
+      events: parsed.events !== false,
     };
   } catch {
-    return { monuments: true, vendys: false, grid: true };
+    return { grid: true, monuments: true, vendys: false, events: true };
   }
 };
+
+// "wipe day 4 · map 4500 · seed 2085918973" — from snapshot fields only.
+const identSub = (
+  wipeTime: number | null | undefined,
+  mapSize: number | null | undefined,
+  mapVersion: string | null,
+  now: number,
+) => {
+  const parts: string[] = [];
+  if (wipeTime) parts.push(`wipe day ${Math.floor((now - wipeTime) / 86_400_000) + 1}`);
+  if (mapSize) parts.push(`map ${mapSize}`);
+  const seed = mapVersion?.split(":")[0];
+  if (seed && seed !== "?") parts.push(`seed ${seed}`);
+  return parts.join(" · ");
+};
+
+const SmartSwitchesPanel = () => (
+  <section className="lv-panel">
+    <div className="lv-panel-head">
+      <span className="lv-panel-title">Smart Switches</span>
+    </div>
+    <p className="lv-empty">
+      Pair a smart switch in game, then <code>!add &lt;name&gt;</code>. Live state and
+      toggles land in this panel soon.
+    </p>
+  </section>
+);
+
+const TcUpkeepPanel = () => (
+  <section className="lv-panel">
+    <div className="lv-panel-head">
+      <span className="lv-panel-title">TC Upkeep</span>
+    </div>
+    <p className="lv-empty">
+      Pair a TC storage monitor to track upkeep here. Timers and material stock land in
+      this panel soon.
+    </p>
+  </section>
+);
+
+const CommandLogPanel = () => (
+  <section className="lv-panel">
+    <div className="lv-panel-head">
+      <span className="lv-panel-title">Command Log</span>
+      <span className="lv-panel-meta">team chat · in-game</span>
+    </div>
+    <p className="lv-empty">The live team-chat feed lands here soon.</p>
+    <div className="lv-chat-input">
+      <input
+        type="text"
+        placeholder="Send to team chat… commands start with !"
+        aria-label="Send to team chat"
+        disabled
+        title="coming soon"
+      />
+      <button type="button" className="lv-send-btn" disabled title="coming soon">
+        SEND
+      </button>
+    </div>
+  </section>
+);
 
 const ServerDashboard = () => {
   const { botId } = useParams<{ botId: string }>();
@@ -79,7 +142,7 @@ const ServerDashboard = () => {
   }, [botId, token]);
 
   // Durations re-render with every 2s push; this slow tick only exists so the
-  // "reconnecting…" staleness banner can appear when pushes STOP.
+  // socket pill can flip when pushes STOP.
   useEffect(() => {
     const t = setInterval(() => forceTick((n) => n + 1), 5000);
     return () => clearInterval(t);
@@ -170,7 +233,7 @@ const ServerDashboard = () => {
           id: "heli",
           world: snapshot.events.heli.active,
           kind: "event-heli",
-          label: "Heli",
+          label: "HELI",
           title: `Patrol Helicopter${at(snapshot.events.heli.active)}`,
         });
       }
@@ -179,11 +242,11 @@ const ServerDashboard = () => {
           id: "cargo",
           world: snapshot.events.cargo.active,
           kind: "event-cargo",
-          label: "Cargo",
+          label: "CARGO",
           title: `Cargo Ship${at(snapshot.events.cargo.active)}`,
         });
       }
-      list.push({ id: "events", visible: true, items: events });
+      list.push({ id: "events", visible: layerPrefs.events, items: events });
       if (snapshot.team) {
         list.push({
           id: "team",
@@ -224,14 +287,22 @@ const ServerDashboard = () => {
           ? "bot is not running — start it from the dashboard"
           : null;
 
+  const socket = !push
+    ? { cls: "idle", label: "CONNECTING" }
+    : stale || push.error === "node-unreachable"
+      ? { cls: "down", label: "SOCKET DOWN" }
+      : push.error === "bot-offline"
+        ? { cls: "warn", label: "BOT OFFLINE" }
+        : { cls: "", label: "SOCKET LIVE" };
+
   const team = snapshot?.team ?? null;
   const teamMeta = team
-    ? `${team.members.filter((m) => m.isOnline).length}/${team.members.length}`
+    ? `${team.members.filter((m) => m.isOnline).length}/${team.members.length} online`
     : "—";
-  const activeEvents = activeEventCount(snapshot?.events ?? null);
-  const mapMetaLabel = `${mapSize ?? "—"} · ${
-    push?.error ? "offline" : stale || !push ? "…" : "live"
-  }`;
+  const players = snapshot?.server?.players ?? null;
+  const maxPlayers = snapshot?.server?.maxPlayers ?? null;
+  const popPct =
+    players !== null && maxPlayers ? Math.min(100, Math.round((players / maxPlayers) * 100)) : 0;
 
   const chip = (key: keyof LayerPrefs, label: string) => (
     <button
@@ -245,72 +316,93 @@ const ServerDashboard = () => {
   );
 
   return (
-    <div className="content">
-      <header className="topbar">
-        <div className="topbar-left">
-          <div className="logo-tile">R</div>
-          <span className="wordmark">Rustbot</span>
-          <span className="live-title">{serverName}</span>
-          {snapshot?.server && (
-            <span className="live-pop">
-              {snapshot.server.players}/{snapshot.server.maxPlayers} online
-            </span>
-          )}
+    <div className="lv-root">
+      <header className="lv-topbar">
+        <div className="lv-brand">
+          <div className="lv-mark">R</div>
+          <span className="lv-wordmark">RUSTBOT</span>
         </div>
-        <div className="user-controll">
-          <span className="topbar-user">{user}</span>
-          <button className="ghost-btn" onClick={() => navigate("/dashboard")}>
-            Back to dashboard
+        <div className="lv-divider" />
+        <div className="lv-ident">
+          <span className="lv-ident-name">{serverName}</span>
+          <span className="lv-ident-sub">
+            {identSub(snapshot?.server?.wipeTime, mapSize, snapshot?.mapVersion ?? null, now) ||
+              "waiting for server info…"}
+          </span>
+        </div>
+        <div className="lv-spacer" />
+        {players !== null && maxPlayers !== null && (
+          <div className="lv-pop">
+            <span className="lv-pop-now">{players}</span>
+            <span>/{maxPlayers}</span>
+            <div className="lv-pop-bar">
+              <div className="lv-pop-fill" style={{ width: `${popPct}%` }} />
+            </div>
+          </div>
+        )}
+        <div className={`lv-socket ${socket.cls}`}>
+          <span className="lv-socket-dot" />
+          {socket.label}
+        </div>
+        <div className="lv-user">
+          <span className="lv-user-name">{user}</span>
+          <button className="lv-ghost-btn" onClick={() => navigate("/dashboard")}>
+            Dashboard
           </button>
         </div>
       </header>
 
-      <main className="live-wrap">
-        <div className="live-grid-main">
-          <section className="lpanel map">
-            <div className="lpanel-head">
-              <span className="lpanel-title">Map</span>
-              <span className="lpanel-meta">{mapMetaLabel}</span>
+      <main className="lv-main">
+        <div className="lv-row-top">
+          <section className="lv-panel">
+            <div className="lv-panel-head">
+              <span className="lv-panel-title">Events</span>
             </div>
-            <div className="lpanel-body flush">
-              <div className="live-map-canvas">
-                <LiveMap
-                  imageUrl={imageUrl}
-                  meta={meta}
-                  layers={layers}
-                  showGrid={layerPrefs.grid}
-                  dimmed={push?.error === "bot-offline"}
-                />
-                {banner && <div className="live-banner">{banner}</div>}
-                <div className="live-layer-toggles">
-                  {chip("grid", "Grid")}
-                  {chip("monuments", "Monuments")}
-                  {chip("vendys", "Shops")}
-                </div>
+            <EventStatus events={snapshot?.events ?? null} mapSize={mapSize} now={now} />
+          </section>
+
+          <section className="lv-panel">
+            <div className="lv-panel-head">
+              <span className="lv-panel-title">Team</span>
+              <span className="lv-panel-meta">{teamMeta}</span>
+            </div>
+            <TeamRoster team={team} mapSize={mapSize} now={now} />
+          </section>
+        </div>
+
+        <div className="lv-row-main">
+          <section className="lv-panel">
+            <div className="lv-panel-head">
+              <span className="lv-panel-title">Map</span>
+              <span className="lv-panel-meta">
+                {mapSize ?? "—"} · {push?.error ? "offline" : stale || !push ? "…" : "live"}
+              </span>
+            </div>
+            <div className="lv-map-canvas">
+              <LiveMap
+                imageUrl={imageUrl}
+                meta={meta}
+                layers={layers}
+                showGrid={layerPrefs.grid}
+                dimmed={push?.error === "bot-offline"}
+              />
+              {banner && <div className="live-banner">{banner}</div>}
+              <div className="live-layer-toggles">
+                {chip("grid", "Grid")}
+                {chip("monuments", "Monuments")}
+                {chip("vendys", "Shops")}
+                {chip("events", "Events")}
               </div>
             </div>
           </section>
 
-          <section className="lpanel">
-            <div className="lpanel-head">
-              <span className="lpanel-title">Events</span>
-              <span className="lpanel-meta">{activeEvents || "—"}</span>
-            </div>
-            <div className="lpanel-body">
-              <EventStatus events={snapshot?.events ?? null} mapSize={mapSize} now={now} />
-            </div>
-          </section>
-
-          <section className="lpanel">
-            <div className="lpanel-head">
-              <span className="lpanel-title">Team</span>
-              <span className="lpanel-meta">{teamMeta}</span>
-            </div>
-            <div className="lpanel-body">
-              <TeamRoster team={team} mapSize={mapSize} now={now} />
-            </div>
-          </section>
+          <div className="lv-rail">
+            <SmartSwitchesPanel />
+            <TcUpkeepPanel />
+          </div>
         </div>
+
+        <CommandLogPanel />
       </main>
     </div>
   );

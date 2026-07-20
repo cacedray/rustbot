@@ -1284,107 +1284,376 @@
 
 
 /* ============================================================
-   Live server dashboard (/servers/:botId) — panel layout:
-   map panel anchors the wide left column (spans both rail rows),
-   events + team stack in the right rail. Every panel is the same
-   shell: .lpanel > .lpanel-head + .lpanel-body.
+   Live server dashboard (/servers/:botId) — design-handoff skin.
+   Tokens are SCOPED to .lv-root so the rest of the app keeps the
+   global Inter/#131416 system. Fonts: Archivo (UI) + JetBrains
+   Mono (all numeric/data/chat). Radius 0 everywhere by design —
+   dots and markers are the only circles.
    ============================================================ */
 
-.live-wrap {
-  width: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 16px 24px 24px;
-  box-sizing: border-box;
-  flex: 1;
-}
-
-.live-grid-main {
-  display: grid;
-  /* minmax(0,…) so long names can never blow out a column */
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  gap: 12px;
-  align-items: start;
-}
-
-.lpanel {
-  background: var(--bg-header);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+.lv-root {
+  --lv-bg: #121110;
+  --lv-topbar: #161514;
+  --lv-panel: #191817;
+  --lv-inset: #201e1c;
+  --lv-line: #2b2927;
+  --lv-row: #232120;
+  --lv-input-b: #3a3733;
+  --lv-fg: #e8e5df;
+  --lv-fg2: #a09b93;
+  --lv-fg3: #6e6962;
+  --lv-ok: #7aa860;
+  --lv-warn: #c98a2b;
+  --lv-danger: #c9412b;
+  --lv-danger-b: #e05a42;
+  --lv-mono: 'JetBrains Mono', ui-monospace, monospace;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  background: var(--lv-bg);
+  color: var(--lv-fg);
+  font-family: 'Archivo', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
 }
 
-.lpanel.map {
-  grid-row: span 2;
+@keyframes lv-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
 }
 
-.lpanel-head {
+@media (prefers-reduced-motion: reduce) {
+  .lv-root * { animation: none !important; transition: none !important; }
+}
+
+/* ---- topbar (58px) ---- */
+
+.lv-topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--border);
+  gap: 14px;
+  height: 58px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--lv-line);
+  background: var(--lv-topbar);
+  flex: none;
 }
 
-.lpanel-title {
-  font-size: var(--fs-xs);
+.lv-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lv-mark {
+  width: 30px;
+  height: 30px;
+  background: var(--accent);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 16px;
+  color: #fff;
+}
+
+.lv-wordmark {
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  font-size: 13px;
+}
+
+.lv-divider {
+  width: 1px;
+  height: 26px;
+  background: var(--lv-line);
+}
+
+.lv-ident {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lv-ident-name {
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-}
-
-.lpanel-meta {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  white-space: nowrap;
-}
-
-.lpanel-body {
-  padding: 10px 14px;
-  flex: 1;
-}
-
-.lpanel-body.flush {
-  padding: 0;
-}
-
-/* The map keeps a stable shape inside its panel; pan/zoom happens within. */
-.live-map-canvas {
-  position: relative;
-  aspect-ratio: 1 / 0.9;
-  background: var(--bg-page);
-  overflow: hidden;
-}
-
-.live-title {
-  font-size: var(--fs-md);
-  color: var(--text-primary);
-  font-weight: 600;
-  margin-left: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.live-pop {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
+.lv-ident-sub {
+  font-size: 11px;
+  color: var(--lv-fg2);
+  font-family: var(--lv-mono);
   white-space: nowrap;
 }
 
-.live-empty {
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  margin: 0;
+.lv-spacer { flex: 1; }
+
+.lv-pop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--lv-mono);
+  font-size: 12px;
+  color: var(--lv-fg2);
+  white-space: nowrap;
 }
 
-/* --- map viewport / world ----------------------------------- */
+.lv-pop-now { color: var(--lv-fg); font-weight: 500; }
+
+.lv-pop-bar {
+  width: 72px;
+  height: 4px;
+  background: var(--lv-line);
+  overflow: hidden;
+}
+
+.lv-pop-fill { height: 100%; background: var(--lv-ok); }
+
+.lv-socket {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  border: 1px solid #2f4a2f;
+  font-size: 11px;
+  color: var(--lv-ok);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.lv-socket-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lv-ok);
+  animation: lv-blink 2.4s infinite;
+}
+
+.lv-socket.warn { border-color: #4a3d22; color: var(--lv-warn); }
+.lv-socket.warn .lv-socket-dot { background: var(--lv-warn); animation: none; }
+.lv-socket.down { border-color: #4a2a22; color: var(--lv-danger-b); }
+.lv-socket.down .lv-socket-dot { background: var(--lv-danger-b); animation: none; }
+.lv-socket.idle { border-color: var(--lv-input-b); color: var(--lv-fg3); }
+.lv-socket.idle .lv-socket-dot { background: var(--lv-fg3); animation: none; }
+
+.lv-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lv-user-name { font-size: 13px; color: var(--lv-fg2); }
+
+.lv-ghost-btn {
+  background: none;
+  border: 1px solid var(--lv-input-b);
+  color: var(--lv-fg2);
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.lv-ghost-btn:hover { color: var(--lv-fg); border-color: var(--lv-fg3); }
+
+/* ---- page grid ---- */
+
+.lv-main {
+  flex: 1;
+  padding: 14px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 1560px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.lv-row-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.lv-row-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.lv-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lv-rail > .lv-panel { flex: 1; }
+
+/* ---- panel shell ---- */
+
+.lv-panel {
+  background: var(--lv-panel);
+  border: 1px solid var(--lv-line);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lv-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--lv-line);
+}
+
+.lv-panel-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--lv-fg2);
+}
+
+.lv-panel-meta {
+  font-size: 11px;
+  color: var(--lv-fg3);
+  font-family: var(--lv-mono);
+  white-space: nowrap;
+}
+
+.lv-empty {
+  color: var(--lv-fg3);
+  font-size: 12px;
+  margin: 0;
+  padding: 12px 14px;
+}
+
+/* ---- events panel ---- */
+
+.lv-ev-grid {
+  padding: 4px 14px 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 24px;
+}
+
+.lv-ev-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--lv-row);
+}
+
+.lv-ev-row.stale { opacity: 0.7; }
+.lv-ev-row.never { opacity: 0.5; }
+
+.lv-ev-bar {
+  width: 3px;
+  height: 22px;
+  flex: none;
+  background: var(--lv-line);
+}
+
+.lv-ev-row.active .lv-ev-bar { background: var(--lv-danger); }
+.lv-ev-row.recent .lv-ev-bar { background: var(--lv-warn); }
+.lv-ev-row.stale .lv-ev-bar { background: var(--lv-fg3); }
+
+.lv-ev-body { flex: 1; min-width: 0; }
+
+.lv-ev-title {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lv-ev-detail { font-size: 11px; color: var(--lv-fg3); }
+
+.lv-ev-time {
+  font-family: var(--lv-mono);
+  font-size: 12px;
+  color: var(--lv-fg3);
+  flex: none;
+}
+
+.lv-ev-row.active .lv-ev-time { color: var(--lv-danger-b); }
+.lv-ev-row.recent .lv-ev-time { color: var(--lv-warn); }
+
+/* ---- team panel ---- */
+
+.lv-team-grid {
+  padding: 4px 14px 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 24px;
+}
+
+.lv-team-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--lv-row);
+}
+
+.lv-team-row.offline { opacity: 0.5; }
+
+.lv-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.lv-dot.ok { background: var(--lv-ok); }
+.lv-dot.dead { background: var(--lv-danger); }
+.lv-dot.off { background: var(--lv-fg3); }
+
+.lv-team-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lv-tag {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.lv-tag.leader { color: var(--lv-warn); }
+.lv-tag.afk { color: var(--lv-fg3); }
+
+.lv-team-pos {
+  font-family: var(--lv-mono);
+  font-size: 12px;
+  color: var(--lv-fg2);
+  flex: none;
+}
+
+/* ---- map panel ---- */
+
+.lv-map-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 560px;
+  overflow: hidden;
+  background: #0d3040; /* ocean */
+}
 
 .live-map-viewport {
   position: absolute;
@@ -1395,13 +1664,9 @@
   user-select: none;
 }
 
-.live-map-viewport:active {
-  cursor: grabbing;
-}
+.live-map-viewport:active { cursor: grabbing; }
 
-.live-map-viewport.dimmed {
-  opacity: 0.35;
-}
+.live-map-viewport.dimmed { opacity: 0.35; }
 
 .live-map-world {
   position: absolute;
@@ -1417,27 +1682,21 @@
   -webkit-user-drag: none;
 }
 
-/* In-game grid overlay: SVG in world units over the playable square. Lines
-   stay hairline at any zoom (non-scaling-stroke); labels scale with the map,
-   so they fade into texture at full view and read clearly zoomed in. */
-.live-grid {
-  position: absolute;
-  pointer-events: none;
-}
+/* Grid overlay: subtle dark hairlines + mono cell labels tucked into each
+   cell's top-left corner (labels scale with the map). */
+.live-grid { position: absolute; pointer-events: none; }
 
 .live-grid-lines line {
-  stroke: rgba(0, 0, 0, 0.35);
+  stroke: rgba(10, 18, 24, 0.28);
   stroke-width: 1px;
   vector-effect: non-scaling-stroke;
 }
 
 .live-grid-labels text {
-  font-family: inherit;
-  font-size: 30px; /* world units via viewBox — scales with zoom */
-  fill: rgba(255, 255, 255, 0.5);
-  paint-order: stroke;
-  stroke: rgba(0, 0, 0, 0.55);
-  stroke-width: 3px;
+  font-family: var(--lv-mono);
+  font-size: 22px; /* world units via viewBox — scales with zoom */
+  font-weight: 500;
+  fill: rgba(35, 42, 50, 0.55);
 }
 
 .live-map-pending {
@@ -1446,8 +1705,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
+  color: var(--lv-fg2);
+  font-size: 12px;
 }
 
 .live-banner {
@@ -1455,43 +1714,63 @@
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  padding: 6px 14px;
-  font-size: var(--fs-sm);
-  color: var(--text-body);
+  background: rgba(18, 17, 16, 0.85);
+  border: 1px solid var(--lv-input-b);
+  padding: 5px 14px;
+  font-size: 12px;
+  color: var(--lv-fg2);
   pointer-events: none;
 }
 
-/* Layer filter chips, bottom-left over the map (mockup .chip contract) */
+/* Layer chips, bottom-left */
 .live-layer-toggles {
   position: absolute;
-  bottom: 10px;
-  left: 10px;
+  left: 12px;
+  bottom: 12px;
   display: flex;
   gap: 6px;
 }
 
 .live-chip {
-  font-size: var(--fs-xs);
-  padding: 3px 9px;
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  padding: 4px 10px;
+  background: rgba(18, 17, 16, 0.75);
+  border: 1px solid var(--lv-line);
+  color: var(--lv-fg3);
   cursor: pointer;
-  font-family: inherit;
 }
 
 .live-chip[aria-pressed="true"] {
-  color: var(--text-primary);
-  border-color: var(--text-faint);
+  background: #26241f;
+  border-color: #5c5955;
+  color: var(--lv-fg);
 }
 
-/* --- map markers ---------------------------------------------
-   Counter-scaled by --marker-scale (set imperatively on the world
-   div) so dots and labels keep constant screen size at any zoom. */
+/* Zoom control, bottom-right */
+.lv-zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--lv-input-b);
+}
+
+.lv-zoom button {
+  font: inherit;
+  width: 26px;
+  height: 26px;
+  background: #1d1c1a;
+  border: none;
+  color: var(--lv-fg2);
+  cursor: pointer;
+}
+
+.lv-zoom button:first-child { border-bottom: 1px solid var(--lv-input-b); }
+.lv-zoom button:hover { color: var(--lv-fg); }
+
+/* ---- map markers (counter-scaled via --marker-scale) ---- */
 
 .mm {
   position: absolute;
@@ -1499,179 +1778,246 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 3px;
   pointer-events: auto;
 }
 
 .mm-label {
-  font-size: 11px;
+  font-size: 10px;
+  font-weight: 600;
   line-height: 1.1;
   white-space: nowrap;
-  color: var(--text-primary);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 4px rgba(0, 0, 0, 0.7);
-  margin-top: 2px;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 5px rgba(0, 0, 0, 0.6);
 }
 
+/* Team: 9px accent circle, white ring, dark halo. No pulse by design. */
 .mm-teammate::before {
   content: "";
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: var(--ok);
-  border: 2px solid rgba(0, 0, 0, 0.6);
+  background: var(--accent);
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
   box-sizing: border-box;
 }
 
-.mm-teammate.dead::before {
-  background: var(--accent);
-}
+.mm-teammate.dead { opacity: 0.75; }
 
-.mm-teammate.dead .mm-label::after {
-  content: " \2620";
-}
+.mm-teammate.dead .mm-label::after { content: " \2620"; }
 
+/* Events: heli = red diamond (blinking), cargo = amber square; mono labels */
 .mm-event-heli::before,
 .mm-event-cargo::before {
   content: "";
-  width: 12px;
-  height: 12px;
-  background: var(--warn);
-  border: 2px solid rgba(0, 0, 0, 0.6);
+  width: 10px;
+  height: 10px;
   box-sizing: border-box;
-  animation: mm-pulse 1.6s ease-in-out infinite;
 }
 
 .mm-event-heli::before {
+  background: var(--lv-danger);
   transform: rotate(45deg);
+  animation: lv-blink 1.2s infinite;
 }
 
-.mm-event-cargo::before {
-  border-radius: 3px;
+.mm-event-cargo::before { background: var(--lv-warn); }
+
+.mm-event-heli .mm-label,
+.mm-event-cargo .mm-label {
+  font-family: var(--lv-mono);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 
-.mm-monument {
-  pointer-events: none;
-}
+.mm-event-heli .mm-label { color: var(--lv-danger-b); }
+.mm-event-cargo .mm-label { color: var(--lv-warn); }
+
+/* Monuments: dark ink labels straight on the map, no halo (handoff) */
+.mm-monument { pointer-events: none; }
 
 .mm-monument .mm-label {
-  color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: #181d21;
+  text-shadow: none;
 }
 
+/* Shops: small green dots */
 .mm-vendy::before {
   content: "";
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--discord);
-  border: 1px solid rgba(0, 0, 0, 0.6);
+  background: #4c7a4c;
+  border: 1px solid var(--lv-ok);
   box-sizing: border-box;
 }
 
-@keyframes mm-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+/* ---- smart switches panel (UI wired later) ---- */
+
+.lv-sw-rows { padding: 6px 14px 10px; flex: 1; }
+
+.lv-sw-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--lv-row);
 }
 
-/* --- rail rows (team + events share one contract) ------------ */
+.lv-sw-body { flex: 1; min-width: 0; }
+.lv-sw-name { font-size: 13px; font-weight: 500; }
+.lv-sw-sub { font-size: 11px; color: var(--lv-fg3); }
 
-.live-rows {
-  list-style: none;
-  margin: 0;
+.lv-switch {
+  width: 34px;
+  height: 18px;
+  flex: none;
+  border: 1px solid var(--lv-input-b);
+  background: var(--lv-inset);
+  cursor: pointer;
+  position: relative;
   padding: 0;
 }
 
-.live-row {
+.lv-switch .knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  background: var(--lv-fg3);
+  transition: left 0.15s;
+}
+
+.lv-switch.on { background: #2f4a2f; border-color: var(--lv-ok); }
+.lv-switch.on .knob { left: 18px; background: var(--lv-ok); }
+.lv-switch:disabled { cursor: default; opacity: 0.6; }
+
+/* ---- TC upkeep panel (UI wired later) ---- */
+
+.lv-tc-rows {
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lv-tc-head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lv-tc-name {
+  font-size: 13px;
+  font-weight: 500;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lv-tc-time { font-family: var(--lv-mono); font-size: 12px; flex: none; }
+.lv-tc-time.ok { color: var(--lv-ok); }
+.lv-tc-time.warn { color: var(--lv-warn); }
+
+.lv-tc-bar { height: 4px; background: var(--lv-line); margin-top: 6px; }
+.lv-tc-fill { height: 100%; background: var(--lv-ok); }
+.lv-tc-fill.warn { background: var(--lv-warn); }
+
+.lv-tc-res {
+  display: flex;
+  gap: 12px;
+  margin-top: 6px;
+  font-family: var(--lv-mono);
+  font-size: 11px;
+  color: var(--lv-fg2);
+}
+
+/* ---- command log panel (feed wired later) ---- */
+
+.lv-chat-rows {
+  padding: 6px 14px 4px;
+  font-family: var(--lv-mono);
+  font-size: 12px;
+}
+
+.lv-chat-row {
+  display: flex;
+  gap: 12px;
   padding: 6px 0;
-  font-size: var(--fs-sm);
-  border-bottom: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--lv-row);
 }
 
-.live-row:last-child {
-  border-bottom: 0;
-}
+.lv-chat-row:last-child { border-bottom: 0; }
+.lv-chat-time { color: var(--lv-fg3); flex: none; width: 44px; }
+.lv-chat-player { color: var(--lv-ok); flex: none; }
+.lv-chat-cmd { color: var(--lv-warn); flex: none; }
 
-.live-row .grow {
+.lv-chat-resp {
   flex: 1;
   min-width: 0;
+  color: var(--lv-fg2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-primary);
 }
 
-.live-row .num {
-  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  white-space: nowrap;
+.lv-chat-input {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--lv-line);
 }
 
-.live-row.dim .grow {
-  color: var(--text-muted);
+.lv-chat-input input {
+  flex: 1;
+  background: var(--lv-inset);
+  border: 1px solid var(--lv-input-b);
+  color: var(--lv-fg);
+  font-family: var(--lv-mono);
+  font-size: 12px;
+  padding: 8px 10px;
+  outline: none;
+  border-radius: 0;
 }
 
-.live-row .num.state-dead {
-  color: var(--accent);
-}
+.lv-chat-input input::placeholder { color: var(--lv-fg3); }
 
-.live-row .num.state-afk {
-  color: var(--warn);
-}
-
-.live-row .num.state-active {
-  color: var(--ok);
-}
-
-.live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: none;
-  display: inline-block;
-}
-
-.live-dot.on {
-  background: var(--ok);
-}
-
-.live-dot.off {
-  background: var(--text-faint);
-}
-
-.live-dot.dead {
+.lv-send-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 16px;
   background: var(--accent);
+  border: none;
+  color: #fff;
+  cursor: pointer;
 }
 
-.live-dot.pulse {
-  animation: mm-pulse 1.6s ease-in-out infinite;
+.lv-send-btn:hover { filter: brightness(1.1); }
+.lv-send-btn:disabled { opacity: 0.5; cursor: default; filter: none; }
+
+/* ---- bot table: live-map column (dashboard page, global skin) ---- */
+
+.bt-map { width: 1%; white-space: nowrap; }
+
+.bt-map-btn { padding: 4px 10px; font-size: var(--fs-xs); }
+
+/* ---- responsive ---- */
+
+@media (max-width: 1100px) {
+  .lv-row-top, .lv-row-main { grid-template-columns: 1fr; }
+  .lv-map-canvas { min-height: 420px; }
+  .lv-pop { display: none; }
 }
 
-/* --- bot table: live-map column ------------------------------ */
-
-.bt-map {
-  width: 1%;
-  white-space: nowrap;
-}
-
-.bt-map-btn {
-  padding: 4px 10px;
-  font-size: var(--fs-xs);
-}
-
-@media (max-width: 900px) {
-  .live-grid-main {
-    grid-template-columns: 1fr;
-    grid-template-rows: none;
-  }
-  .lpanel.map {
-    grid-row: auto;
-  }
-  .live-wrap {
-    padding: 12px;
-  }
+@media (max-width: 720px) {
+  .lv-ev-grid, .lv-team-grid { grid-template-columns: 1fr; }
+  .lv-ident-sub { display: none; }
 }

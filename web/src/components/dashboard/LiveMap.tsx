@@ -71,9 +71,10 @@ const GridOverlay: React.FC<{ meta: MapMeta }> = ({ meta }) => {
       const letter = gridColumnLetter(col);
       for (let n = 0; n < grids; n++) {
         // Cell number n (0 at the TOP) spans world y [(grids-1-n)*150, (grids-n)*150].
+        // Label tucked into the cell's top-left corner (handoff spec).
         const topWorldY = (grids - n) * CELL_SIZE;
         labels.push(
-          <text key={`${col}:${n}`} x={col * CELL_SIZE + 10} y={mapSize - topWorldY + 34}>
+          <text key={`${col}:${n}`} x={col * CELL_SIZE + 8} y={mapSize - topWorldY + 26}>
             {letter}
             {n}
           </text>,
@@ -175,6 +176,25 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
     };
   }, [applyView, fitToViewport]);
 
+  // Zoom about the viewport center — the +/- buttons (wheel zooms about the
+  // cursor instead).
+  const zoomBy = useCallback(
+    (factor: number) => {
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      const { tx, ty, s, fit } = view.current;
+      const next = Math.min(fit * MAX_ZOOM_OVER_FIT, Math.max(fit, s * factor));
+      if (next === s) return;
+      const cx = viewport.clientWidth / 2;
+      const cy = viewport.clientHeight / 2;
+      view.current.tx = cx - ((cx - tx) * next) / s;
+      view.current.ty = cy - ((cy - ty) * next) / s;
+      view.current.s = next;
+      applyView();
+    },
+    [applyView],
+  );
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     (e.target as Element).setPointerCapture?.(e.pointerId);
@@ -252,6 +272,16 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
                   );
                 }),
           )}
+        </div>
+      )}
+      {imageUrl && meta && (
+        <div className="lv-zoom" onPointerDown={(e) => e.stopPropagation()}>
+          <button type="button" aria-label="zoom in" onClick={() => zoomBy(1.4)}>
+            +
+          </button>
+          <button type="button" aria-label="zoom out" onClick={() => zoomBy(1 / 1.4)}>
+            −
+          </button>
         </div>
       )}
     </div>

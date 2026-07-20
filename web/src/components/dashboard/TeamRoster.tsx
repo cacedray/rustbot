@@ -2,10 +2,10 @@ import React from "react";
 import { DashboardTeam, DashboardTeamMember } from "../../services/dashboardService";
 import { fmtDuration, gridRef } from "../../utils/mapMath";
 
-// Teammate rail rows: dot + name + ONE right-aligned value, priority
-// dead > AFK > grid position > offline (mockup row contract). The richer
-// detail (online-for, steamId) lives in the row tooltip. Durations render
-// against snapshot.now (server clock), refreshed by the 2s push cadence.
+// Team panel per the design handoff: 2-col grid, rows of status dot (green
+// alive / red dead / grey offline at half opacity) + name (+ small LEADER /
+// AFK tags) + right-aligned mono grid position ("—" offline). No death
+// timers in the row — the tooltip keeps the detail.
 
 interface TeamRosterProps {
   team: DashboardTeam | null;
@@ -13,26 +13,16 @@ interface TeamRosterProps {
   now: number;
 }
 
-const rowValue = (m: DashboardTeamMember, mapSize: number | null, now: number) => {
-  if (!m.isOnline) return { text: "offline", cls: "" };
-  if (!m.isAlive) {
-    return { text: m.deathTime ? `dead ${fmtDuration(now - m.deathTime)}` : "dead", cls: "state-dead" };
-  }
-  if (m.isAfk && m.lastMovedAt) {
-    return { text: `AFK ${fmtDuration(now - m.lastMovedAt)}`, cls: "state-afk" };
-  }
-  return { text: mapSize ? gridRef(m.x, m.y, mapSize) : "online", cls: "" };
-};
-
 const rowTitle = (m: DashboardTeamMember, now: number) => {
   const parts = [m.steamId];
   if (m.isOnline && m.onlineSince) parts.push(`online for ${fmtDuration(now - m.onlineSince)}`);
+  if (m.isOnline && !m.isAlive && m.deathTime) parts.push(`dead for ${fmtDuration(now - m.deathTime)}`);
   return parts.join(" · ");
 };
 
 const TeamRoster: React.FC<TeamRosterProps> = ({ team, mapSize, now }) => {
-  if (!team) return <p className="live-empty">waiting for the team poll…</p>;
-  if (team.members.length === 0) return <p className="live-empty">The team is empty.</p>;
+  if (!team) return <p className="lv-empty">waiting for the team poll…</p>;
+  if (team.members.length === 0) return <p className="lv-empty">The team is empty.</p>;
 
   // Online first, then alphabetical — stable while people idle.
   const members = [...team.members].sort((a, b) =>
@@ -40,22 +30,27 @@ const TeamRoster: React.FC<TeamRosterProps> = ({ team, mapSize, now }) => {
   );
 
   return (
-    <ul className="live-rows">
+    <div className="lv-team-grid">
       {members.map((m) => {
-        const value = rowValue(m, mapSize, now);
-        const dot = !m.isOnline ? "off" : m.isAlive ? "on" : "dead";
+        const dot = !m.isOnline ? "off" : m.isAlive ? "ok" : "dead";
+        const pos = m.isOnline && mapSize ? gridRef(m.x, m.y, mapSize) : "—";
         return (
-          <li key={m.steamId} className={`live-row${m.isOnline ? "" : " dim"}`} title={rowTitle(m, now)}>
-            <span className={`live-dot ${dot}`} />
-            <span className="grow">
+          <div
+            key={m.steamId}
+            className={`lv-team-row${m.isOnline ? "" : " offline"}`}
+            title={rowTitle(m, now)}
+          >
+            <span className={`lv-dot ${dot}`} />
+            <span className="lv-team-name">
               {m.name}
-              {m.steamId === team.leaderSteamId ? " 👑" : ""}
+              {m.steamId === team.leaderSteamId && <span className="lv-tag leader"> LEADER</span>}
+              {m.isAfk && <span className="lv-tag afk"> AFK</span>}
             </span>
-            <span className={`num ${value.cls}`}>{value.text}</span>
-          </li>
+            <span className="lv-team-pos">{pos}</span>
+          </div>
         );
       })}
-    </ul>
+    </div>
   );
 };
 
