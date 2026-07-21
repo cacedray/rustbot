@@ -2019,32 +2019,32 @@
   text-align: right;
 }
 
-/* Multi-shop (cluster) view: one section per shop in the scrollable body */
-.lv-vendy-shop { margin-bottom: 4px; }
-
-.lv-vendy-shop-head {
+/* Shop stack: an INVISIBLE scroll region holding regular panel cards with map
+   showing through the gaps. Ends a bit above the layer chips; scrollbar
+   hidden; pointer-events pass through the gaps to the map (cards re-enable). */
+.lv-map-panel-stack {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  bottom: 48px;
+  z-index: 5;
+  width: 280px;
   display: flex;
-  align-items: baseline;
+  flex-direction: column;
   gap: 10px;
-  padding: 8px 0 3px;
-  margin-top: 4px;
-  border-top: 1px solid var(--lv-input-b);
+  overflow-y: auto;
+  pointer-events: none;
+  scrollbar-width: none;
 }
 
-.lv-vendy-shop:first-child .lv-vendy-shop-head {
-  margin-top: 0;
-  border-top: none;
-  padding-top: 4px;
-}
+.lv-map-panel-stack::-webkit-scrollbar { display: none; }
 
-.lv-vendy-shop-name {
-  flex: 1;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--lv-fg);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.lv-map-panel-stack .lv-map-panel {
+  position: static;
+  pointer-events: auto;
+  flex: none;
+  width: auto;
+  max-height: none;
 }
 
 /* Group member rows + add form */
