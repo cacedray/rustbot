@@ -18,12 +18,13 @@ const MAP_SIZE = 4250;
 const ok = (body) => ({ ok: true, status: 200, body });
 
 // Fake bm-gateway client. state = { roster: {id:name}, players: {id:{name}},
-// searchResults: {id:name}, calls }. Every call is counted so the tests can
-// prove the "≤1 upstream call per add, 0 when warm" contract.
+// calls }. Every call is counted so the tests can prove the "≤1 upstream call
+// per add, 0 when warm" contract. There is deliberately NO /v1/players/search
+// branch — name adds are online-roster-only, so a search attempt THROWS.
 function makeFakeBm(state) {
-	state.calls = { search: 0, roster: 0, profile: 0, playerSearch: 0 };
+	state.calls = { search: 0, roster: 0, profile: 0 };
 	return {
-		get: async (path, params) => {
+		get: async (path) => {
 			if (path === "/v1/servers/search") {
 				state.calls.search++;
 				return ok({
@@ -35,17 +36,6 @@ function makeFakeBm(state) {
 				return ok({
 					data: { id: "S1", type: "server" },
 					included: Object.entries(state.roster || {}).map(([id, name]) => ({
-						type: "player",
-						id,
-						attributes: { name },
-					})),
-				});
-			}
-			if (path === "/v1/players/search") {
-				state.calls.playerSearch++;
-				assert.equal(params.serverId, "S1", "player search must be server-scoped");
-				return ok({
-					data: Object.entries(state.searchResults || {}).map(([id, name]) => ({
 						type: "player",
 						id,
 						attributes: { name },
@@ -112,54 +102,36 @@ test("addGroup names by grid cell, suffixes same-cell collisions, rejects out-of
 	assert.equal(captures.persistCount, 2, "each placement persists, rejects don't");
 });
 
-test("add by ONLINE name: roster only — zero search/profile calls", async () => {
+test("add by ONLINE name: roster only — zero profile calls", async () => {
 	const { gt, captures, state } = setup({ roster: { 42: "Peter" } });
 	const { name } = gt.addGroup(800, 800);
 	const res = await gt.addMember(name, "peter");
 	assert.equal(res.status, "added");
 	assert.deepEqual(res.member, { bmId: "42", name: "Peter", online: true });
-	assert.equal(state.calls.playerSearch, 0);
 	assert.equal(state.calls.profile, 0);
 	assert.deepEqual(captures.persistedGroups[name].members, { 42: "Peter" });
 	// Re-adding answers "exists" without another lookup.
 	assert.equal((await gt.addMember(name, "42")).status, "exists");
 });
 
-test("two same-named ONLINE players -> candidates, no upstream search", async () => {
-	const { gt, state } = setup({ roster: { 1: "Peter", 2: "Peter" } });
+test("two same-named ONLINE players -> candidates", async () => {
+	const { gt } = setup({ roster: { 1: "Peter", 2: "Peter" } });
 	const { name } = gt.addGroup(800, 800);
 	const res = await gt.addMember(name, "peter");
 	assert.equal(res.status, "candidates");
 	assert.deepEqual(res.candidates.map((c) => c.id).sort(), ["1", "2"]);
-	assert.equal(state.calls.playerSearch, 0);
 	assert.equal(gt.memberCount(), 0);
 });
 
-test("add by OFFLINE name: exactly ONE server-scoped player search", async () => {
-	const { gt, state } = setup({ roster: {}, searchResults: { 77: "OffGuy" } });
+test("add by OFFLINE name is refused — no BM search fallback exists", async () => {
+	// The fake gateway THROWS on /v1/players/search, so this also proves no
+	// search request is even attempted (user call: name adds are online-only).
+	const { gt, state } = setup({ roster: { 8: "SomeoneElse" } });
 	const { name } = gt.addGroup(800, 800);
-	const res = await gt.addMember(name, "OffGuy");
-	assert.equal(res.status, "added");
-	assert.deepEqual(res.member, { bmId: "77", name: "OffGuy", online: false });
-	assert.equal(state.calls.playerSearch, 1);
+	const res = await gt.addMember(name, "Peter");
+	assert.equal(res.status, "not-online");
 	assert.equal(state.calls.profile, 0);
-});
-
-test("ambiguous OFFLINE name -> candidates; picking the id adds without a profile call (roster warm)", async () => {
-	const { gt, state } = setup({ roster: { 8: "Dude" }, searchResults: { 8: "Dude", 9: "Dude" } });
-	const { name } = gt.addGroup(800, 800);
-	// "dude" matches uniquely on the roster (8 online) — force the ambiguous
-	// path with a name that's NOT online:
-	state.roster = {};
-	const res = await gt.addMember(name, "Dude");
-	assert.equal(res.status, "candidates");
-	assert.equal(res.candidates.length, 2);
-	// The pick comes back as an id-add; 9 is offline -> one profile call.
-	state.players = { 9: { name: "Dude" } };
-	const picked = await gt.addMember(name, "9");
-	assert.equal(picked.status, "added");
-	assert.equal(picked.member.online, false);
-	assert.equal(state.calls.profile, 1);
+	assert.equal(gt.memberCount(), 0);
 });
 
 test("add by OFFLINE id: one profile call for the name; unknown id -> not-found", async () => {

@@ -199,6 +199,7 @@ const ServerDashboard = () => {
       list.push({
         id: "vendys",
         visible: layerPrefs.vendys,
+        cluster: true,
         items: snapshot.vendys.map((v) => ({
           id: String(v.id),
           world: { x: v.x, y: v.y },

@@ -1,6 +1,6 @@
 const { makeLog } = require("../util/log.js");
 const { gridRef } = require("../rustplus/mapCoords.js");
-const { matchRosterName, parsePlayerSearch } = require("./bmPoll.js");
+const { matchRosterName } = require("./bmPoll.js");
 const {
 	serializeGroups,
 	deserializeGroups,
@@ -15,10 +15,10 @@ const {
 // BM budget rules (the whole reason this class leans on PlayerTracker):
 //  - NO poll of its own. PlayerTracker.poll() calls applyRoster() after its
 //    one roster read per 2 minutes — groups add zero standing BM calls.
-//  - addMember() costs at most ONE upstream call, and only for an offline
-//    target: digits -> GET /players/{id} (name fetch), name -> ONE
-//    /v1/players/search scoped to this server; an online target resolves
-//    against the (usually cache-warm) roster for free.
+//  - addMember() costs at most ONE upstream call, and only for an OFFLINE id
+//    (GET /players/{id}, name fetch). Name adds are online-roster-only — an
+//    online target resolves against the (usually cache-warm) roster for free,
+//    an offline name is refused (add by id instead).
 // Every BM call goes through the tracker's bmGet(), i.e. through bm-gateway —
 // this process never talks to BattleMetrics directly.
 class GroupTracker {
@@ -174,6 +174,7 @@ class GroupTracker {
 	// panel renders directly:
 	//   { status: "added", member } | { status: "exists", member }
 	//   { status: "candidates", candidates: [{ id, name }] } (caller re-adds by id)
+	//   { status: "not-online" }  — name typed but nobody online matches it
 	//   { status: "not-found" | "failed" | "blocked" | "no-bm-server" | "no-group",
 	//     detail? }
 	async addMember(groupName, query) {
@@ -219,49 +220,21 @@ class GroupTracker {
 			return this._add(groupName, g, q, nm, false);
 		}
 
-		// Name against the live roster (0 upstream calls when warm).
-		if (roster) {
-			const matches = matchRosterName(roster, q);
-			if (matches.length === 1) {
-				const { id, name } = matches[0];
-				if (g.members.has(String(id))) {
-					return { status: "exists", member: this._member(g, String(id)) };
-				}
-				return this._add(groupName, g, String(id), name, true);
-			}
-			if (matches.length > 1) {
-				return { status: "candidates", candidates: matches.slice(0, 8) };
-			}
+		// Name adds are ONLINE-ONLY by design (user call, 2026-07-21): the live
+		// roster is the only name source — no BM search fallback, so an offline
+		// player can only ever be added by id. 0 upstream calls when the
+		// tracker's poll keeps the roster cache warm.
+		if (!roster) return { status: "failed" }; // transport trouble (blocked handled above)
+		const matches = matchRosterName(roster, q);
+		if (matches.length === 0) return { status: "not-online" };
+		if (matches.length > 1) {
+			return { status: "candidates", candidates: matches.slice(0, 8) };
 		}
-
-		// Not online: ONE server-scoped player search. A unique exact-name hit
-		// adds directly; anything ambiguous goes back as a pick list (the pick
-		// comes back as an id-add, roster-checked, usually 0 further calls).
-		const body = await t.bmGet("/v1/players/search", {
-			q,
-			serverId: t.bmServerId,
-			pageSize: 25,
-		});
-		const list = body === null ? null : parsePlayerSearch(body);
-		if (list === null) {
-			return t.bmBlocked()
-				? { status: "blocked", detail: t.blockedReplyText() }
-				: { status: "failed" };
+		const { id, name } = matches[0];
+		if (g.members.has(String(id))) {
+			return { status: "exists", member: this._member(g, String(id)) };
 		}
-		if (list.length === 0) return { status: "not-found" };
-		const ql = q.toLowerCase();
-		const exact = list.filter((p) => (p.name || "").toLowerCase() === ql);
-		if (exact.length === 1) {
-			const { id, name } = exact[0];
-			if (g.members.has(String(id))) {
-				return { status: "exists", member: this._member(g, String(id)) };
-			}
-			return this._add(groupName, g, String(id), name, false);
-		}
-		return {
-			status: "candidates",
-			candidates: (exact.length ? exact : list).slice(0, 8),
-		};
+		return this._add(groupName, g, String(id), name, true);
 	}
 
 	_member(g, id) {

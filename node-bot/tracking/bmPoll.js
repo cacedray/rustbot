@@ -75,20 +75,4 @@ function diffOnlineNamed(tracked, onlineMap) {
 	return transitions;
 }
 
-// [{ id, name }] from a GET /players?filter[search]= body (gateway
-// /v1/players/search). Returns null when the shape isn't what we expect —
-// same "no data ≠ nobody found" contract as parseOnlineMap.
-function parsePlayerSearch(body) {
-	if (!body || !Array.isArray(body.data)) return null;
-	const out = [];
-	for (const item of body.data) {
-		if (item && item.type === "player" && item.id != null) {
-			const name =
-				item.attributes && item.attributes.name != null ? String(item.attributes.name) : "";
-			out.push({ id: String(item.id), name });
-		}
-	}
-	return out;
-}
-
-module.exports = { parseOnlineMap, matchRosterName, diffOnlineNamed, parsePlayerSearch };
+module.exports = { parseOnlineMap, matchRosterName, diffOnlineNamed };

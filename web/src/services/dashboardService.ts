@@ -114,14 +114,16 @@ export interface DashboardGroup {
   members: DashboardGroupMember[];
 }
 
-// The answer of an add-member attempt (node-side tiered BM lookup):
-//  added/exists carry the member; candidates carries a pick list the panel
-//  renders (picking re-submits the id); the rest are error lines.
+// The answer of an add-member attempt. Name adds are ONLINE-only (exact
+// roster hit); offline players are added by BM id. added/exists carry the
+// member; candidates is a pick list of same-named ONLINE players (picking
+// re-submits the id); the rest are error lines.
 export interface AddMemberResult {
   status:
     | "added"
     | "exists"
     | "candidates"
+    | "not-online"
     | "not-found"
     | "failed"
     | "blocked"

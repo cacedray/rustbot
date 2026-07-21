@@ -28,9 +28,11 @@ const noteFor = (r: AddMemberResult): string => {
     case "exists":
       return `${r.member?.name ?? "player"} is already in the group`;
     case "candidates":
-      return "several matches — pick one:";
+      return "several online players match — pick one:";
+    case "not-online":
+      return "no one online by that name — offline players need their BM id";
     case "not-found":
-      return "no matching player on this server";
+      return "no BattleMetrics player with that id";
     case "blocked":
       return r.detail || "BattleMetrics is blocked right now — try again later";
     case "no-bm-server":
@@ -140,7 +142,7 @@ const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose })
         >
           <input
             value={input}
-            placeholder="BM id or name"
+            placeholder="BM id or online name"
             disabled={busy}
             onChange={(e) => setInput(e.target.value)}
           />

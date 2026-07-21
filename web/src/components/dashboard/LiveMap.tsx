@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MapMeta } from "../../services/dashboardService";
 import {
   CELL_SIZE,
@@ -37,6 +37,9 @@ export interface MarkerLayerSpec {
   id: string;
   visible: boolean;
   items: MapMarkerItem[];
+  // Stack items that sit within a screen-space radius of each other into one
+  // numbered marker (shops); clusters split apart as the user zooms in.
+  cluster?: boolean;
 }
 
 interface LiveMapProps {
@@ -51,6 +54,8 @@ interface LiveMapProps {
 
 const MAX_ZOOM_OVER_FIT = 8;
 const CLICK_SLOP_PX = 4;
+// Screen distance under which clustered-layer markers stack into one count dot.
+const CLUSTER_SCREEN_PX = 22;
 
 // The in-game grid, drawn once per map as a single SVG over the playable
 // square. viewBox is in WORLD units (y flipped when emitting coords), so
@@ -116,6 +121,9 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
   metaRef.current = meta;
   const clickRef = useRef(onMapClick);
   clickRef.current = onMapClick;
+  // Zoom mirrored into React ONLY so clustered layers re-group on zoom steps
+  // (same-value sets are free; pan never touches it).
+  const [scale, setScale] = useState(1);
 
   // Keep the map covering the viewport: on axes where the scaled image is
   // larger, no edge may move inside; on axes where it's smaller (letterbox at
@@ -145,13 +153,19 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
     const mid = fit * (MAX_ZOOM_OVER_FIT / 2);
     const factor = Math.min(1.5, Math.max(0.45, Math.sqrt(s / mid)));
     world.style.setProperty("--zoom-scale", String(factor / s));
+    // Cluster dots hold a readability floor — a "3" must stay legible at the
+    // far zoom-out where regular markers have shrunk.
+    world.style.setProperty("--cluster-scale", String(Math.max(factor, 0.8) / s));
+    setScale(s);
   }, []);
 
+  // COVER-fit, not contain: the square map fills the 16:9 canvas edge to edge
+  // (no ocean-blue letterbox columns) and this is also the zoom-out floor.
   const fitToViewport = useCallback(() => {
     const viewport = viewportRef.current;
     const m = metaRef.current;
     if (!viewport || !m) return;
-    const fit = Math.min(
+    const fit = Math.max(
       viewport.clientWidth / m.imageWidth,
       viewport.clientHeight / m.imageHeight,
     );
@@ -203,6 +217,23 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
     };
   }, [applyView, clampView, fitToViewport]);
 
+  // Clicking a cluster steps the zoom in around it until its shops separate.
+  const zoomInAt = useCallback(
+    (ix: number, iy: number) => {
+      const { tx, ty, s, fit } = view.current;
+      const next = Math.min(fit * MAX_ZOOM_OVER_FIT, s * 1.8);
+      if (next === s) return;
+      const cx = ix * s + tx; // the cluster's current screen point stays put
+      const cy = iy * s + ty;
+      view.current.tx = cx - ix * next;
+      view.current.ty = cy - iy * next;
+      view.current.s = next;
+      clampView();
+      applyView();
+    },
+    [applyView, clampView],
+  );
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     (e.target as Element).setPointerCapture?.(e.pointerId);
@@ -245,7 +276,6 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onDoubleClick={fitToViewport}
     >
       {!imageUrl || !meta ? (
         <div className="live-map-pending">waiting for the server map…</div>
@@ -264,34 +294,63 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
             draggable={false}
           />
           {showGrid && <GridOverlay meta={meta} />}
-          {layers.map((layer) =>
-            !layer.visible
-              ? null
-              : layer.items.map((item) => {
-                  const { px, py } = worldToImage(item.world.x, item.world.y, meta);
-                  return (
-                    <div
-                      key={`${layer.id}:${item.id}`}
-                      className={`mm mm-${item.kind}${item.dead ? " dead" : ""}`}
-                      style={{ left: px, top: py }}
-                      title={item.title}
-                      // Clickable markers swallow the press so it never starts
-                      // a drag / fires onMapClick (the zoom buttons' idiom).
-                      onPointerDown={item.onClick ? (e) => e.stopPropagation() : undefined}
-                      onPointerUp={
-                        item.onClick
-                          ? (e) => {
-                              e.stopPropagation();
-                              item.onClick?.();
-                            }
-                          : undefined
+          {layers.map((layer) => {
+            if (!layer.visible) return null;
+            const pts = layer.items.map((item) => ({
+              item,
+              ...worldToImage(item.world.x, item.world.y, meta),
+            }));
+            const markerEl = ({ item, px, py }: (typeof pts)[number]) => (
+              <div
+                key={`${layer.id}:${item.id}`}
+                className={`mm mm-${item.kind}${item.dead ? " dead" : ""}`}
+                style={{ left: px, top: py }}
+                title={item.title}
+                // Clickable markers swallow the press so it never starts
+                // a drag / fires onMapClick (the zoom buttons' idiom).
+                onPointerDown={item.onClick ? (e) => e.stopPropagation() : undefined}
+                onPointerUp={
+                  item.onClick
+                    ? (e) => {
+                        e.stopPropagation();
+                        item.onClick?.();
                       }
-                    >
-                      {item.label && <span className="mm-label">{item.label}</span>}
-                    </div>
-                  );
-                }),
-          )}
+                    : undefined
+                }
+              >
+                {item.label && <span className="mm-label">{item.label}</span>}
+              </div>
+            );
+            if (!layer.cluster) return pts.map(markerEl);
+            // Greedy screen-space stacking, anchored on the first item seen in
+            // range; groups re-form on zoom steps (scale is React state).
+            const radius = CLUSTER_SCREEN_PX / scale;
+            const groups: { px: number; py: number; members: typeof pts }[] = [];
+            for (const p of pts) {
+              const g = groups.find((c) => Math.hypot(c.px - p.px, c.py - p.py) < radius);
+              if (g) g.members.push(p);
+              else groups.push({ px: p.px, py: p.py, members: [p] });
+            }
+            return groups.map((g) =>
+              g.members.length === 1 ? (
+                markerEl(g.members[0])
+              ) : (
+                <div
+                  key={`${layer.id}:cluster:${g.members[0].item.id}`}
+                  className="mm mm-vendy-cluster"
+                  style={{ left: g.px, top: g.py }}
+                  title={`${g.members.length} shops — click to zoom in`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    zoomInAt(g.px, g.py);
+                  }}
+                >
+                  {g.members.length}
+                </div>
+              ),
+            );
+          })}
         </div>
       )}
     </div>

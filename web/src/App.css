@@ -1677,6 +1677,7 @@
   transform-origin: 0 0;
   --marker-scale: 1;
   --zoom-scale: 1;
+  --cluster-scale: 1;
 }
 
 .live-map-img {
@@ -1841,17 +1842,38 @@
   text-shadow: none;
 }
 
-/* Shops: small green dots, clickable (sell-order panel) */
+/* Shops: green dots with a hard dark ring so they pop off the map JPEG,
+   clickable (sell-order panel) */
 .mm-vendy { cursor: pointer; }
 
 .mm-vendy::before {
   content: "";
-  width: 7px;
-  height: 7px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: #4c7a4c;
-  border: 1px solid var(--lv-ok);
+  border: 2px solid var(--lv-ok);
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.65);
   box-sizing: border-box;
+}
+
+/* Stacked shops: one dot with the count; click zooms in until they split.
+   Own scale var — the number keeps a readability floor at far zoom-out. */
+.mm-vendy-cluster {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #4c7a4c;
+  border: 2px solid var(--lv-ok);
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.65);
+  box-sizing: border-box;
+  justify-content: center;
+  transform: translate(-50%, -50%) scale(var(--cluster-scale));
+  font-family: var(--lv-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: #eaf5e2;
+  cursor: pointer;
 }
 
 /* Underwater labs: icon only — the raw lab tokens never render as text */
