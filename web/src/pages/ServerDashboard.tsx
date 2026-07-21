@@ -36,9 +36,9 @@ import { duskNote, fmtGameClock, gameHourNow, positionLabel } from "../utils/map
 const MAP_RETRY_MS = 5000;
 const STALE_AFTER_MS = 10000;
 
-// The one panel slot top-left over the map: a clicked vendy's sell orders or
-// a clicked group's member editor.
-type MapPanel = { kind: "vendy"; id: number } | { kind: "group"; name: string } | null;
+// The one panel slot top-left over the map: sell orders for one clicked vendy
+// (ids.length 1) or a whole clicked stack, or a clicked group's member editor.
+type MapPanel = { kind: "vendy"; ids: number[] } | { kind: "group"; name: string } | null;
 
 interface LayerPrefs {
   grid: boolean;
@@ -205,7 +205,7 @@ const ServerDashboard = () => {
           world: { x: v.x, y: v.y },
           kind: "vendy",
           title: `${v.name ?? "Vending machine"}${v.outOfStock ? " (out of stock)" : ""}`,
-          onClick: () => setMapPanel({ kind: "vendy", id: v.id }),
+          onClick: () => setMapPanel({ kind: "vendy", ids: [v.id] }),
         })),
       });
       // Map groups: always drawn (user-created, few) — the label IS the grid
@@ -406,16 +406,18 @@ const ServerDashboard = () => {
                 dimmed={push?.error === "bot-offline"}
                 placing={placing}
                 onMapClick={placing ? placeGroup : undefined}
+                onClusterClick={(items) =>
+                  setMapPanel({ kind: "vendy", ids: items.map((i) => Number(i.id)) })
+                }
               />
               {mapPanel?.kind === "vendy" && (
                 <VendyPanel
                   botId={botId}
                   token={token}
-                  markerId={mapPanel.id}
-                  gridLabel={(() => {
-                    const v = snapshot?.vendys.find((x) => x.id === mapPanel.id);
-                    return v && mapSize ? positionLabel(v.x, v.y, mapSize) : null;
-                  })()}
+                  shops={mapPanel.ids.map((id) => {
+                    const v = snapshot?.vendys.find((x) => x.id === id);
+                    return { id, gridLabel: v && mapSize ? positionLabel(v.x, v.y, mapSize) : null };
+                  })}
                   onClose={() => setMapPanel(null)}
                 />
               )}

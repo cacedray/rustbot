@@ -50,6 +50,9 @@ interface LiveMapProps {
   dimmed?: boolean; // bot offline — keep the last picture but mute it
   placing?: boolean; // group placement mode: crosshair, markers click-through
   onMapClick?: (world: WorldPoint) => void;
+  // A clicked marker stack hands its members up (the page opens the
+  // multi-shop panel).
+  onClusterClick?: (items: MapMarkerItem[]) => void;
 }
 
 const MAX_ZOOM_OVER_FIT = 8;
@@ -109,7 +112,7 @@ const GridOverlay: React.FC<{ meta: MapMeta }> = ({ meta }) => {
   );
 };
 
-const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dimmed, placing, onMapClick }) => {
+const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dimmed, placing, onMapClick, onClusterClick }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   // Pan/zoom lives OUTSIDE React state: mousemove/wheel write the transform
@@ -217,23 +220,6 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
     };
   }, [applyView, clampView, fitToViewport]);
 
-  // Clicking a cluster steps the zoom in around it until its shops separate.
-  const zoomInAt = useCallback(
-    (ix: number, iy: number) => {
-      const { tx, ty, s, fit } = view.current;
-      const next = Math.min(fit * MAX_ZOOM_OVER_FIT, s * 1.8);
-      if (next === s) return;
-      const cx = ix * s + tx; // the cluster's current screen point stays put
-      const cy = iy * s + ty;
-      view.current.tx = cx - ix * next;
-      view.current.ty = cy - iy * next;
-      view.current.s = next;
-      clampView();
-      applyView();
-    },
-    [applyView, clampView],
-  );
-
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     (e.target as Element).setPointerCapture?.(e.pointerId);
@@ -339,11 +325,11 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
                   key={`${layer.id}:cluster:${g.members[0].item.id}`}
                   className="mm mm-vendy-cluster"
                   style={{ left: g.px, top: g.py }}
-                  title={`${g.members.length} shops — click to zoom in`}
+                  title={`${g.members.length} shops`}
                   onPointerDown={(e) => e.stopPropagation()}
                   onPointerUp={(e) => {
                     e.stopPropagation();
-                    zoomInAt(g.px, g.py);
+                    onClusterClick?.(g.members.map((p) => p.item));
                   }}
                 >
                   {g.members.length}

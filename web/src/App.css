@@ -1846,6 +1846,16 @@
    clickable (sell-order panel) */
 .mm-vendy { cursor: pointer; }
 
+/* Clickable markers get a generous invisible hit pad — the visible dot alone
+   (further shrunk by the zoom scale) is a fiddly target. */
+.mm-vendy::after,
+.mm-vendy-cluster::after,
+.mm-group::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+}
+
 .mm-vendy::before {
   content: "";
   width: 12px;
@@ -1948,7 +1958,8 @@
 .lv-map-panel-sub {
   font-family: var(--lv-mono);
   font-size: 11px;
-  color: var(--lv-fg3);
+  font-weight: 600;
+  color: var(--lv-fg); /* grid refs must be readable, not decoration-grey */
 }
 
 .lv-map-panel-close {
@@ -2006,6 +2017,34 @@
   color: var(--lv-fg2);
   min-width: 24px;
   text-align: right;
+}
+
+/* Multi-shop (cluster) view: one section per shop in the scrollable body */
+.lv-vendy-shop { margin-bottom: 4px; }
+
+.lv-vendy-shop-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 0 3px;
+  margin-top: 4px;
+  border-top: 1px solid var(--lv-input-b);
+}
+
+.lv-vendy-shop:first-child .lv-vendy-shop-head {
+  margin-top: 0;
+  border-top: none;
+  padding-top: 4px;
+}
+
+.lv-vendy-shop-name {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--lv-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Group member rows + add form */
