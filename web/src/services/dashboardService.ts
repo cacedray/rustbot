@@ -65,6 +65,30 @@ export interface DashboardVendy {
   outOfStock: boolean;
 }
 
+// One sell order of a vending machine — fetched on demand when its map marker
+// is clicked (sellOrders are stripped from the 2s snapshot for payload size).
+// Names are resolved node-side from the item tables.
+export interface VendySellOrder {
+  itemId: number;
+  itemName: string;
+  quantity: number;
+  currencyId: number;
+  currencyName: string;
+  costPerItem: number;
+  amountInStock: number;
+  itemIsBlueprint: boolean;
+  currencyIsBlueprint: boolean;
+}
+
+export interface VendyDetail {
+  id: number;
+  x: number;
+  y: number;
+  name: string | null;
+  outOfStock: boolean;
+  sellOrders: VendySellOrder[];
+}
+
 export interface DashboardServerInfo {
   name: string | null;
   mapSize: number | null;
@@ -72,6 +96,40 @@ export interface DashboardServerInfo {
   players: number;
   maxPlayers: number;
   queuedPlayers: number;
+}
+
+// Map groups (dashboard "add group"): grid-cell-named markers with BM-tracked
+// members. Online flags ride the node's roster poll (~2min lag), refreshed
+// with every snapshot push.
+export interface DashboardGroupMember {
+  bmId: string;
+  name: string;
+  online: boolean;
+}
+
+export interface DashboardGroup {
+  name: string;
+  x: number;
+  y: number;
+  members: DashboardGroupMember[];
+}
+
+// The answer of an add-member attempt (node-side tiered BM lookup):
+//  added/exists carry the member; candidates carries a pick list the panel
+//  renders (picking re-submits the id); the rest are error lines.
+export interface AddMemberResult {
+  status:
+    | "added"
+    | "exists"
+    | "candidates"
+    | "not-found"
+    | "failed"
+    | "blocked"
+    | "no-bm-server"
+    | "no-group";
+  member?: DashboardGroupMember;
+  candidates?: { id: string; name: string }[];
+  detail?: string;
 }
 
 // In-game clock cache (node-bot refreshes it every ~60s while watched). The
@@ -118,6 +176,7 @@ export interface DashboardSnapshot {
   team: DashboardTeam | null;
   events: DashboardEvents | null;
   vendys: DashboardVendy[];
+  groups: DashboardGroup[];
   time: GameTimeInfo | null;
   switches: DashboardSwitch[] | null; // null = no device scan yet
   tcs: DashboardTc[] | null;
@@ -148,6 +207,27 @@ export const getMapMeta = async (botId: string, token: TOKEN): Promise<MapMeta |
     return (await res.json()) as MapMeta | null;
   } catch (err) {
     console.error("GET mapMeta failed:", err);
+    return null;
+  }
+};
+
+// One vendy's sell orders. "gone" = 404: the marker id vanished (server
+// restart re-keys entity ids) — the panel shows "listing unavailable".
+export const getVendyDetail = async (
+  botId: string,
+  markerId: number,
+  token: TOKEN,
+): Promise<VendyDetail | "gone" | null> => {
+  try {
+    const res = await authedFetch(
+      `/bots/dashboard/vendyDetail?botId=${botId}&markerId=${markerId}`,
+      token,
+    );
+    if (res.status === 404) return "gone";
+    if (!res.ok) return null;
+    return (await res.json()) as VendyDetail;
+  } catch (err) {
+    console.error("GET vendyDetail failed:", err);
     return null;
   }
 };
@@ -193,6 +273,88 @@ export const sendTeamChat = async (
     return data?.success === true;
   } catch (err) {
     console.error("chat send failed:", err);
+    return false;
+  }
+};
+
+// Place a group at a world point; the node names it after its grid cell and
+// answers { success, name }. null = rejected/unreachable.
+export const addGroup = async (
+  botId: string,
+  x: number,
+  y: number,
+  token: TOKEN,
+): Promise<string | null> => {
+  try {
+    const res = await authedFetch(`/bots/dashboard/addGroup?botId=${botId}`, token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ x, y }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.success === true && data.name ? String(data.name) : null;
+  } catch (err) {
+    console.error("addGroup failed:", err);
+    return null;
+  }
+};
+
+export const deleteGroup = async (botId: string, name: string, token: TOKEN): Promise<boolean> => {
+  try {
+    const res = await authedFetch(`/bots/dashboard/deleteGroup?botId=${botId}`, token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return data?.success === true;
+  } catch (err) {
+    console.error("deleteGroup failed:", err);
+    return false;
+  }
+};
+
+// Add a member by BM id or name — the node does the tiered BM lookup (through
+// bm-gateway) and answers a status object the panel renders directly.
+export const addGroupMember = async (
+  botId: string,
+  name: string,
+  query: string,
+  token: TOKEN,
+): Promise<AddMemberResult> => {
+  try {
+    const res = await authedFetch(`/bots/dashboard/addGroupMember?botId=${botId}`, token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, query }),
+    });
+    if (!res.ok) return { status: "failed" };
+    return (await res.json()) as AddMemberResult;
+  } catch (err) {
+    console.error("addGroupMember failed:", err);
+    return { status: "failed" };
+  }
+};
+
+export const removeGroupMember = async (
+  botId: string,
+  name: string,
+  bmId: string,
+  token: TOKEN,
+): Promise<boolean> => {
+  try {
+    const res = await authedFetch(`/bots/dashboard/removeGroupMember?botId=${botId}`, token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, bmId }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return data?.success === true;
+  } catch (err) {
+    console.error("removeGroupMember failed:", err);
     return false;
   }
 };

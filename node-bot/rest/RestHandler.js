@@ -301,6 +301,25 @@ class RestHandler {
 		);
 	}
 
+	// Map groups (dashboard "add group"): { name -> { x, y, members: { bmId: name } } }.
+	getTrackedGroups(botId) {
+		return this.tryData(
+			"GET",
+			"/bots/getTrackedGroups?botId=" + botId,
+			undefined,
+			"getTrackedGroups",
+		);
+	}
+
+	saveTrackedGroups(botId, trackedGroups) {
+		return this.tryBool(
+			"POST",
+			"/bots/setTrackedGroups?botId=" + botId,
+			trackedGroups || {},
+			"saveTrackedGroups",
+		);
+	}
+
 	// Persist the !teamtimes toggle on the bot doc — it comes back to us on
 	// every /bots/start payload, which is how the setting survives restarts.
 	setTeamTimes(botId, enabled) {

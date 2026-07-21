@@ -93,6 +93,53 @@ public class BotController {
         return rustplusService.dashboardMapImage(authentication, botId, ifNoneMatch);
     }
 
+    // One vending machine's sell orders (map panel click); 404 = marker gone.
+    @GetMapping("/dashboard/vendyDetail")
+    public ResponseEntity<String> dashboardVendyDetail(Authentication authentication, @RequestParam String botId,
+                                                       @RequestParam String markerId) {
+        return rustplusService.dashboardVendyDetail(authentication, botId, markerId);
+    }
+
+    // Map-group actions — proxied to the node-bot (owns the group logic +
+    // every BattleMetrics lookup, via bm-gateway).
+    @PostMapping("/dashboard/addGroup")
+    public ResponseEntity<String> dashboardAddGroup(Authentication authentication, @RequestParam String botId,
+                                                    @RequestBody java.util.Map<String, Object> body) {
+        Object x = body.get("x");
+        Object y = body.get("y");
+        if (!(x instanceof Number) || !(y instanceof Number)) return ResponseEntity.badRequest().build();
+        return rustplusService.dashboardAddGroup(authentication, botId,
+                ((Number) x).doubleValue(), ((Number) y).doubleValue());
+    }
+
+    @PostMapping("/dashboard/deleteGroup")
+    public ResponseEntity<String> dashboardDeleteGroup(Authentication authentication, @RequestParam String botId,
+                                                       @RequestBody java.util.Map<String, Object> body) {
+        Object name = body.get("name");
+        if (name == null) return ResponseEntity.badRequest().build();
+        return rustplusService.dashboardDeleteGroup(authentication, botId, String.valueOf(name));
+    }
+
+    @PostMapping("/dashboard/addGroupMember")
+    public ResponseEntity<String> dashboardAddGroupMember(Authentication authentication, @RequestParam String botId,
+                                                          @RequestBody java.util.Map<String, Object> body) {
+        Object name = body.get("name");
+        Object query = body.get("query");
+        if (name == null || query == null) return ResponseEntity.badRequest().build();
+        return rustplusService.dashboardAddGroupMember(authentication, botId,
+                String.valueOf(name), String.valueOf(query));
+    }
+
+    @PostMapping("/dashboard/removeGroupMember")
+    public ResponseEntity<String> dashboardRemoveGroupMember(Authentication authentication, @RequestParam String botId,
+                                                             @RequestBody java.util.Map<String, Object> body) {
+        Object name = body.get("name");
+        Object bmId = body.get("bmId");
+        if (name == null || bmId == null) return ResponseEntity.badRequest().build();
+        return rustplusService.dashboardRemoveGroupMember(authentication, botId,
+                String.valueOf(name), String.valueOf(bmId));
+    }
+
     @PostMapping("/addDevice")
     public ResponseEntity<?> addDevice(Authentication authentication, @RequestParam String botId, @RequestBody RustDevice device) {
         return rustplusService.addDevice(authentication, botId, device);
@@ -141,6 +188,16 @@ public class BotController {
     @PostMapping("/setTrackedPlayers")
     public ResponseEntity<?> setTrackedPlayers(Authentication authentication, @RequestParam String botId, @RequestBody java.util.HashMap<String, String> trackedPlayers) {
         return rustplusService.setTrackedPlayers(authentication, botId, trackedPlayers);
+    }
+
+    @GetMapping("/getTrackedGroups")
+    public ResponseEntity<?> getTrackedGroups(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.getTrackedGroups(authentication, botId);
+    }
+
+    @PostMapping("/setTrackedGroups")
+    public ResponseEntity<?> setTrackedGroups(Authentication authentication, @RequestParam String botId, @RequestBody java.util.HashMap<String, nrck.rustplusBackend.model.TrackedGroup> trackedGroups) {
+        return rustplusService.setTrackedGroups(authentication, botId, trackedGroups);
     }
 
     @PostMapping("/setTeamTimes")

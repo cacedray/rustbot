@@ -63,6 +63,11 @@ public class RustPlusBot {
     // wipe clears everything).
     @JsonIgnore
     HashMap<String, DeviceGroup> deviceGroups;
+    // Map-placed player groups (live dashboard): grid-cell name -> position +
+    // BM members. The node-bot owns the logic and pushes the whole map; it
+    // clears them itself on wipe (positions/names are per-map).
+    @JsonIgnore
+    HashMap<String, TrackedGroup> trackedGroups;
 
     public void addAllowedUser(String allowedUser) {
         if (allowedUser.equals(ownerId) || allowedUsers.contains(allowedUser)) return;

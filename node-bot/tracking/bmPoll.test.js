@@ -1,6 +1,11 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { parseOnlineMap, matchRosterName, diffOnlineNamed } = require("./bmPoll.js");
+const {
+	parseOnlineMap,
+	matchRosterName,
+	diffOnlineNamed,
+	parsePlayerSearch,
+} = require("./bmPoll.js");
 
 test("parseOnlineMap: id -> current name from include=player", () => {
 	const map = parseOnlineMap({
@@ -92,6 +97,31 @@ test("diffOnlineNamed: a rename is captured; join/leave surface the current name
 	assert.deepEqual(left, [
 		{ id: "7", trackedName: "peter", currentName: "Klaus", online: false },
 	]);
+});
+
+test("parsePlayerSearch: players from a /players search body, ids as strings", () => {
+	const list = parsePlayerSearch({
+		data: [
+			{ type: "player", id: 123, attributes: { name: "Alice" } },
+			{ type: "player", id: "456", attributes: { name: "Böb" } },
+			{ type: "server", id: "999" }, // other types ignored
+		],
+	});
+	assert.deepEqual(list, [
+		{ id: "123", name: "Alice" },
+		{ id: "456", name: "Böb" },
+	]);
+});
+
+test("parsePlayerSearch: empty result is a valid (empty) list", () => {
+	assert.deepEqual(parsePlayerSearch({ data: [] }), []);
+});
+
+test("parsePlayerSearch: unexpected shapes -> null, never 'nobody found'", () => {
+	assert.equal(parsePlayerSearch(null), null);
+	assert.equal(parsePlayerSearch({}), null);
+	assert.equal(parsePlayerSearch({ data: {} }), null);
+	assert.equal(parsePlayerSearch("error code: 1006"), null);
 });
 
 // Error classification (ip-ban / auth / 429 / net backoff) moved into the

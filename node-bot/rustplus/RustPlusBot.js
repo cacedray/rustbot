@@ -2,6 +2,7 @@ const RustPlus = require("@liamcottle/rustplus.js");
 const fs = require("fs");
 const RustCommandHandler = require("./RustCommandHandler.js");
 const PlayerTracker = require("../tracking/PlayerTracker.js");
+const GroupTracker = require("../tracking/GroupTracker.js");
 const { sanitizeForChat } = require("./chatSanitizer.js");
 const { diffWatchedListings } = require("./vendingWatch.js");
 const { matchItemId } = require("./itemMatcher.js");
@@ -155,6 +156,8 @@ class RustPlusBot {
 				: null;
 		// The tracker survives reconnects (only the socket is rebuilt below).
 		this.playerTracker = new PlayerTracker(this);
+		// Map groups (dashboard "add group") ride the tracker's roster poll.
+		this.groupTracker = new GroupTracker(this);
 		// Armed BEFORE the first dial, not inside startUp(). startUp() only ever runs on
 		// a successful 'connected', so a bot whose FIRST dial failed — one started while
 		// its game server was mid-restart, e.g. a redeploy landing in the nightly window —
@@ -321,6 +324,7 @@ class RustPlusBot {
 		// only runs once we are already connected, which is far too late to be the thing
 		// responsible for recovering a connection.
 		this.playerTracker.start();
+		this.groupTracker.start();
 		this.startDeviceMaintenance();
 		this.startStatusPanel();
 
@@ -1024,6 +1028,7 @@ class RustPlusBot {
 		// bot it belonged to in memory. (Its poll early-returns on a dead socket, so it
 		// wasn't calling BattleMetrics — but nothing about that was on purpose.)
 		if (this.playerTracker) this.playerTracker.stop();
+		if (this.groupTracker) this.groupTracker.stop();
 
 		for (const timer of this.timers) clearTimeout(timer);
 		this.timers.clear();
@@ -2096,10 +2101,16 @@ class RustPlusBot {
 			if (this.playerTracker && this.playerTracker.clearAllForWipe) {
 				trackedCleared = this.playerTracker.clearAllForWipe();
 			}
+			// Map groups too — their positions and grid names belong to the old map.
+			let groupsCleared = 0;
+			if (this.groupTracker && this.groupTracker.clearAllForWipe) {
+				groupsCleared = this.groupTracker.clearAllForWipe();
+			}
 
 			const clearedBits = [];
 			if (count > 0) clearedBits.push(count + " paired devices");
 			if (trackedCleared > 0) clearedBits.push(trackedCleared + " tracked players");
+			if (groupsCleared > 0) clearedBits.push(groupsCleared + " map groups");
 			this.sendTeamMessage(
 				clearedBits.length > 0
 					? "Wipe detected! Cleared " +

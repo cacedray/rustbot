@@ -125,6 +125,15 @@ class BotManager {
 		this.rest.saveTrackedPlayers(botId, trackedPlayers);
 	}
 
+	// Persisted map groups (dashboard "add group") — same backend proxy contract.
+	getTrackedGroups(botId) {
+		return this.rest.getTrackedGroups(botId);
+	}
+
+	saveTrackedGroups(botId, trackedGroups) {
+		this.rest.saveTrackedGroups(botId, trackedGroups);
+	}
+
 	// Full deviceId -> deviceName map for this bot (used by !upkeep to scan monitors).
 	getDevices(botId) {
 		return this.rest.getDevices(botId);
@@ -412,11 +421,78 @@ class BotManager {
 		return buildDashboardSnapshot(bot, Date.now());
 	}
 
+	// One vending machine's sell orders, on demand (map panel click). The
+	// snapshot strips sellOrders for payload size; this reads the same
+	// in-memory marker — still zero Rust+ traffic. Item/currency ids resolve
+	// to display names here so the web stays table-free. null = bot down or
+	// the marker id vanished (server restart re-keys entity ids).
+	getVendyDetail(botId, markerId) {
+		const bot = this.runningServers[botId];
+		const markers = bot && bot.feed && bot.feed.latestMarkers;
+		if (!markers) return null;
+		const m = markers.find(
+			(mk) => mk.type === 3 && String(mk.id) === String(markerId),
+		);
+		if (!m) return null;
+		const nameOf = (id) => {
+			try {
+				return bot.getItemNameById(id);
+			} catch (err) {
+				return "unknown"; // item table only exists after first connect
+			}
+		};
+		return {
+			id: m.id,
+			x: m.x,
+			y: m.y,
+			name: m.name || null,
+			outOfStock: !!m.outOfStock,
+			sellOrders: (m.sellOrders || []).map((o) => ({
+				itemId: o.itemId,
+				itemName: nameOf(o.itemId),
+				quantity: o.quantity,
+				currencyId: o.currencyId,
+				currencyName: nameOf(o.currencyId),
+				costPerItem: o.costPerItem,
+				amountInStock: o.amountInStock,
+				itemIsBlueprint: !!o.itemIsBlueprint,
+				currencyIsBlueprint: !!o.currencyIsBlueprint,
+			})),
+		};
+	}
+
 	// Web dashboard switch toggle (silent — no team-chat announcement).
 	async setDeviceValueFromWeb(botId, deviceId, value) {
 		const bot = this.runningServers[botId];
 		if (!bot) return false;
 		return bot.setDeviceValueFromWeb(deviceId, value);
+	}
+
+	// Map-group actions (dashboard). All answer null when the bot isn't
+	// running — group state lives on the bot instance, so there's nothing to
+	// mutate without it. BM lookups inside stay on the bm-gateway path.
+	addTrackedGroup(botId, x, y) {
+		const bot = this.runningServers[botId];
+		if (!bot || !bot.groupTracker) return null;
+		return bot.groupTracker.addGroup(x, y);
+	}
+
+	deleteTrackedGroup(botId, name) {
+		const bot = this.runningServers[botId];
+		if (!bot || !bot.groupTracker) return null;
+		return { success: bot.groupTracker.deleteGroup(name) };
+	}
+
+	async addTrackedGroupMember(botId, name, query) {
+		const bot = this.runningServers[botId];
+		if (!bot || !bot.groupTracker) return null;
+		return bot.groupTracker.addMember(name, query);
+	}
+
+	removeTrackedGroupMember(botId, name, bmId) {
+		const bot = this.runningServers[botId];
+		if (!bot || !bot.groupTracker) return null;
+		return { success: bot.groupTracker.removeMember(name, bmId) };
 	}
 
 	// Web dashboard chat: a "!command" dispatches exactly like Discord input,

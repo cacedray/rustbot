@@ -1,0 +1,172 @@
+import React, { useState } from "react";
+import { TOKEN } from "../../types";
+import {
+  AddMemberResult,
+  DashboardGroup,
+  addGroupMember,
+  deleteGroup,
+  removeGroupMember,
+} from "../../services/dashboardService";
+
+// Member editor for a clicked group marker, top-left over the map. The member
+// list renders from the LIVE snapshot group (2s pushes carry the roster-poll
+// online flags for free); actions round-trip web → backend → node-bot, which
+// owns every BattleMetrics lookup via bm-gateway. An added member appears
+// with the next push — the status line bridges the gap.
+
+interface GroupPanelProps {
+  botId: string;
+  token: TOKEN;
+  group: DashboardGroup | null; // null = deleted elsewhere / cleared by a wipe
+  onClose: () => void;
+}
+
+const noteFor = (r: AddMemberResult): string => {
+  switch (r.status) {
+    case "added":
+      return `added ${r.member?.name ?? "player"}`;
+    case "exists":
+      return `${r.member?.name ?? "player"} is already in the group`;
+    case "candidates":
+      return "several matches — pick one:";
+    case "not-found":
+      return "no matching player on this server";
+    case "blocked":
+      return r.detail || "BattleMetrics is blocked right now — try again later";
+    case "no-bm-server":
+      return "server not found on BattleMetrics — can't look up players";
+    case "no-group":
+      return "this group no longer exists";
+    default:
+      return "lookup failed — try again";
+  }
+};
+
+const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose }) => {
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [candidates, setCandidates] = useState<{ id: string; name: string }[] | null>(null);
+
+  if (!group) {
+    return (
+      <div className="lv-map-panel">
+        <div className="lv-map-panel-head">
+          <span className="lv-map-panel-title">Group</span>
+          <button type="button" className="lv-map-panel-close" aria-label="close" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        <div className="lv-map-panel-body">
+          <p className="lv-map-panel-note">this group no longer exists</p>
+        </div>
+      </div>
+    );
+  }
+
+  const submit = async (query: string) => {
+    const q = query.trim();
+    if (!q || busy) return;
+    setBusy(true);
+    setCandidates(null);
+    const result = await addGroupMember(botId, group.name, q, token);
+    setBusy(false);
+    setNote(noteFor(result));
+    if (result.status === "candidates") {
+      setCandidates(result.candidates ?? []);
+    } else if (result.status === "added") {
+      setInput("");
+    }
+  };
+
+  const remove = async (bmId: string) => {
+    if (busy) return;
+    setBusy(true);
+    await removeGroupMember(botId, group.name, bmId, token);
+    setBusy(false);
+    setNote(null);
+  };
+
+  const del = async () => {
+    if (busy) return;
+    if (!window.confirm(`Delete group ${group.name}?`)) return;
+    setBusy(true);
+    const ok = await deleteGroup(botId, group.name, token);
+    setBusy(false);
+    if (ok) onClose();
+    else setNote("delete failed — try again");
+  };
+
+  const online = group.members.filter((m) => m.online).length;
+
+  return (
+    <div className="lv-map-panel">
+      <div className="lv-map-panel-head">
+        <span className="lv-map-panel-title">{group.name}</span>
+        <span className="lv-map-panel-sub">
+          {group.members.length ? `${online}/${group.members.length} online` : "empty"}
+        </span>
+        <button type="button" className="lv-map-panel-close" aria-label="close" onClick={onClose}>
+          ×
+        </button>
+      </div>
+      <div className="lv-map-panel-body">
+        {group.members.map((m) => (
+          <div key={m.bmId} className="lv-group-member">
+            <span className={`lv-group-dot${m.online ? " on" : ""}`} />
+            <span className="lv-group-name" title={`BM id ${m.bmId}`}>
+              {m.name}
+            </span>
+            <button
+              type="button"
+              className="lv-map-panel-close"
+              aria-label={`remove ${m.name}`}
+              disabled={busy}
+              onClick={() => remove(m.bmId)}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        {group.members.length === 0 && (
+          <p className="lv-map-panel-note">nobody yet — add a player below</p>
+        )}
+        <form
+          className="lv-group-add"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit(input);
+          }}
+        >
+          <input
+            value={input}
+            placeholder="BM id or name"
+            disabled={busy}
+            onChange={(e) => setInput(e.target.value)}
+          />
+          <button type="submit" className="lv-send-btn" disabled={busy || !input.trim()}>
+            Add
+          </button>
+        </form>
+        {note && <p className="lv-map-panel-note">{note}</p>}
+        {candidates &&
+          candidates.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className="lv-group-candidate"
+              disabled={busy}
+              onClick={() => submit(c.id)}
+            >
+              {c.name} <span className="lv-map-panel-sub">({c.id})</span>
+            </button>
+          ))}
+        <button type="button" className="lv-group-delete" disabled={busy} onClick={del}>
+          Delete group
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export default GroupPanel;

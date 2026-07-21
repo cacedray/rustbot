@@ -103,6 +103,25 @@ module.exports = function (botManager) {
 		}
 	});
 
+	// One vendy's sell orders for the map panel — on-demand read of the marker
+	// the feed already holds (sellOrders stay out of the 2s snapshot). 404 =
+	// unknown marker id, a real answer: server restarts re-key entity ids.
+	router.get("/vendyDetail", (req, res) => {
+		const { botId, markerId } = req.query;
+		if (!botId || !markerId) {
+			return res.status(400).json({ error: "botId and markerId required" });
+		}
+		try {
+			const detail = botManager.getVendyDetail(botId, markerId);
+			if (!detail) {
+				return res.status(404).json({ error: "vendy not found" });
+			}
+			res.json(detail);
+		} catch (err) {
+			res.status(500).json({ error: "couldnt read vendy detail" });
+		}
+	});
+
 	// Web dashboard switch toggle — silent setEntityValue, no chat line.
 	router.post("/toggleDevice", async (req, res) => {
 		const { botId, entityId, value } = req.body || {};
@@ -114,6 +133,65 @@ module.exports = function (botManager) {
 			res.json({ success: ok });
 		} catch (err) {
 			res.status(500).json({ error: "couldnt toggle device" });
+		}
+	});
+
+	// Map-group actions (dashboard). 404 = bot not running (group state lives
+	// on the bot instance). Answers pass through to the web verbatim.
+	router.post("/addGroup", (req, res) => {
+		const { botId, x, y } = req.body || {};
+		if (!botId || x == null || y == null) {
+			return res.status(400).json({ error: "botId, x and y required" });
+		}
+		try {
+			const result = botManager.addTrackedGroup(botId, x, y);
+			if (!result) return res.status(404).json({ error: "bot not running" });
+			if (result.error) return res.status(400).json(result);
+			res.json({ success: true, name: result.name });
+		} catch (err) {
+			res.status(500).json({ error: "couldnt add group" });
+		}
+	});
+
+	router.post("/deleteGroup", (req, res) => {
+		const { botId, name } = req.body || {};
+		if (!botId || !name) {
+			return res.status(400).json({ error: "botId and name required" });
+		}
+		try {
+			const result = botManager.deleteTrackedGroup(botId, name);
+			if (!result) return res.status(404).json({ error: "bot not running" });
+			res.json(result);
+		} catch (err) {
+			res.status(500).json({ error: "couldnt delete group" });
+		}
+	});
+
+	router.post("/addGroupMember", async (req, res) => {
+		const { botId, name, query } = req.body || {};
+		if (!botId || !name || !query) {
+			return res.status(400).json({ error: "botId, name and query required" });
+		}
+		try {
+			const result = await botManager.addTrackedGroupMember(botId, name, query);
+			if (!result) return res.status(404).json({ error: "bot not running" });
+			res.json(result);
+		} catch (err) {
+			res.status(500).json({ error: "couldnt add group member" });
+		}
+	});
+
+	router.post("/removeGroupMember", (req, res) => {
+		const { botId, name, bmId } = req.body || {};
+		if (!botId || !name || !bmId) {
+			return res.status(400).json({ error: "botId, name and bmId required" });
+		}
+		try {
+			const result = botManager.removeTrackedGroupMember(botId, name, bmId);
+			if (!result) return res.status(404).json({ error: "bot not running" });
+			res.json(result);
+		} catch (err) {
+			res.status(500).json({ error: "couldnt remove group member" });
 		}
 	});
 

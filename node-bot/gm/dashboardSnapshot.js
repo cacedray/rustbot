@@ -157,6 +157,22 @@ function vendysOf(feed) {
 		}));
 }
 
+// Map groups for the dashboard layer: name/position plus members with the
+// online flags the tracker's roster poll maintains. Small by construction
+// (a handful of groups, a handful of members each).
+function groupsOf(groupTracker) {
+	if (!groupTracker || !groupTracker.groups) return [];
+	const out = [];
+	groupTracker.groups.forEach((g, name) => {
+		const members = [];
+		g.members.forEach((info, bmId) => {
+			members.push({ bmId, name: info.name, online: !!info.online });
+		});
+		out.push({ name, x: g.x, y: g.y, members });
+	});
+	return out;
+}
+
 // The 2s push payload. null only when the bot itself is gone; missing
 // sub-state (first team poll pending, feed not seeded) yields null fields the
 // client renders as "waiting".
@@ -180,6 +196,7 @@ function buildDashboardSnapshot(bot, now) {
 		team: teamOf(bot, now),
 		events: eventsOf(feed),
 		vendys: vendysOf(feed),
+		groups: groupsOf(bot.groupTracker),
 		// In-game clock (lazy 60s getTime while watched). The client extrapolates
 		// between pushes from dayLengthMinutes + fetchedAt.
 		time: bot.gameTime || null,

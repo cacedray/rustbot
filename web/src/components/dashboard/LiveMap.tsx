@@ -11,15 +11,17 @@ import {
 // The interactive server map: pan/zoom container (CSS transform, no lib) with
 // the map JPEG as base layer and absolutely-positioned DOM markers on top.
 // Marker counts are tiny (~10 team + events + monuments), so DOM beats canvas
-// here — hover/click come free, which the future enemy-base marker layer
-// ("enemy-base" kind + onMapClick → imageToWorld, already plumbed) will need.
+// here — hover/click come free (vendy/group markers use onClick, group
+// placement uses onMapClick → imageToWorld).
 
 export type MarkerKind =
   | "teammate"
   | "event-heli"
   | "event-cargo"
   | "monument"
-  | "vendy"; // future: "enemy-base"
+  | "vendy"
+  | "lab"
+  | "group";
 
 export interface MapMarkerItem {
   id: string;
@@ -28,6 +30,7 @@ export interface MapMarkerItem {
   label?: string;
   title?: string; // hover tooltip
   dead?: boolean; // teammate skull styling
+  onClick?: () => void; // clickable markers (vendys, groups) open a map panel
 }
 
 export interface MarkerLayerSpec {
@@ -42,6 +45,7 @@ interface LiveMapProps {
   layers: MarkerLayerSpec[];
   showGrid?: boolean;
   dimmed?: boolean; // bot offline — keep the last picture but mute it
+  placing?: boolean; // group placement mode: crosshair, markers click-through
   onMapClick?: (world: WorldPoint) => void;
 }
 
@@ -100,7 +104,7 @@ const GridOverlay: React.FC<{ meta: MapMeta }> = ({ meta }) => {
   );
 };
 
-const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dimmed, onMapClick }) => {
+const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dimmed, placing, onMapClick }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   // Pan/zoom lives OUTSIDE React state: mousemove/wheel write the transform
@@ -113,12 +117,34 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
   const clickRef = useRef(onMapClick);
   clickRef.current = onMapClick;
 
+  // Keep the map covering the viewport: on axes where the scaled image is
+  // larger, no edge may move inside; on axes where it's smaller (letterbox at
+  // fit zoom), stay centered.
+  const clampView = useCallback(() => {
+    const viewport = viewportRef.current;
+    const m = metaRef.current;
+    if (!viewport || !m) return;
+    const v = view.current;
+    const axis = (t: number, img: number, vp: number) => {
+      const scaled = img * v.s;
+      return scaled >= vp ? Math.min(0, Math.max(vp - scaled, t)) : (vp - scaled) / 2;
+    };
+    v.tx = axis(v.tx, m.imageWidth, viewport.clientWidth);
+    v.ty = axis(v.ty, m.imageHeight, viewport.clientHeight);
+  }, []);
+
   const applyView = useCallback(() => {
     const world = worldRef.current;
     if (!world) return;
-    const { tx, ty, s } = view.current;
+    const { tx, ty, s, fit } = view.current;
     world.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
     world.style.setProperty("--marker-scale", String(1 / s));
+    // Zoom-following size for monument/vendy/lab/group markers: full size at
+    // half zoom, shrinking toward fit (sqrt damps the swing so max zoom
+    // doesn't balloon the labels). Screen scale ends up at sqrt(s/mid).
+    const mid = fit * (MAX_ZOOM_OVER_FIT / 2);
+    const factor = Math.min(1.5, Math.max(0.45, Math.sqrt(s / mid)));
+    world.style.setProperty("--zoom-scale", String(factor / s));
   }, []);
 
   const fitToViewport = useCallback(() => {
@@ -167,6 +193,7 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
       view.current.tx = cx - ((cx - tx) * next) / s;
       view.current.ty = cy - ((cy - ty) * next) / s;
       view.current.s = next;
+      clampView();
       applyView();
     };
     viewport.addEventListener("wheel", onWheel, { passive: false });
@@ -174,26 +201,7 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
       observer.disconnect();
       viewport.removeEventListener("wheel", onWheel);
     };
-  }, [applyView, fitToViewport]);
-
-  // Zoom about the viewport center — the +/- buttons (wheel zooms about the
-  // cursor instead).
-  const zoomBy = useCallback(
-    (factor: number) => {
-      const viewport = viewportRef.current;
-      if (!viewport) return;
-      const { tx, ty, s, fit } = view.current;
-      const next = Math.min(fit * MAX_ZOOM_OVER_FIT, Math.max(fit, s * factor));
-      if (next === s) return;
-      const cx = viewport.clientWidth / 2;
-      const cy = viewport.clientHeight / 2;
-      view.current.tx = cx - ((cx - tx) * next) / s;
-      view.current.ty = cy - ((cy - ty) * next) / s;
-      view.current.s = next;
-      applyView();
-    },
-    [applyView],
-  );
+  }, [applyView, clampView, fitToViewport]);
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -210,6 +218,7 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
     if (d.moved) {
       view.current.tx = d.tx + dx;
       view.current.ty = d.ty + dy;
+      clampView();
       applyView();
     }
   };
@@ -232,7 +241,7 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
   return (
     <div
       ref={viewportRef}
-      className={`live-map-viewport${dimmed ? " dimmed" : ""}`}
+      className={`live-map-viewport${dimmed ? " dimmed" : ""}${placing ? " placing" : ""}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -266,22 +275,23 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
                       className={`mm mm-${item.kind}${item.dead ? " dead" : ""}`}
                       style={{ left: px, top: py }}
                       title={item.title}
+                      // Clickable markers swallow the press so it never starts
+                      // a drag / fires onMapClick (the zoom buttons' idiom).
+                      onPointerDown={item.onClick ? (e) => e.stopPropagation() : undefined}
+                      onPointerUp={
+                        item.onClick
+                          ? (e) => {
+                              e.stopPropagation();
+                              item.onClick?.();
+                            }
+                          : undefined
+                      }
                     >
                       {item.label && <span className="mm-label">{item.label}</span>}
                     </div>
                   );
                 }),
           )}
-        </div>
-      )}
-      {imageUrl && meta && (
-        <div className="lv-zoom" onPointerDown={(e) => e.stopPropagation()}>
-          <button type="button" aria-label="zoom in" onClick={() => zoomBy(1.4)}>
-            +
-          </button>
-          <button type="button" aria-label="zoom out" onClick={() => zoomBy(1 / 1.4)}>
-            −
-          </button>
         </div>
       )}
     </div>

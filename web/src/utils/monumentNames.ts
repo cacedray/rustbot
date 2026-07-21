@@ -51,7 +51,17 @@ const HIDDEN = new Set([
   "substation",
 ]);
 
-export const isHiddenMonument = (token: string): boolean => HIDDEN.has(token);
+// Underwater labs arrive with raw asset/prefab-ish tokens, not a clean
+// localization key — they render as an icon-only "lab" marker, never a label.
+export const isUnderwaterLab = (token: string): boolean =>
+  token.toLowerCase().includes("underwater_lab");
+
+// Any other asset-path token is noise the prettifier would mangle — hide it.
+const looksLikeAssetPath = (token: string): boolean =>
+  token.includes("/") || token.includes(".prefab");
+
+export const isHiddenMonument = (token: string): boolean =>
+  HIDDEN.has(token) || (looksLikeAssetPath(token) && !isUnderwaterLab(token));
 
 export const monumentName = (token: string): string => {
   const known = NAMES[token];

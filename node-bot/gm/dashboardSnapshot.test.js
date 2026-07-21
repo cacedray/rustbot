@@ -37,6 +37,37 @@ test("buildDashboardSnapshot is null without a bot, degrades per-field otherwise
 	assert.equal(snap.team, null);
 	assert.equal(snap.events, null);
 	assert.deepEqual(snap.vendys, []);
+	assert.deepEqual(snap.groups, []);
+});
+
+test("groups ride the snapshot with per-member online flags", () => {
+	const groupTracker = {
+		groups: new Map([
+			[
+				"F5",
+				{
+					x: 800,
+					y: 912,
+					members: new Map([
+						["42", { name: "Peter", online: true }],
+						["43", { name: "Bob", online: false }],
+					]),
+				},
+			],
+		]),
+	};
+	const snap = buildDashboardSnapshot({ serverInfo: serverInfo(), groupTracker }, NOW);
+	assert.deepEqual(snap.groups, [
+		{
+			name: "F5",
+			x: 800,
+			y: 912,
+			members: [
+				{ bmId: "42", name: "Peter", online: true },
+				{ bmId: "43", name: "Bob", online: false },
+			],
+		},
+	]);
 });
 
 test("server block converts wipeTime seconds to ms and carries the queue", () => {

@@ -503,15 +503,24 @@ class PlayerTracker {
 
 	// One roster read per pass. Skipped while BM is backing off, and while the game
 	// socket is down (announcements would be lost; transitions announce after reconnect).
+	// The same read feeds the GroupTracker's online flags — groups never poll on
+	// their own, so a bot with only map groups still costs one roster read per pass.
 	async poll() {
 		if (this.stopped) return;
-		if (!this.bmServerId || this.tracked.size === 0) return;
+		if (!this.bmServerId) return;
+		const groupTracker = this.rustbot.groupTracker || null;
+		const groupMembers = groupTracker ? groupTracker.memberCount() : 0;
+		if (this.tracked.size === 0 && groupMembers === 0) return;
 		if (this.bmBlocked()) return;
 		const rp = this.rustbot.rustplus;
 		if (!rp || !rp.websocket || !rp.isConnected()) return;
 
 		const onlineMap = await this.fetchOnlineMap();
 		if (!onlineMap) return; // API/shape trouble; don't fabricate transitions
+
+		// Group flags update on every read, including seed passes — the group
+		// side has no announcements, so stale-transition suppression is moot there.
+		if (groupTracker) groupTracker.applyRoster(onlineMap);
 
 		if (!this.stateSeeded) {
 			// First real read after a gap (start during an outage, ban lift): adopt the

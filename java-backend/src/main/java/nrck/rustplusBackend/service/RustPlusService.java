@@ -22,6 +22,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -418,6 +420,23 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
+    public ResponseEntity<?> getTrackedGroups(Authentication authentication, String botId) {
+        return botForServiceOrAccess(authentication, botId)
+                .map(bot -> ResponseEntity.ok(
+                        bot.getTrackedGroups() == null ? new HashMap<String, TrackedGroup>() : bot.getTrackedGroups()))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    // Full-set replace (like deviceGroups/trackedPlayers): the node-bot owns
+    // the map-group logic and pushes the whole map on every change.
+    public ResponseEntity<String> setTrackedGroups(Authentication authentication, String botId, HashMap<String, TrackedGroup> trackedGroups) {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
+            bot.setTrackedGroups(trackedGroups == null ? new HashMap<>() : trackedGroups);
+            botRepository.save(bot);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
     // Live-dashboard map data, proxied from the node-bot's in-memory getMap
     // response. User-facing (owner/shared/admin via hasBotAccessNew) — the
     // per-tick snapshot deliberately has NO REST endpoint, it only travels over
@@ -464,6 +483,68 @@ public class RustPlusService {
     private static void copyHeader(HttpHeaders from, HttpHeaders to, String name) {
         String value = from.getFirst(name);
         if (value != null) to.set(name, value);
+    }
+
+    // Map-group actions (live dashboard), all proxied to the node-bot which
+    // owns the group logic and every BattleMetrics lookup (via bm-gateway —
+    // this backend never talks to BM). The node's JSON answer passes through.
+    private ResponseEntity<String> proxyGroupAction(Authentication auth, String botId, String path, Map<String, Object> payload) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            try {
+                Map<String, Object> body = new HashMap<>(payload);
+                body.put("botId", botId);
+                String answer = restTemplate.postForObject(
+                        botConfig.REST_URL() + path, body, String.class);
+                return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(answer);
+            } catch (HttpClientErrorException e) {
+                return ResponseEntity.status(e.getStatusCode())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(e.getResponseBodyAsString());
+            } catch (Exception e) {
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"node-bot unreachable\"}");
+            }
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    public ResponseEntity<String> dashboardAddGroup(Authentication auth, String botId, double x, double y) {
+        return proxyGroupAction(auth, botId, "/bots/addGroup", Map.of("x", x, "y", y));
+    }
+
+    public ResponseEntity<String> dashboardDeleteGroup(Authentication auth, String botId, String name) {
+        return proxyGroupAction(auth, botId, "/bots/deleteGroup", Map.of("name", name));
+    }
+
+    public ResponseEntity<String> dashboardAddGroupMember(Authentication auth, String botId, String name, String query) {
+        return proxyGroupAction(auth, botId, "/bots/addGroupMember", Map.of("name", name, "query", query));
+    }
+
+    public ResponseEntity<String> dashboardRemoveGroupMember(Authentication auth, String botId, String name, String bmId) {
+        return proxyGroupAction(auth, botId, "/bots/removeGroupMember", Map.of("name", name, "bmId", bmId));
+    }
+
+    // One vending machine's sell orders, proxied on demand (map panel click).
+    // 404 passes through — the marker id vanished (server restart re-keys
+    // entity ids) and the web renders "listing unavailable".
+    public ResponseEntity<String> dashboardVendyDetail(Authentication auth, String botId, String markerId) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            try {
+                String body = restTemplate.getForObject(
+                        botConfig.REST_URL() + "/bots/vendyDetail?botId=" + botId
+                                + "&markerId=" + URLEncoder.encode(markerId, StandardCharsets.UTF_8),
+                        String.class);
+                return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
+            } catch (HttpClientErrorException e) {
+                return ResponseEntity.status(e.getStatusCode())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"vendy not found\"}");
+            } catch (Exception e) {
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"node-bot unreachable\"}");
+            }
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     // Web dashboard smart-switch toggle: silent setEntityValue on the node

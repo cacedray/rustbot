@@ -11,6 +11,7 @@ import {
 import {
   DashboardChatRow,
   MapMeta,
+  addGroup,
   fetchMapImage,
   getMapMeta,
 } from "../services/dashboardService";
@@ -20,7 +21,9 @@ import EventStatus from "../components/dashboard/EventStatus";
 import SmartSwitches from "../components/dashboard/SmartSwitches";
 import TcUpkeep from "../components/dashboard/TcUpkeep";
 import CommandLog from "../components/dashboard/CommandLog";
-import { isHiddenMonument, monumentName } from "../utils/monumentNames";
+import VendyPanel from "../components/dashboard/VendyPanel";
+import GroupPanel from "../components/dashboard/GroupPanel";
+import { isHiddenMonument, isUnderwaterLab, monumentName } from "../utils/monumentNames";
 import { duskNote, fmtGameClock, gameHourNow, positionLabel } from "../utils/mapMath";
 
 // Per-server live view, rebuilt to the design handoff (scratchpad
@@ -32,6 +35,10 @@ import { duskNote, fmtGameClock, gameHourNow, positionLabel } from "../utils/map
 
 const MAP_RETRY_MS = 5000;
 const STALE_AFTER_MS = 10000;
+
+// The one panel slot top-left over the map: a clicked vendy's sell orders or
+// a clicked group's member editor.
+type MapPanel = { kind: "vendy"; id: number } | { kind: "group"; name: string } | null;
 
 interface LayerPrefs {
   grid: boolean;
@@ -81,6 +88,8 @@ const ServerDashboard = () => {
   const [meta, setMeta] = useState<MapMeta | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [layerPrefs, setLayerPrefs] = useState<LayerPrefs>(loadLayerPrefs);
+  const [mapPanel, setMapPanel] = useState<MapPanel>(null);
+  const [placing, setPlacing] = useState(false);
   const [, forceTick] = useState(0);
 
   // Subscribe for pushes. initWebSocket is idempotent and covers deep links /
@@ -166,12 +175,21 @@ const ServerDashboard = () => {
         visible: layerPrefs.monuments,
         items: meta.monuments
           .filter((m) => !isHiddenMonument(m.token))
-          .map((m, i) => ({
-            id: `${m.token}:${i}`,
-            world: { x: m.x, y: m.y },
-            kind: "monument",
-            label: monumentName(m.token),
-          })),
+          .map((m, i) =>
+            isUnderwaterLab(m.token)
+              ? {
+                  id: `${m.token}:${i}`,
+                  world: { x: m.x, y: m.y },
+                  kind: "lab" as const,
+                  title: "Underwater Lab",
+                }
+              : {
+                  id: `${m.token}:${i}`,
+                  world: { x: m.x, y: m.y },
+                  kind: "monument" as const,
+                  label: monumentName(m.token),
+                },
+          ),
       });
     }
     if (snapshot) {
@@ -186,6 +204,23 @@ const ServerDashboard = () => {
           world: { x: v.x, y: v.y },
           kind: "vendy",
           title: `${v.name ?? "Vending machine"}${v.outOfStock ? " (out of stock)" : ""}`,
+          onClick: () => setMapPanel({ kind: "vendy", id: v.id }),
+        })),
+      });
+      // Map groups: always drawn (user-created, few) — the label IS the grid
+      // name, the tooltip carries the member summary.
+      list.push({
+        id: "groups",
+        visible: true,
+        items: (snapshot.groups ?? []).map((g) => ({
+          id: g.name,
+          world: { x: g.x, y: g.y },
+          kind: "group",
+          label: g.name,
+          title: g.members.length
+            ? `${g.members.filter((m) => m.online).length}/${g.members.length} online`
+            : "empty group",
+          onClick: () => setMapPanel({ kind: "group", name: g.name }),
         })),
       });
       const events: MapMarkerItem[] = [];
@@ -288,6 +323,17 @@ const ServerDashboard = () => {
     </button>
   );
 
+  // Placement mode: a clean single click (LiveMap's slop logic filters drags)
+  // places the group; the node validates bounds and names it by grid cell. An
+  // out-of-bounds/failed placement keeps the mode armed — the chip cancels.
+  const placeGroup = async (world: { x: number; y: number }) => {
+    const name = await addGroup(botId, world.x, world.y, token);
+    if (name) {
+      setPlacing(false);
+      setMapPanel({ kind: "group", name });
+    }
+  };
+
   return (
     <div className="lv-root">
       <header className="lv-topbar">
@@ -357,13 +403,44 @@ const ServerDashboard = () => {
                 layers={layers}
                 showGrid={layerPrefs.grid}
                 dimmed={push?.error === "bot-offline"}
+                placing={placing}
+                onMapClick={placing ? placeGroup : undefined}
               />
+              {mapPanel?.kind === "vendy" && (
+                <VendyPanel
+                  botId={botId}
+                  token={token}
+                  markerId={mapPanel.id}
+                  gridLabel={(() => {
+                    const v = snapshot?.vendys.find((x) => x.id === mapPanel.id);
+                    return v && mapSize ? positionLabel(v.x, v.y, mapSize) : null;
+                  })()}
+                  onClose={() => setMapPanel(null)}
+                />
+              )}
+              {mapPanel?.kind === "group" && (
+                <GroupPanel
+                  botId={botId}
+                  token={token}
+                  group={snapshot?.groups?.find((g) => g.name === mapPanel.name) ?? null}
+                  onClose={() => setMapPanel(null)}
+                />
+              )}
               {banner && <div className="live-banner">{banner}</div>}
               <div className="live-layer-toggles">
                 {chip("grid", "Grid")}
                 {chip("monuments", "Monuments")}
                 {chip("vendys", "Shops")}
                 {chip("events", "Events")}
+                <button
+                  type="button"
+                  className="live-chip"
+                  aria-pressed={placing}
+                  disabled={actionsDisabled}
+                  onClick={() => setPlacing((p) => !p)}
+                >
+                  ＋ Group
+                </button>
               </div>
             </div>
           </section>

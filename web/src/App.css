@@ -1676,6 +1676,7 @@
   left: 0;
   transform-origin: 0 0;
   --marker-scale: 1;
+  --zoom-scale: 1;
 }
 
 .live-map-img {
@@ -1749,28 +1750,12 @@
   color: var(--lv-fg);
 }
 
-/* Zoom control, bottom-right */
-.lv-zoom {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--lv-input-b);
-}
+/* Group placement mode: crosshair everywhere, markers click-through so the
+   placement click always reaches the map. */
+.live-map-viewport.placing,
+.live-map-viewport.placing:active { cursor: crosshair; }
 
-.lv-zoom button {
-  font: inherit;
-  width: 26px;
-  height: 26px;
-  background: #1d1c1a;
-  border: none;
-  color: var(--lv-fg2);
-  cursor: pointer;
-}
-
-.lv-zoom button:first-child { border-bottom: 1px solid var(--lv-input-b); }
-.lv-zoom button:hover { color: var(--lv-fg); }
+.live-map-viewport.placing .mm { pointer-events: none; }
 
 /* ---- map markers (counter-scaled via --marker-scale) ---- */
 
@@ -1782,6 +1767,15 @@
   align-items: center;
   gap: 3px;
   pointer-events: auto;
+}
+
+/* Map-anchored kinds follow the zoom instead (full size at half zoom, small
+   at fit) — team/events above keep constant screen size. */
+.mm-monument,
+.mm-vendy,
+.mm-lab,
+.mm-group {
+  transform: translate(-50%, -50%) scale(var(--zoom-scale));
 }
 
 .mm-label {
@@ -1847,7 +1841,9 @@
   text-shadow: none;
 }
 
-/* Shops: small green dots */
+/* Shops: small green dots, clickable (sell-order panel) */
+.mm-vendy { cursor: pointer; }
+
 .mm-vendy::before {
   content: "";
   width: 7px;
@@ -1857,6 +1853,220 @@
   border: 1px solid var(--lv-ok);
   box-sizing: border-box;
 }
+
+/* Underwater labs: icon only — the raw lab tokens never render as text */
+.mm-lab { pointer-events: none; }
+
+.mm-lab::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: #2c5f6e;
+  border: 1.5px solid #9fd7e4;
+  box-sizing: border-box;
+}
+
+/* Tracked groups: accent diamond + grid-cell name, clickable (member panel) */
+.mm-group { cursor: pointer; }
+
+.mm-group::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: var(--lv-danger-b);
+  transform: rotate(45deg);
+  border: 1.5px solid #fff;
+  box-sizing: border-box;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+
+.mm-group .mm-label {
+  font-family: var(--lv-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+}
+
+/* ---- map overlay panel (vendy sell orders / group members), top-left ---- */
+
+.lv-map-panel {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  width: 280px;
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(20, 19, 18, 0.94);
+  border: 1px solid var(--lv-input-b);
+}
+
+.lv-map-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--lv-line);
+}
+
+.lv-map-panel-title {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--lv-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lv-map-panel-sub {
+  font-family: var(--lv-mono);
+  font-size: 11px;
+  color: var(--lv-fg3);
+}
+
+.lv-map-panel-close {
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 6px;
+  background: none;
+  border: none;
+  color: var(--lv-fg3);
+  cursor: pointer;
+}
+
+.lv-map-panel-close:hover { color: var(--lv-fg); }
+
+.lv-map-panel-body {
+  overflow-y: auto;
+  padding: 6px 10px 10px;
+  font-size: 12px;
+  color: var(--lv-fg2);
+}
+
+.lv-map-panel-note {
+  padding: 10px 0;
+  font-size: 12px;
+  color: var(--lv-fg3);
+}
+
+/* Vendy sell-order rows: item | price | stock */
+.lv-vendy-order {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 10px;
+  align-items: baseline;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--lv-line);
+}
+
+.lv-vendy-order:last-child { border-bottom: none; }
+
+.lv-vendy-order.out { opacity: 0.45; }
+
+.lv-vendy-item { color: var(--lv-fg); }
+
+.lv-vendy-price {
+  font-family: var(--lv-mono);
+  font-size: 11px;
+  color: var(--lv-warn);
+  white-space: nowrap;
+}
+
+.lv-vendy-stock {
+  font-family: var(--lv-mono);
+  font-size: 11px;
+  color: var(--lv-fg2);
+  min-width: 24px;
+  text-align: right;
+}
+
+/* Group member rows + add form */
+.lv-group-member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--lv-line);
+}
+
+.lv-group-member:last-of-type { border-bottom: none; }
+
+.lv-group-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lv-fg3);
+  flex: none;
+}
+
+.lv-group-dot.on { background: var(--lv-ok); }
+
+.lv-group-name {
+  flex: 1;
+  color: var(--lv-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lv-group-add {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.lv-group-add input {
+  flex: 1;
+  min-width: 0;
+  background: var(--lv-inset);
+  border: 1px solid var(--lv-input-b);
+  color: var(--lv-fg);
+  font-family: var(--lv-mono);
+  font-size: 12px;
+  padding: 6px 8px;
+  outline: none;
+  border-radius: 0;
+}
+
+.lv-group-add input::placeholder { color: var(--lv-fg3); }
+
+.lv-group-candidate {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 8px;
+  margin-top: 4px;
+  background: var(--lv-inset);
+  border: 1px solid var(--lv-input-b);
+  color: var(--lv-fg);
+  cursor: pointer;
+}
+
+.lv-group-candidate:hover { border-color: #5c5955; }
+
+.lv-group-delete {
+  display: block;
+  width: 100%;
+  font: inherit;
+  font-size: 11px;
+  padding: 6px 8px;
+  margin-top: 10px;
+  background: none;
+  border: 1px solid var(--lv-input-b);
+  color: var(--lv-danger-b);
+  cursor: pointer;
+}
+
+.lv-group-delete:hover { border-color: var(--lv-danger); }
+.lv-group-delete:disabled, .lv-group-candidate:disabled { opacity: 0.5; cursor: default; }
 
 /* ---- smart switches panel (UI wired later) ---- */
 
