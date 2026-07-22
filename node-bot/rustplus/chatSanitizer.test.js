@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { sanitizeForChat } = require("./chatSanitizer.js");
+const { sanitizeForChat, untagPlaceholders } = require("./chatSanitizer.js");
 
 // Regression tests for the bug that motivated this module: Rust servers drop team
 // messages containing non-ASCII with {error:"message_not_sent"}. Each case below
@@ -52,4 +52,33 @@ test("output is always pure printable ASCII", () => {
 	for (const s of samples) {
 		assert.match(sanitizeForChat(s), /^[\x20-\x7E]*$/);
 	}
+});
+
+// --- TextMeshPro placeholder swallowing ---
+// Rust chat parses <...> as a rich-text tag, so "Save it: !add <name>" arrived
+// in game as "Save it: !add" — the hint's whole point, gone. Observed live on
+// the storage-monitor pairing line (2026-07-22).
+
+test("re-brackets placeholders so the hint survives Rust's rich-text parser", () => {
+	assert.equal(
+		sanitizeForChat("Storage Monitor paired (id 708673735). Save it: !add <name>"),
+		"Storage Monitor paired (id 708673735). Save it: !add [name]",
+	);
+	assert.equal(
+		sanitizeForChat("Wrong syntax! Use !gadd <groupname> <devicename>"),
+		"Wrong syntax! Use !gadd [groupname] [devicename]",
+	);
+});
+
+test("untagPlaceholders leaves ordinary text and lone angle brackets alone", () => {
+	assert.equal(untagPlaceholders("no tags here"), "no tags here");
+	assert.equal(untagPlaceholders("5 < 7 and 9 > 2"), "5 < 7 and 9 > 2");
+	assert.equal(untagPlaceholders("a <3"), "a <3"); // unclosed: not a tag
+	// A relayed Discord mention is tag-shaped too — Rust would eat it the same
+	// way, so it gets the same treatment.
+	assert.equal(untagPlaceholders("hey <@1234>"), "hey [@1234]");
+});
+
+test("placeholder fix runs before the ASCII fold, not instead of it", () => {
+	assert.equal(sanitizeForChat("Use !track <naïve>"), "Use !track [naive]");
 });

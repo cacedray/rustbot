@@ -365,7 +365,7 @@ class PlayerTracker {
 		if (!(await this.ensureServer())) return;
 		const name = (arg || "").trim();
 		if (!name) {
-			this.reply("Usage: !track <name>   (for an offline player use !tracki <BM id>)");
+			this.reply("Usage: !track [name]   (for an offline player use !tracki [BM id])");
 			return;
 		}
 
@@ -382,15 +382,15 @@ class PlayerTracker {
 
 		if (matches.length === 0) {
 			this.reply(
-				`No online player matching "${arg}" right now. If they're offline, track by id: !tracki <BM id>.`,
+				`No online player matching "${arg}" right now. If they're offline, track by id: !tracki [BM id].`,
 			);
 			return;
 		}
 		if (matches.length > 1) {
 			const line = (m) => `${m.name} (${m.id})`;
 			this.reply(
-				`Multiple players online match — re-run with !tracki <id>: ${matches.slice(0, 5).map(line).join(", ")}`,
-				`Multiple players online match — re-run with !tracki <id>:\n${matches.slice(0, 12).map(line).join("\n")}`,
+				`Multiple players online match — re-run with !tracki [id]: ${matches.slice(0, 5).map(line).join(", ")}`,
+				`Multiple players online match — re-run with !tracki [id]:\n${matches.slice(0, 12).map(line).join("\n")}`,
 			);
 			return;
 		}
@@ -410,7 +410,7 @@ class PlayerTracker {
 		if (!(await this.ensureServer())) return;
 		const id = (arg || "").trim();
 		if (!/^\d{1,20}$/.test(id)) {
-			this.reply("Usage: !tracki <BM player id>   (digits only — find it on battlemetrics.com)");
+			this.reply("Usage: !tracki [BM player id]   (digits only — find it on battlemetrics.com)");
 			return;
 		}
 		if (this.tracked.has(id)) {
@@ -458,7 +458,7 @@ class PlayerTracker {
 	async untrack(arg) {
 		const q = (arg || "").trim().toLowerCase();
 		if (!q) {
-			this.reply("Usage: !untrack <name | id>");
+			this.reply("Usage: !untrack [name | id]");
 			return;
 		}
 		for (const [id, info] of this.tracked) {

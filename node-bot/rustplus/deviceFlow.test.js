@@ -243,7 +243,7 @@ test("onEntityPaired: switches/monitors get the !add hint", async () => {
 	await bot.onEntityPaired({ entityType: "1", entityId: "111" });
 	await bot.onEntityPaired({ entityType: "3", entityId: "777" });
 	assert.match(bot.sent[0], /Smart Switch paired \(id 111\)/);
-	assert.match(bot.sent[0], /!add <name>/);
+	assert.match(bot.sent[0], /!add \[name\]/); // square, not <>: Rust eats tag-shaped hints
 	assert.match(bot.sent[1], /Storage Monitor paired \(id 777\)/);
 	assert.deepEqual(bot.calls.added, [], "nothing auto-saved for these types");
 });
@@ -262,7 +262,7 @@ test("addDevice without an id and no recent pairing explains both forms", async 
 	await bot.addDevice("door");
 	assert.deepEqual(bot.calls.added, []);
 	assert.match(bot.sent[0], /No device paired recently/);
-	assert.match(bot.sent[0], /!add <name> <id>/);
+	assert.match(bot.sent[0], /!add \[name\] \[id\]/);
 
 	await bot.addDevice("");
 	assert.match(bot.sent[1], /Wrong syntax/);

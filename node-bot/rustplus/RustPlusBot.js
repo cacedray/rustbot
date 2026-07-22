@@ -475,7 +475,7 @@ class RustPlusBot {
 	toggleHDeviceDirect(args) {
 		const parts = args.split(/\s+/).filter(Boolean);
 		if (parts.length === 0) {
-			this.sendTeamMessage("Wrong syntax! Use !toggleh <deviceid>");
+			this.sendTeamMessage("Wrong syntax! Use !toggleh [deviceid]");
 			return;
 		}
 		const id = stripQuotes(parts[0]);
@@ -517,7 +517,7 @@ class RustPlusBot {
 		const parts = (args || "").split(/\s+/).filter(Boolean);
 		if (parts.length < 1) {
 			this.sendTeamMessage(
-				"Wrong syntax! Use !add <name> right after pairing, or !add <name> <id>",
+				"Wrong syntax! Use !add [name] right after pairing, or !add [name] [id]",
 			);
 			return;
 		}
@@ -529,7 +529,7 @@ class RustPlusBot {
 			id = this.lastPairedId;
 		} else {
 			this.sendTeamMessage(
-				"No device paired recently. Pair one in-game first, or use !add <name> <id>",
+				"No device paired recently. Pair one in-game first, or use !add [name] [id]",
 			);
 			return;
 		}
@@ -593,7 +593,7 @@ class RustPlusBot {
 	async removeDeviceByName(args) {
 		const name = stripQuotes((args || "").trim());
 		if (!name) {
-			this.sendTeamMessage("Wrong syntax! Use !remove <devicename>");
+			this.sendTeamMessage("Wrong syntax! Use !remove [devicename]");
 			return;
 		}
 
@@ -639,7 +639,7 @@ class RustPlusBot {
 	async createDeviceGroup(args) {
 		const name = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
 		if (!name) {
-			this.sendTeamMessage("Wrong syntax! Use !newgroup <groupname>");
+			this.sendTeamMessage("Wrong syntax! Use !newgroup [groupname]");
 			return;
 		}
 		const groups = await this.fetchDeviceGroups();
@@ -658,7 +658,7 @@ class RustPlusBot {
 			this.sendTeamMessage(
 				'Group "' + verdict.existingName + '" already exists. !gadd ' +
 					verdict.existingName +
-					" <devicename> to add switches.",
+					" [devicename] to add switches.",
 			);
 			return;
 		}
@@ -668,7 +668,7 @@ class RustPlusBot {
 			return;
 		}
 		this.sendTeamMessage(
-			'Created group "' + name + '". Add switches: !gadd ' + name + " <devicename>",
+			'Created group "' + name + '". Add switches: !gadd ' + name + " [devicename]",
 		);
 	}
 
@@ -676,7 +676,7 @@ class RustPlusBot {
 	async addDeviceToGroup(args) {
 		const parts = (args || "").split(/\s+/).filter(Boolean);
 		if (parts.length < 2) {
-			this.sendTeamMessage("Wrong syntax! Use !gadd <groupname> <devicename>");
+			this.sendTeamMessage("Wrong syntax! Use !gadd [groupname] [devicename]");
 			return;
 		}
 		const groupQuery = stripQuotes(parts[0]);
@@ -732,7 +732,7 @@ class RustPlusBot {
 	async removeDeviceFromGroup(args) {
 		const parts = (args || "").split(/\s+/).filter(Boolean);
 		if (parts.length < 2) {
-			this.sendTeamMessage("Wrong syntax! Use !gremove <groupname> <devicename>");
+			this.sendTeamMessage("Wrong syntax! Use !gremove [groupname] [devicename]");
 			return;
 		}
 		const groupQuery = stripQuotes(parts[0]);
@@ -785,7 +785,7 @@ class RustPlusBot {
 	async deleteDeviceGroup(args) {
 		const name = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
 		if (!name) {
-			this.sendTeamMessage("Wrong syntax! Use !gdelete <groupname>");
+			this.sendTeamMessage("Wrong syntax! Use !gdelete [groupname]");
 			return;
 		}
 		const groups = await this.fetchDeviceGroups();
@@ -819,7 +819,7 @@ class RustPlusBot {
 	async toggleAny(args) {
 		const query = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
 		if (!query) {
-			this.sendTeamMessage("Wrong syntax! Use !t <device or group>");
+			this.sendTeamMessage("Wrong syntax! Use !t [device or group]");
 			return;
 		}
 		let devices;
@@ -844,7 +844,7 @@ class RustPlusBot {
 	async toggleDeviceGroup(args) {
 		const groupQuery = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
 		if (!groupQuery) {
-			this.sendTeamMessage("Wrong syntax! Use !togglegroup <groupname>");
+			this.sendTeamMessage("Wrong syntax! Use !togglegroup [groupname]");
 			return;
 		}
 		const groups = await this.fetchDeviceGroups();
@@ -863,7 +863,7 @@ class RustPlusBot {
 			this.sendTeamMessage(
 				'Group "' + verdict.groupName + '" has no devices yet. !gadd ' +
 					verdict.groupName +
-					" <devicename>",
+					" [devicename]",
 			);
 			return;
 		}
@@ -907,7 +907,7 @@ class RustPlusBot {
 		}
 		const entries = Object.entries(groups || {});
 		if (entries.length === 0) {
-			this.sendTeamMessage("No groups yet. Create one: !newgroup <groupname>");
+			this.sendTeamMessage("No groups yet. Create one: !newgroup [groupname]");
 			return;
 		}
 		this.sendTeamMessage(
@@ -937,7 +937,7 @@ class RustPlusBot {
 		const entries = devices ? Object.entries(devices) : [];
 		if (entries.length === 0) {
 			this.sendTeamMessage(
-				"No devices saved. Pair one in-game, then !add <name>.",
+				"No devices saved. Pair one in-game, then !add [name].",
 			);
 			return;
 		}
@@ -949,7 +949,7 @@ class RustPlusBot {
 	toggleDevice(args) {
 		const parts = (args || "").split(/\s+/).filter(Boolean);
 		if (parts.length === 0) {
-			this.sendTeamMessage("Wrong syntax! Use !toggle <devicename>");
+			this.sendTeamMessage("Wrong syntax! Use !toggle [devicename]");
 			return;
 		}
 		const query = stripQuotes(parts[0]);
@@ -2195,7 +2195,7 @@ class RustPlusBot {
 			const clash = findDeviceByName(devices, name);
 			if (clash && clash.id !== id) {
 				this.sendTeamMessage(
-					"Smart Alarm paired (id " + id + "). Save it: !add <name>",
+					"Smart Alarm paired (id " + id + "). Save it: !add [name]",
 				);
 				return;
 			}
@@ -2219,7 +2219,7 @@ class RustPlusBot {
 		}
 
 		this.sendTeamMessage(
-			typeName + " paired (id " + id + "). Save it: !add <name>",
+			typeName + " paired (id " + id + "). Save it: !add [name]",
 		);
 	}
 
