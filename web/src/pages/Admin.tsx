@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
+import AppHeader from "../components/AppHeader";
 import { useAuth } from "../context/AuthContext";
 import {
   AdminOverview,
@@ -47,8 +48,8 @@ const BmBanner = ({ bm }: { bm: BmStats | null }) => {
 };
 
 const StateDot = ({ on, labels }: { on: boolean; labels: [string, string] }) => (
-  <span className={`admin-state ${on ? "on" : "off"}`}>
-    <span className="admin-state-dot" />
+  <span className={`status-ind ${on ? "on" : "off"}`}>
+    <span className="status-dot" />
     {on ? labels[0] : labels[1]}
   </span>
 );
@@ -72,7 +73,7 @@ const RateChip = ({ s, onClick }: { s: RustplusApiStats; onClick: () => void }) 
 };
 
 const Admin = () => {
-  const { token, isSystemAdmin, user } = useAuth();
+  const { token, isSystemAdmin } = useAuth();
   const navigate = useNavigate();
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [runtime, setRuntime] = useState<RuntimeStats | null>(null);
@@ -121,50 +122,48 @@ const Admin = () => {
 
   return (
     <div className="content">
-      <header className="topbar">
-        <div className="topbar-left">
-          <div className="logo-tile">R</div>
-          <span className="wordmark">Rustbot</span>
-          <span className="admin-badge">Admin</span>
-        </div>
-        <div className="user-controll">
-          <span className="admin-refresh">
-            {lastRefresh ? `updated ${fmtTime(lastRefresh)}` : "loading…"}
-          </span>
-          <span className="topbar-user">{user}</span>
+      <AppHeader
+        badge="Admin"
+        identName="System admin"
+        identSub={lastRefresh ? `updated ${fmtTime(lastRefresh)}` : "loading…"}
+        hideAdminLink
+        actions={
           <button className="ghost-btn" onClick={() => navigate("/dashboard")}>
             Back to Dashboard
           </button>
-        </div>
-      </header>
+        }
+      />
 
-      <main className="admin-page">
+      <main className="page-main wide">
       {/* ---- BattleMetrics gateway ---- */}
-      <section className="admin-panel">
-        <h3>BattleMetrics gateway</h3>
+      <section className="panel">
+        <div className="panel-head">
+          <h2 className="panel-title">BattleMetrics gateway</h2>
+          <span className="panel-meta">
+            {bm ? `up ${Math.floor(bm.uptimeSec / 3600)}h ${Math.floor((bm.uptimeSec % 3600) / 60)}m` : "—"}
+          </span>
+        </div>
+        <div className="admin-body">
         <BmBanner bm={bm} />
         {bm && (
           <>
-            <div className="admin-chips">
-              <span className="admin-chip">budget {bm.config.maxRpm}/min · burst {bm.config.burst}</span>
-              <span className="admin-chip">last min {bm.upstreamLastMin}</span>
-              <span className="admin-chip">last hour {bm.upstreamLastHour}</span>
-              <span className="admin-chip">
+            <div className="chip-row">
+              <span className="chip">budget {bm.config.maxRpm}/min · burst {bm.config.burst}</span>
+              <span className="chip">last min {bm.upstreamLastMin}</span>
+              <span className="chip">last hour {bm.upstreamLastHour}</span>
+              <span className="chip">
                 cache {bm.cache.hits}/{bm.cache.hits + bm.cache.misses} hits · {bm.cache.size} entries
               </span>
-              <span className="admin-chip">
+              <span className="chip">
                 queued {bm.limiter.queued.interactive + bm.limiter.queued.background}
               </span>
-              <span className="admin-chip">breaker trips {bm.breaker.trips}</span>
-              <span className="admin-chip">token {bm.config.hasToken ? "set" : "MISSING"}</span>
-              <span className="admin-chip">
-                up {Math.floor(bm.uptimeSec / 3600)}h {Math.floor((bm.uptimeSec % 3600) / 60)}m
-              </span>
+              <span className="chip">breaker trips {bm.breaker.trips}</span>
+              <span className="chip">token {bm.config.hasToken ? "set" : "MISSING"}</span>
             </div>
             <div className="admin-grid">
               <div>
                 <h4>Per endpoint</h4>
-                <table className="admin-table">
+                <table className="data-table dense">
                   <thead>
                     <tr>
                       <th>endpoint</th>
@@ -198,7 +197,7 @@ const Admin = () => {
               </div>
               <div>
                 <h4>Recent upstream calls</h4>
-                <table className="admin-table">
+                <table className="data-table dense">
                   <thead>
                     <tr>
                       <th className="admin-col-time">time</th>
@@ -228,7 +227,7 @@ const Admin = () => {
                 {bm.recentErrors.length > 0 && (
                   <>
                     <h4>Recent errors</h4>
-                    <table className="admin-table">
+                    <table className="data-table dense">
                       <thead>
                         <tr>
                           <th className="admin-col-time">time</th>
@@ -252,22 +251,23 @@ const Admin = () => {
             </div>
           </>
         )}
+        </div>
       </section>
 
       {/* ---- Bots ---- */}
-      <section className="admin-panel">
-        <h3>
-          Bots
+      <section className="panel">
+        <div className="panel-head">
+          <h2 className="panel-title">Bots</h2>
           {overview && (
-            <span className="admin-subcount">
+            <span className="panel-meta">
               {overview.runningCount} running / {overview.bots.length} total
             </span>
           )}
-        </h3>
+        </div>
         {!overview ? (
-          <p className="admin-empty">Backend overview unavailable.</p>
+          <p className="empty-note">Backend overview unavailable.</p>
         ) : (
-          <table className="admin-table">
+          <table className="data-table dense">
             <thead>
               <tr>
                 <th>server</th>
@@ -341,22 +341,22 @@ const Admin = () => {
                   {api && apiBot === bot.id && (
                     <tr className="admin-api-row">
                       <td colSpan={11}>
-                        <div className="admin-chips">
-                          <span className="admin-chip">
+                        <div className="chip-row">
+                          <span className="chip">
                             server bucket ~{api.bucket.tokens}/{api.bucket.cap} tokens
                             (+{api.bucket.refillPerSec}/s)
                           </span>
-                          <span className="admin-chip">
+                          <span className="chip">
                             last min {api.lastMinCalls} calls · {api.lastMinTokens} tokens
                           </span>
-                          <span className="admin-chip">
+                          <span className="chip">
                             last hour {api.lastHourCalls} calls · {api.lastHourTokens} tokens
                           </span>
-                          <span className="admin-chip">
+                          <span className="chip">
                             total {api.totalCalls} calls · {api.totalTokens} tokens
                           </span>
                         </div>
-                        <table className="admin-table">
+                        <table className="data-table dense">
                           <thead>
                             <tr>
                               <th>request</th>
@@ -389,31 +389,39 @@ const Admin = () => {
 
       {/* ---- Runtime + users ---- */}
       <div className="admin-grid">
-        <section className="admin-panel">
-          <h3>Runtime</h3>
+        <section className="panel">
+          <div className="panel-head">
+            <h2 className="panel-title">Runtime</h2>
+            <span className="panel-meta">node-bot</span>
+          </div>
           {!runtime ? (
-            <p className="admin-empty">node-bot runtime unreachable.</p>
+            <p className="empty-note">node-bot runtime unreachable.</p>
           ) : (
-            <div className="admin-chips">
-              <span className="admin-chip">running bots {runtime.bots.length}</span>
-              <span className="admin-chip">
-                discord{" "}
-                {runtime.discord.enabled
-                  ? runtime.discord.ready
-                    ? "ready"
-                    : "connecting"
-                  : "disabled"}
-              </span>
-              <span className="admin-chip">FCM listeners {runtime.fcmConnections}</span>
+            <div className="admin-body">
+              <div className="chip-row">
+                <span className="chip">running bots {runtime.bots.length}</span>
+                <span className="chip">
+                  discord{" "}
+                  {runtime.discord.enabled
+                    ? runtime.discord.ready
+                      ? "ready"
+                      : "connecting"
+                    : "disabled"}
+                </span>
+                <span className="chip">FCM listeners {runtime.fcmConnections}</span>
+              </div>
             </div>
           )}
         </section>
-        <section className="admin-panel">
-          <h3>Users</h3>
+        <section className="panel">
+          <div className="panel-head">
+            <h2 className="panel-title">Users</h2>
+            {overview && <span className="panel-meta">{overview.users.length} total</span>}
+          </div>
           {!overview ? (
-            <p className="admin-empty">—</p>
+            <p className="empty-note">—</p>
           ) : (
-            <table className="admin-table">
+            <table className="data-table dense">
               <thead>
                 <tr>
                   <th>username</th>

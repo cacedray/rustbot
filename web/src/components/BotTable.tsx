@@ -31,18 +31,17 @@ const BotTable: React.FC<BotTableProps> = ({ title, bots, toggleBot, botSystemOn
     const runningCount = bots.filter(bot => bot.running && botSystemOn).length;
 
     return (
-        <section className="bot-list">
-            <h2 className="bot-list-title">
-                {title}
-                <span className="bot-list-count">
+        <section className="panel">
+            <div className="panel-head">
+                <h2 className="panel-title">{title}</h2>
+                <span className="panel-meta">
                     {bots.length} {bots.length === 1 ? 'server' : 'servers'} · {runningCount} running
                 </span>
-            </h2>
+            </div>
             {bots.length === 0 ? (
-                <p className="bot-list-empty">{emptyMessage}</p>
+                <p className="empty-note">{emptyMessage}</p>
             ) : (
-                <div className="bot-table-wrap">
-                    <table className="bot-table">
+                    <table className="data-table bot-table">
                         <thead>
                             <tr>
                                 <th className="bt-name">Server</th>
@@ -98,7 +97,6 @@ const BotTable: React.FC<BotTableProps> = ({ title, bots, toggleBot, botSystemOn
                             })}
                         </tbody>
                     </table>
-                </div>
             )}
         </section>
     );

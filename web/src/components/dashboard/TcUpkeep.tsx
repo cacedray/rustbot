@@ -42,10 +42,10 @@ interface TcUpkeepProps {
 }
 
 const TcUpkeep: React.FC<TcUpkeepProps> = ({ tcs, now }) => {
-  if (!tcs) return <p className="lv-empty">waiting for the first device scan…</p>;
+  if (!tcs) return <p className="empty-note">waiting for the first device scan…</p>;
   if (tcs.length === 0) {
     return (
-      <p className="lv-empty">
+      <p className="empty-note">
         No TC monitor paired. Put a storage monitor on your Tool Cupboard, then{" "}
         <code>!add yourname</code>.
       </p>

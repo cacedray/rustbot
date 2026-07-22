@@ -1,58 +1,65 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-/* Live server view (design handoff): Archivo for UI, JetBrains Mono for data */
+/* UI: Archivo. Data (numbers, times, grid refs, chat): JetBrains Mono. */
 @import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 /* ============================================================
-   Design tokens — single source of truth for the redesign.
-   Accent is reserved for the logo tile and primary/destructive
-   actions; everything else is neutral surfaces + text hierarchy.
+   Design tokens — one system for the whole app.
+   These started life scoped to the live server view; they are now
+   what every page is built from. Warm near-black surfaces, hairline
+   rules, sharp corners everywhere (dots and map markers are the only
+   circles), and an accent reserved for the logo tile, own-team
+   markers and the single primary/destructive action per surface.
    ============================================================ */
 :root {
   /* Surfaces */
-  --bg-page: #131416;
-  --bg-header: #17181b;          /* top bar, table headers, cards, modals */
-  --bg-raised: #1d1f22;          /* row hover, chips, inputs */
-  --bg-control: #2c2f33;         /* neutral buttons, toggle track (off) */
-  --bg-control-hover: #343940;
-  --bg-row-running: #1a2018;     /* subtle green tint for running rows */
-  --bg-row-running-hover: #20261d;
+  --bg-page: #121110;
+  --bg-header: #161514;          /* top bar */
+  --bg-panel: #191817;           /* panels, cards, modals */
+  --bg-inset: #201e1c;           /* inputs, insets, chips, row hover */
+  --bg-row: #232120;             /* tiles, filled rows */
+  --bg-control: #232120;         /* neutral buttons */
+  --bg-control-hover: #2b2927;
+  --bg-on: #1e2418;              /* "on"/running tint (olive wash) */
+  --bg-on-hover: #232b1c;
 
-  /* Borders */
-  --border: #26282c;             /* structural: tables, cards, modals */
-  --border-soft: #1d1f22;        /* row separators, footer rule */
-  --border-strong: #2c2f33;      /* inputs, chips */
-  --focus-ring: rgba(143, 148, 152, 0.35); /* neutral focus — never red */
+  /* Lines */
+  --border: #2b2927;             /* panels, tables, top bar */
+  --border-soft: #232120;        /* row separators inside a panel */
+  --border-strong: #3a3733;      /* inputs, ghost buttons */
+  --border-ok: #2f4a2f;          /* "live"/on pills and toggles */
+  --border-on: #3f5323;          /* "on" tiles and rows */
+  --border-warn: #4a3d22;
+  --border-danger: #4a2a22;
+  --focus-ring: rgba(160, 155, 147, 0.4);
 
   /* Text */
-  --text-primary: #f2f0ed;
-  --text-body: #e8e6e3;
-  --text-secondary: #c9c7c3;
-  --text-muted: #8f9498;
-  --text-faint: #4a4e53;
-  --text-danger: #e0705c;        /* error copy (readable accent tint) */
+  --text-primary: #e8e5df;
+  --text-secondary: #a09b93;
+  --text-muted: #6e6962;
+  --text-danger: #e05a42;
 
   /* Accent & semantic */
-  --accent: #cd412b;             /* logo + primary/destructive actions ONLY */
-  --accent-hover: #d94f37;
-  --ok: #3fbf6f;                 /* running: dot, status text, toggle-on */
-  --warn: #d9a53d;               /* admin-only banners/markers */
-  --discord: #5865f2;            /* Discord brand — icon color only */
-
-  /* Radius (pills: toggle only) */
-  --radius-sm: 4px;              /* buttons, chips, inputs, logo tile */
-  --radius-md: 6px;              /* tables, cards, modals */
+  --accent: #cd412b;             /* logo tile, own-team markers, primary CTA */
+  --accent-hover: #e05a42;
+  --ok: #7aa860;
+  --ok-dim: #2f4a2f;             /* filled "on" track (toggles) */
+  --warn: #c98a2b;
+  --danger: #c9412b;
+  --danger-bright: #e05a42;
+  --discord: #5865f2;            /* Discord brand — icon colour only */
 
   /* Typography */
-  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --fs-xs: 11.5px;               /* table column labels, footer, hints */
-  --fs-sm: 12.5px;               /* status text, counts, chips */
-  --fs-base: 13.5px;             /* cells, buttons, body */
-  --fs-md: 15px;                 /* section headings, wordmark */
-  --fs-lg: 18px;                 /* modal titles */
+  --font-sans: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --fs-xs: 11px;                 /* panel titles, meta, badges, hints */
+  --fs-sm: 12px;                 /* buttons, chips, secondary rows */
+  --fs-base: 13px;               /* table cells, list rows */
+  --fs-md: 14px;                 /* body, header identity */
+  --fs-lg: 15px;                 /* modal titles */
 
   /* Layout */
-  --page-max: 960px;
-  --shadow-modal: 0 12px 40px rgba(0, 0, 0, 0.5);
+  --page-max: 1040px;
+  --page-max-wide: 1560px;
+  --shadow-modal: 0 12px 40px rgba(0, 0, 0, 0.55);
 
   color-scheme: dark;
   background-color: var(--bg-page);
@@ -63,20 +70,24 @@ body, html {
   padding: 0;
   min-height: 100%;
   background-color: var(--bg-page);
-  color: var(--text-body);
+  color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
+/* Sharp corners are part of the system, so nothing rounds by accident. */
 button, input, select, textarea {
   font-family: inherit;
+  border-radius: 0;
 }
 
 /* Neutral focus everywhere — never a red ring */
 button:focus-visible,
 input:focus-visible,
-a:focus-visible {
+a:focus-visible,
+summary:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
@@ -88,10 +99,4 @@ input:focus {
 input:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
-}
-
-.flex {
-  display: flex;
-  justify-self: center;
-  align-items: center;
 }

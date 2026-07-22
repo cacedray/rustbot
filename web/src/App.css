@@ -1,262 +1,485 @@
 /* ============================================================
-   Rustbot web — component styles on the design tokens
-   (tokens live in index.css)
+   Rustbot web — one component system on the design tokens
+   (tokens live in index.css).
+
+   Dashboard, admin, login, modals and the live server view are all
+   built from the same parts: #191817 panels on #121110, hairline
+   #2b2927 rules, an uppercase panel title over a mono meta, Archivo
+   for UI and JetBrains Mono for anything numeric. Page-specific
+   namespaces (lv- live view, admin-, bs- bot settings) only ever add
+   to those parts — they never restyle them.
    ============================================================ */
 
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 /* ---------- Page scaffolding ---------- */
+
+/* Every page is the same column: top bar, main, footer at the bottom. */
 .content {
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
 }
 
 .page-main {
+  flex: 1;
   width: 100%;
   max-width: var(--page-max);
   margin: 0 auto;
-  padding: 26px 24px 30px;
+  padding: 14px 20px 20px;
   box-sizing: border-box;
-  flex: 1;
   display: flex;
   flex-direction: column;
+  gap: 12px;
 }
+
+/* Data-dense pages (admin, the live server view) get the wide track. */
+.page-main.wide { max-width: var(--page-max-wide); }
 
 .page-footer {
   margin-top: auto;
   padding-top: 14px;
-  border-top: 1px solid var(--border-soft);
+  border-top: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   font-size: var(--fs-xs);
-  color: var(--text-faint);
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
 }
 
-/* ---------- Logo / wordmark ---------- */
-.logo-tile {
-  width: 28px;
-  height: 28px;
-  background: var(--accent);
-  border-radius: var(--radius-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 700;
-  user-select: none;
-  flex-shrink: 0;
-}
+/* ---------- Top bar (58px, identical on every page) ----------
+   Brand mark + wordmark, a divider, then who/what this page is about
+   (name over a mono subline), a spacer, the page's status pill, and the
+   user cluster on the right. Pages only ever fill those slots — see
+   components/AppHeader.tsx. */
 
-.logo-tile.lg {
-  width: 44px;
-  height: 44px;
-  font-size: 24px;
-  border-radius: var(--radius-md);
-}
-
-.wordmark {
-  font-size: var(--fs-md);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--text-primary);
-}
-
-.wordmark.lg {
-  font-size: 22px;
-  margin: 0;
-}
-
-/* ---------- Top bar (dashboard + admin) ---------- */
 .topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 12px 24px;
-  background: var(--bg-header);
+  gap: 14px;
+  height: 58px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--border);
+  background: var(--bg-header);
+  flex: none;
 }
 
-.topbar-left {
+.brand {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.brand-mark {
+  width: 30px;
+  height: 30px;
+  background: var(--accent);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 16px;
+  color: #fff;
+}
+
+.brand-word {
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  font-size: var(--fs-base);
+}
+
+.hdr-divider {
+  width: 1px;
+  height: 26px;
+  background: var(--border);
+}
+
+.hdr-ident {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
 
-.topbar-user {
-  font-size: var(--fs-base);
-  font-weight: 500;
-  color: var(--text-body);
-  padding: 0 4px;
-  white-space: nowrap;
-}
-
-.user-controll {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* Ghost buttons: quiet header/inline actions */
-.ghost-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 9px;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  font-size: var(--fs-base);
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color 0.15s, background-color 0.15s;
-}
-
-.ghost-btn:hover {
-  color: var(--text-primary);
-  background: var(--bg-raised);
-}
-
-#discord-invite svg {
-  display: block;
-  color: var(--discord);
-}
-
-#admin-link,
-#admin-link:hover {
-  color: var(--warn);
-}
-
-/* Node-bot runtime status chip */
-.bot-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 8px;
-  padding: 3px 9px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-  user-select: none;
-  white-space: nowrap;
-}
-
-.bot-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.bot-status.online .bot-status-dot {
-  background: var(--ok);
-}
-
-.bot-status.offline .bot-status-dot {
-  background: var(--accent);
-}
-
-/* ---------- Bot tables ---------- */
-.bot-list {
-  width: 100%;
-  margin: 0 0 26px;
-}
-
-.bot-list-title {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 0 0 12px;
+.hdr-ident-name {
   font-size: var(--fs-md);
-  font-weight: 500;
-  color: var(--text-primary);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.bot-list-count {
+.hdr-ident-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.hdr-spacer { flex: 1; }
+
+.hdr-pop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
   font-size: var(--fs-sm);
-  font-weight: 400;
-  color: var(--text-muted);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
-.bot-list-empty {
-  margin: 0;
-  padding: 22px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  color: var(--text-muted);
-  font-size: var(--fs-base);
-  text-align: center;
-}
+.hdr-pop-now { color: var(--text-primary); font-weight: 500; }
 
-.bot-table-wrap {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+.hdr-pop-bar {
+  width: 72px;
+  height: 4px;
+  background: var(--border);
   overflow: hidden;
 }
 
-.bot-table {
+.hdr-pop-fill { height: 100%; background: var(--ok); }
+
+.hdr-pop-queue { color: var(--text-muted); }
+
+/* Is this page's data actually arriving? One pill, four tones — the dot
+   only blinks while everything is live. */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  border: 1px solid var(--border-strong);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.status-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.status-pill.ok { border-color: var(--border-ok); color: var(--ok); }
+.status-pill.ok .status-pill-dot { animation: blink 2.4s infinite; }
+.status-pill.warn { border-color: var(--border-warn); color: var(--warn); }
+.status-pill.down { border-color: var(--border-danger); color: var(--danger-bright); }
+
+.hdr-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hdr-user-name { font-size: var(--fs-base); color: var(--text-secondary); }
+
+/* Quiet action: outline only. Everything in the bar that isn't the brand. */
+.ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  background: none;
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.ghost-btn:hover:not(:disabled) { color: var(--text-primary); border-color: var(--text-muted); }
+
+.ghost-btn:disabled { opacity: 0.5; cursor: default; }
+
+.ghost-btn svg { display: block; }
+
+/* ---------- Panel shell ----------
+   The unit every page is made of: a bordered surface, an uppercase title
+   over a hairline, and a mono meta on the right for counts/clocks. */
+
+.panel {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Works as a heading element too (the list pages use h2 for screen readers). */
+.panel-title {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.panel-meta {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.empty-note {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  margin: 0;
+  padding: 12px 14px;
+}
+
+/* ---------- Header extras ---------- */
+
+/* Icon-only (the settings gear) — square, so it matches the mark's rhythm. */
+.settings-gear {
+  padding: 6px 7px;
+}
+
+.settings-gear svg { fill: currentColor; }
+
+#discord-invite svg { color: var(--discord); }
+
+/* Admin is the one link that leaves user-land, so it carries the warn colour. */
+#admin-link,
+#admin-link:hover {
+  color: var(--warn);
+  border-color: var(--border-warn);
+}
+
+/* "ADMIN" next to the wordmark: this page is not the normal app. */
+.hdr-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--warn);
+  border: 1px solid var(--border-warn);
+  padding: 3px 7px;
+  white-space: nowrap;
+}
+
+/* Brand, blown up for the login page. */
+.brand-mark.lg {
+  width: 46px;
+  height: 46px;
+  font-size: 25px;
+}
+
+.brand-word.lg {
+  font-size: 20px;
+  letter-spacing: 0.18em;
+}
+
+/* ---------- Buttons ---------- */
+
+/* One solid button with three jobs: neutral (default), accent (the single
+   primary action on a surface) and destructive — which is the same accent,
+   because deleting a bot IS the loud thing on that modal. The older class
+   names ride along so the modals' markup doesn't have to churn. */
+.btn,
+.primary-btn,
+.bs-btn,
+.admin-btn,
+.confirm-button,
+.danger-btn,
+.ext-dl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 14px;
+  background: var(--bg-control);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.btn:hover:not(:disabled),
+.primary-btn:hover:not(:disabled),
+.bs-btn:hover:not(:disabled),
+.admin-btn:hover:not(:disabled),
+.ext-dl:hover {
+  background: var(--bg-control-hover);
+  border-color: var(--text-muted);
+}
+
+.btn:disabled,
+.primary-btn:disabled,
+.bs-btn:disabled,
+.admin-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn.accent,
+.primary-btn.accent,
+.confirm-button,
+.danger-btn,
+.admin-btn.danger {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.btn.accent:hover:not(:disabled),
+.primary-btn.accent:hover:not(:disabled),
+.confirm-button:hover,
+.danger-btn:hover,
+.admin-btn.danger:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+/* Modal actions run the full width of their card. */
+.btn.block,
+.primary-btn {
+  width: 100%;
+}
+
+/* ---------- Toggle ---------- */
+
+/* The one on/off control: a 34×18 sharp track with a square knob that slides.
+   Used by the bot list, the settings modal and the switches panel — which
+   renders its own markup inside a tile button, hence the second selector. */
+.switch,
+.lv-switch {
+  position: relative;
+  width: 34px;
+  height: 18px;
+  flex: none;
+  padding: 0;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+}
+
+.switch-knob,
+.lv-switch .knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  background: var(--text-muted);
+  transition: left 0.15s;
+}
+
+.switch.on,
+.lv-switch.on {
+  background: var(--ok-dim);
+  border-color: var(--ok);
+}
+
+.switch.on .switch-knob,
+.lv-switch.on .knob {
+  left: 18px;
+  background: var(--ok);
+}
+
+.switch:disabled,
+.lv-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------- Tables ---------- */
+
+/* One table skin everywhere: uppercase column labels, hairline row rules,
+   mono for anything numeric. .dense is the admin pitch. */
+.data-table {
   width: 100%;
   border-collapse: collapse;
 }
 
-.bot-table th {
-  padding: 9px 16px;
-  background: var(--bg-header);
+.data-table th {
+  padding: 9px 14px;
   border-bottom: 1px solid var(--border);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  letter-spacing: 0.04em;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
   color: var(--text-muted);
   text-align: left;
   white-space: nowrap;
 }
 
-.bot-table td {
-  padding: 11px 16px;
+.data-table td {
+  padding: 10px 14px;
   border-bottom: 1px solid var(--border-soft);
   font-size: var(--fs-base);
   color: var(--text-secondary);
   vertical-align: middle;
 }
 
-.bot-table tbody tr:last-child td {
-  border-bottom: none;
+.data-table tbody tr:last-child td { border-bottom: none; }
+
+.data-table tbody tr:hover { background: var(--bg-inset); }
+
+/* Numbers are data: mono, tabular, right-aligned (header + cells in step). */
+.data-table .num,
+.data-table .mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
-.bot-row {
-  transition: background-color 0.12s;
+.data-table th.num,
+.data-table td.num {
+  text-align: right;
+  white-space: nowrap;
 }
 
-.bot-row:hover {
-  background: var(--bg-raised);
+.data-table.dense th { padding: 7px 10px; }
+
+.data-table.dense td {
+  padding: 7px 10px;
+  font-size: var(--fs-sm);
 }
 
-.bot-row.running {
-  background: var(--bg-row-running);
-}
+/* ---------- Bot list (dashboard) ---------- */
 
-.bot-row.running:hover {
-  background: var(--bg-row-running-hover);
-}
-
-.bot-row.running .bt-name {
+.bot-table .bt-name {
   color: var(--text-primary);
+  font-weight: 500;
 }
 
 /* Column sizing — header + cells stay in step */
-.bt-name { text-align: left; }
-.bt-owner { width: 140px; }
-.bt-status { width: 110px; }
+.bt-owner { width: 150px; }
+.bt-status { width: 120px; }
 .bt-toggle { width: 80px; text-align: center; }
+.bt-map { width: 1%; white-space: nowrap; }
 .bt-actions { width: 44px; text-align: right; }
 
 .bt-toggle-wrap {
@@ -264,12 +487,26 @@
   justify-content: center;
 }
 
-/* Status: colored dot + text */
+.bt-map-btn {
+  padding: 4px 10px;
+  font-size: var(--fs-xs);
+}
+
+/* A running bot is the thing to notice in the list: faint olive wash, the
+   same "on" tint the switch tiles use. */
+.bot-table tbody tr.running { background: var(--bg-on); }
+.bot-table tbody tr.running:hover { background: var(--bg-on-hover); }
+
+/* Running/stopped, read as data (mono, uppercase) rather than prose. */
 .status-ind {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: var(--fs-sm);
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -277,13 +514,12 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  background: currentColor;
   flex-shrink: 0;
 }
 
 .status-ind.on { color: var(--ok); }
-.status-ind.on .status-dot { background: var(--ok); }
 .status-ind.off { color: var(--text-muted); }
-.status-ind.off .status-dot { background: var(--text-faint); }
 
 /* Server-IP hint */
 .bot-info-icon {
@@ -294,16 +530,16 @@
   width: 14px;
   height: 14px;
   border: 1px solid var(--border-strong);
-  border-radius: 50%;
-  color: var(--text-faint);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 600;
   cursor: default;
 }
 
-.bot-row:hover .bot-info-icon {
-  color: var(--text-muted);
-  border-color: var(--text-faint);
+.bot-table tbody tr:hover .bot-info-icon {
+  color: var(--text-secondary);
+  border-color: var(--text-muted);
 }
 
 /* Gear — dimmed, revealed on row hover / keyboard focus */
@@ -312,32 +548,80 @@
   padding: 4px;
   background: none;
   border: none;
-  border-radius: var(--radius-sm);
   color: var(--text-muted);
   cursor: pointer;
   opacity: 0;
   transition: opacity 0.12s, color 0.12s;
 }
 
-.bot-row:hover .bot-settings-btn,
+.bot-table tbody tr:hover .bot-settings-btn,
 .bot-settings-btn:focus-visible {
   opacity: 1;
 }
 
-.bot-settings-btn:hover {
-  color: var(--text-primary);
-}
+.bot-settings-btn:hover { color: var(--text-primary); }
 
 .bot-settings-icon {
   fill: currentColor;
   display: block;
 }
 
+/* ---------- Chips ---------- */
+
+/* Small facts that aren't worth a table row. Mono: they're nearly all counts. */
+.chip {
+  padding: 3px 9px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ---------- Inputs ---------- */
+
+.field,
+.bs-input {
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-sm);
+  outline: none;
+}
+
+.field:focus,
+.bs-input:focus {
+  border-color: var(--text-muted);
+}
+
+.field::placeholder,
+.bs-input::placeholder {
+  color: var(--text-muted);
+}
+
+.field:disabled,
+.bs-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* ---------- Modals ---------- */
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(0, 0, 0, 0.66);
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -347,158 +631,135 @@
   z-index: 1000;
 }
 
-.settings-modal {
-  background: var(--bg-header);
+/* A modal is a panel that floats. */
+.settings-modal,
+.modal {
+  background: var(--bg-panel);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
   box-shadow: var(--shadow-modal);
-  margin: 0 auto;
-  padding: 20px 22px;
   position: relative;
+  box-sizing: border-box;
+}
+
+.settings-modal {
+  margin: 0 auto;
+  padding: 18px 20px 20px;
   width: min(560px, 92vw);
   max-height: 86vh;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   text-align: left;
-  box-sizing: border-box;
 }
 
 .close-button {
   position: absolute;
-  top: 10px;
-  right: 12px;
-  font-size: 20px;
+  top: 8px;
+  right: 10px;
+  font: inherit;
+  font-size: 18px;
   line-height: 1;
   background: none;
   border: none;
   color: var(--text-muted);
   cursor: pointer;
   padding: 4px 7px;
-  border-radius: var(--radius-sm);
   transition: color 0.15s, background-color 0.15s;
 }
 
 .close-button:hover {
   color: var(--text-primary);
-  background: var(--bg-raised);
+  background: var(--bg-inset);
 }
 
-.bot-settings-header {
+/* Modal heading: uppercase label above the thing it's about, the same
+   "title over mono sub" shape the top bar uses. */
+.bot-settings-header,
+.bs-header {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
 }
 
-.bot-settings-header h2 {
+.bot-settings-header h2,
+.bs-title h2 {
   margin: 0;
   font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--text-primary);
 }
 
-/* ---------- User settings modal ---------- */
-.settings-gear {
-  padding: 6px;
-}
+.user-settings-modal { width: min(460px, 92vw); }
 
-.settings-gear svg {
-  display: block;
-  fill: currentColor;
-}
-
-.user-settings-modal {
-  width: min(460px, 92vw);
-}
-
+/* Cards inside a modal are insets, one step deeper than the modal surface. */
 .settings-card {
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  padding: 14px 16px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .settings-card h3 {
-  margin: 0 0 10px;
-  font-size: var(--fs-base);
+  margin: 0;
+  font-size: var(--fs-xs);
   font-weight: 600;
-  color: var(--text-primary);
-}
-
-/* Neutral solid button (workmanlike modal actions). Add .accent for the
-   one true CTA per surface — accent is otherwise reserved. */
-.primary-btn {
-  width: 100%;
-  padding: 8px 12px;
-  background: var(--bg-control);
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  font-size: var(--fs-base);
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.15s;
-}
-
-.primary-btn:hover:not(:disabled) {
-  background: var(--bg-control-hover);
-}
-
-.primary-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.primary-btn.accent {
-  background: var(--accent);
-  color: #fff;
-}
-
-.primary-btn.accent:hover:not(:disabled) {
-  background: var(--accent-hover);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
 }
 
 /* Registration/pairing token box */
 .token-box {
-  margin-top: 10px;
   padding: 10px 12px;
   background: var(--bg-page);
   border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
 .token-box code {
   display: block;
-  color: var(--text-body);
-  font-size: var(--fs-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-primary);
   word-break: break-all;
 }
 
 .token-hint {
   display: block;
-  color: var(--text-faint);
+  margin-top: 6px;
+  color: var(--text-muted);
   font-size: var(--fs-xs);
-  margin-top: 5px;
+}
+
+.token-hint code {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
 }
 
 .settings-error {
+  margin: 0;
   color: var(--text-danger);
   font-size: var(--fs-sm);
-  margin: 8px 0 0;
 }
 
-/* Credentials status row */
+/* Credentials / extension status rows */
 .cred-status {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
+  padding: 9px 11px;
   background: var(--bg-page);
-  margin-bottom: 10px;
+  border: 1px solid var(--border);
   font-size: var(--fs-base);
-  color: var(--text-body);
+  color: var(--text-primary);
+}
+
+/* The extension row is a single line: [dot] label … state [Add to Chrome] */
+.cred-status strong {
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .cred-dot {
@@ -506,27 +767,24 @@
   height: 7px;
   border-radius: 50%;
   flex-shrink: 0;
+  background: var(--text-muted);
 }
 
 .cred-status.saved .cred-dot { background: var(--ok); }
-.cred-status.empty .cred-dot { background: var(--text-faint); }
 
 .cred-sub {
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
   margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
 }
 
-/* "Link with Rust+" flow (hints sit directly in the card) */
-.settings-card > .cred-sub {
-  margin: 8px 0 10px;
-}
-
-/* Extension status row: [dot] label ......... Active/Not active [Add to Chrome] */
 .ext-state {
   margin-left: auto;
-  font-size: var(--fs-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
   font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -535,25 +793,11 @@
 
 .ext-dl {
   flex-shrink: 0;
-  padding: 6px 12px;
-  background: var(--bg-control);
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  text-decoration: none;
-  transition: background-color 0.15s;
-}
-
-.ext-dl:hover {
-  background: var(--bg-control-hover);
+  padding: 5px 11px;
+  font-size: var(--fs-xs);
 }
 
 /* Manual-install fallback, collapsed by default */
-.install-fold {
-  margin-top: 2px;
-}
-
 .install-fold summary {
   cursor: pointer;
   font-size: var(--fs-sm);
@@ -561,13 +805,9 @@
   user-select: none;
 }
 
-.install-fold summary:hover {
-  color: var(--text-secondary);
-}
+.install-fold summary:hover { color: var(--text-secondary); }
 
-.install-fold[open] summary {
-  margin-bottom: 8px;
-}
+.install-fold[open] summary { margin-bottom: 8px; }
 
 .install-steps {
   margin: 0;
@@ -579,62 +819,44 @@
   color: var(--text-secondary);
 }
 
-.install-steps a {
+.install-steps a,
+.install-steps code {
   color: var(--text-primary);
-  text-decoration: underline;
 }
+
+.install-steps code { font-family: var(--font-mono); }
 
 /* Listener row with compact toggle */
 .listener-card {
-  display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
 }
 
-.listener-title {
-  margin: 0;
-}
-
-.listener-card .switch {
-  flex-shrink: 0;
-}
+.listener-card .switch { flex-shrink: 0; }
 
 /* ---------- Bot/server settings modal ---------- */
-.bot-settings-modal {
-  gap: 14px;
-}
-
-.bs-header {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border);
-}
 
 .bs-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   flex-wrap: wrap;
 }
 
-.bs-title h2 {
-  margin: 0;
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
 .ip-pill {
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  color: var(--text-muted);
-  background: var(--bg-control);
+  color: var(--text-secondary);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
   padding: 2px 8px;
-  border-radius: var(--radius-sm);
 }
 
 .bs-owner {
   display: block;
-  margin-top: 4px;
+  margin-top: 5px;
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
@@ -648,12 +870,12 @@
 .bs-label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   font-size: var(--fs-xs);
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .bs-list {
@@ -672,17 +894,16 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
+  background: var(--bg-row);
+  border: 1px solid var(--border);
   padding: 7px 10px;
-  border-radius: var(--radius-sm);
   font-size: var(--fs-base);
-  color: var(--text-body);
+  color: var(--text-primary);
 }
 
 .bs-empty {
   margin: 0;
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-size: var(--fs-sm);
 }
 
@@ -694,102 +915,27 @@
   line-height: 1;
   cursor: pointer;
   padding: 0 3px;
-  border-radius: var(--radius-sm);
 }
 
-.bs-remove:hover {
-  color: var(--text-danger);
-}
+.bs-remove:hover { color: var(--text-danger); }
 
 .bs-add {
   display: flex;
   gap: 8px;
 }
 
-.bs-add.bs-dc {
-  flex-wrap: wrap;
-}
+.bs-add.bs-dc { flex-wrap: wrap; }
 
-.bs-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 8px 10px;
-  font-size: var(--fs-base);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-page);
-  color: var(--text-body);
-}
+.bs-input { flex: 1 1 auto; }
 
-.bs-input.dc {
-  flex: 1 1 130px;
-}
+.bs-input.dc { flex: 1 1 130px; }
 
-.bs-input:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.bs-input::placeholder {
-  color: var(--text-faint);
-}
-
-.bs-btn {
-  flex-shrink: 0;
-  padding: 0 14px;
-  background: var(--bg-control);
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  font-weight: 500;
-  font-size: var(--fs-base);
-  cursor: pointer;
-  transition: background-color 0.15s;
-}
-
-.bs-btn:hover:not(:disabled) {
-  background: var(--bg-control-hover);
-}
-
-.bs-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-/* Destructive — the accent's other job */
-.danger-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  align-self: center;
-  padding: 8px 16px;
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-base);
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.15s;
-}
-
-.danger-btn:hover {
-  background: var(--accent-hover);
-}
-
-.bs-delete {
-  margin-top: 2px;
-}
+.bs-delete { align-self: flex-start; }
 
 /* Confirm dialog */
 .modal {
-  background: var(--bg-header);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-modal);
   padding: 22px;
   text-align: center;
-  position: relative;
   max-width: 400px;
   width: 90%;
 }
@@ -803,43 +949,35 @@
 }
 
 .modal p {
-  color: var(--text-secondary);
   margin: 12px 0 16px;
+  color: var(--text-secondary);
   font-size: var(--fs-base);
-}
-
-.confirm-button {
-  background: var(--accent);
-  color: #fff;
-  padding: 8px 18px;
-  border: none;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-base);
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.15s;
-}
-
-.confirm-button:hover {
-  background: var(--accent-hover);
 }
 
 /* ---------- Login ---------- */
+
 .login-page {
   align-items: center;
-  padding-bottom: 40px;
-}
-
-.login-spacing {
-  margin-top: 14vh;
-  margin-bottom: 28px;
+  padding: 0 16px 40px;
 }
 
 #login-header {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
+  gap: 14px;
+  margin: 16vh 0 22px;
+}
+
+.login-sub {
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.login-card {
+  width: min(340px, 92vw);
+  box-sizing: border-box;
 }
 
 .login-page form {
@@ -847,54 +985,14 @@
   flex-direction: column;
   align-items: stretch;
   gap: 10px;
-  width: min(320px, 90vw);
-  box-sizing: border-box;
-  background: var(--bg-header);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 22px;
+  padding: 16px;
   margin: 0;
 }
 
-.login-page input {
-  padding: 9px 12px;
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--text-body);
-  font-size: var(--fs-base);
-}
-
-.login-page input::placeholder {
-  color: var(--text-faint);
-}
-
-.login-page button[type="submit"] {
-  margin-top: 4px;
-  padding: 9px 12px;
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-base);
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.15s;
-}
-
-.login-page button[type="submit"]:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.login-page button[type="submit"]:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
 .login-error {
+  margin: 0;
   color: var(--text-danger);
   font-size: var(--fs-sm);
-  margin: 2px 0 0;
   text-align: center;
 }
 
@@ -910,135 +1008,77 @@
 .login-register-switch button {
   background: none;
   border: none;
-  color: var(--text-body);
+  color: var(--text-secondary);
+  font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   padding: 4px 6px;
-  border-radius: var(--radius-sm);
-  transition: color 0.15s, background-color 0.15s;
+  transition: color 0.15s;
 }
 
-.login-register-switch button:hover {
-  color: var(--text-primary);
-  background: var(--bg-raised);
-}
+.login-register-switch button:hover { color: var(--text-primary); }
 
 /* ============================ ADMIN PANEL ============================
-   Self-contained — intentionally does NOT reuse .bot-table/.bot-row (their
-   alignment relies on the dashboard's per-column bt-* classes). */
-
-.admin-page {
-  width: 100%;
-  max-width: 1200px;
-  box-sizing: border-box;
-  margin: 0 auto;
-  padding: 24px 24px 30px;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  color: var(--text-body);
-}
-
-.admin-badge {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--warn);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  padding: 2px 7px;
-}
+   Everything structural (panels, tables, chips, buttons) comes from the
+   system above; these are the admin-only additions. */
 
 .admin-refresh {
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  color: var(--text-faint);
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
-/* Panels */
-.admin-panel {
-  background: var(--bg-header);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 16px 18px 18px;
-}
-
-.admin-panel h3 {
-  margin: 0 0 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
-  font-size: var(--fs-md);
-  font-weight: 500;
-  color: var(--text-primary);
+/* Panel bodies that hold prose/chips rather than a table. */
+.admin-body {
+  padding: 12px 14px;
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 
-.admin-subcount {
-  font-size: var(--fs-sm);
-  font-weight: 400;
+.admin-body h4 {
+  margin: 4px 0 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
   color: var(--text-muted);
 }
 
-.admin-panel h4 {
-  margin: 14px 0 6px;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
-/* Status banner — colored text on a faint tint; borders stay neutral */
+/* Status banner — colour carries the state, the border stays neutral */
 .admin-banner {
   padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   font-size: var(--fs-base);
   font-weight: 500;
-  margin-bottom: 12px;
 }
 
 .admin-banner.ok {
   color: var(--ok);
-  background: rgba(63, 191, 111, 0.07);
+  background: rgba(122, 168, 96, 0.07);
+  border-color: var(--border-ok);
 }
 
 .admin-banner.warn {
   color: var(--warn);
-  background: rgba(217, 165, 61, 0.07);
+  background: rgba(201, 138, 43, 0.07);
+  border-color: var(--border-warn);
 }
 
 .admin-banner.err {
   color: var(--text-danger);
-  background: rgba(205, 65, 43, 0.08);
-}
-
-/* Stat chips */
-.admin-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 2px 0 6px;
-}
-
-.admin-chip {
-  padding: 3px 9px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  font-size: var(--fs-sm);
-  color: var(--text-secondary);
-  line-height: 1.4;
-  white-space: nowrap;
+  background: rgba(201, 65, 43, 0.08);
+  border-color: var(--border-danger);
 }
 
 /* Two-column areas */
 .admin-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  gap: 12px;
   align-items: start;
 }
 
@@ -1047,53 +1087,9 @@
   min-width: 0; /* let tables shrink instead of overflowing the grid */
 }
 
-/* Tables */
-.admin-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--fs-base);
-  table-layout: auto;
-}
-
-.admin-table th {
-  text-align: left;
-  font-weight: 500;
-  font-size: var(--fs-xs);
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-  background: var(--bg-raised);
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--border-strong);
-  white-space: nowrap;
-}
-
-.admin-table td {
-  text-align: left;
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-secondary);
-  vertical-align: middle;
-}
-
-.admin-table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.admin-table tbody tr:hover {
-  background: rgba(255, 255, 255, 0.025);
-}
-
-/* Numeric columns right-align (header + cells stay in step) */
-.admin-table th.num,
-.admin-table td.num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .admin-col-time {
   white-space: nowrap;
-  width: 6.5rem;
+  width: 7rem;
 }
 
 .admin-col-action {
@@ -1102,7 +1098,7 @@
 }
 
 .admin-path {
-  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--text-muted);
   max-width: 28ch;
@@ -1111,81 +1107,33 @@
   white-space: nowrap;
 }
 
-.admin-empty {
-  color: var(--text-faint);
-}
-
-/* Running/stopped state */
-.admin-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  font-size: var(--fs-sm);
-}
-
-.admin-state-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.admin-state.on { color: var(--ok); }
-.admin-state.on .admin-state-dot { background: var(--ok); }
-.admin-state.off { color: var(--text-muted); }
-.admin-state.off .admin-state-dot { background: var(--text-faint); }
+.admin-empty { color: var(--text-muted); }
 
 /* Rust+ API rate chip (bots table) — click expands the per-type breakdown */
 .admin-rate {
   background: none;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
   padding: 2px 8px;
-  font-size: var(--fs-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
   cursor: pointer;
   white-space: nowrap;
 }
 
-.admin-rate.ok { color: var(--ok); }
-.admin-rate.warn { color: var(--warn); }
-.admin-rate.err { color: var(--text-danger); }
+.admin-rate.ok { color: var(--ok); border-color: var(--border-ok); }
+.admin-rate.warn { color: var(--warn); border-color: var(--border-warn); }
+.admin-rate.err { color: var(--text-danger); border-color: var(--border-danger); }
 
 .admin-api-row td {
-  background: var(--bg-raised);
-  padding: 8px 12px;
+  background: var(--bg-inset);
+  padding: 10px 12px;
 }
 
-/* Buttons */
+.admin-api-row .admin-chips { margin-bottom: 8px; }
+
 .admin-btn {
-  background: var(--bg-control);
-  border: none;
-  color: var(--text-primary);
-  border-radius: var(--radius-sm);
-  padding: 5px 12px;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.15s;
-}
-
-.admin-btn:hover:not(:disabled) {
-  background: var(--bg-control-hover);
-}
-
-.admin-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.admin-btn.danger {
-  background: var(--accent);
-  color: #fff;
-}
-
-.admin-btn.danger:hover:not(:disabled) {
-  background: var(--accent-hover);
+  padding: 5px 11px;
+  font-size: var(--fs-xs);
 }
 
 /* Bot name in the admin list — opens the per-bot chat log page. */
@@ -1194,6 +1142,8 @@
   border: none;
   padding: 0;
   font: inherit;
+  font-size: var(--fs-base);
+  font-weight: 500;
   color: var(--text-primary);
   cursor: pointer;
   text-decoration: underline;
@@ -1201,279 +1151,83 @@
   text-underline-offset: 3px;
 }
 
-.admin-botlink:hover {
-  text-decoration-color: var(--text-secondary);
-}
+.admin-botlink:hover { text-decoration-color: var(--text-secondary); }
 
 /* Per-bot chat log (AdminBotLog) */
 .admin-log-wrap {
   max-height: 60vh;
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  margin-top: 6px;
 }
 
 .admin-log-msg {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-primary);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.admin-log-older {
-  margin-top: 10px;
-}
+.admin-log-older { align-self: flex-start; }
 
 /* Team roster on the bot detail page — narrow on purpose, it's a side panel */
-.admin-team {
-  max-width: 480px;
-}
+.admin-team { max-width: 480px; }
 
 /* Row-kind badges: who produced the line */
 .admin-kind {
   display: inline-block;
   padding: 1px 8px;
-  border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
-  background: var(--bg-raised);
-  font-size: var(--fs-xs);
-  letter-spacing: 0.03em;
+  background: var(--bg-inset);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-secondary);
   white-space: nowrap;
 }
 
-.admin-kind-player { color: var(--ok); border-color: var(--ok); }
-.admin-kind-discord { color: var(--discord); border-color: var(--discord); }
+.admin-kind-player { color: var(--ok); border-color: var(--border-ok); }
+.admin-kind-discord { color: var(--discord); border-color: #2f3350; }
 .admin-kind-system { color: var(--text-muted); }
-.admin-kind-bot { color: var(--warn); border-color: var(--warn); }
+.admin-kind-bot { color: var(--warn); border-color: var(--border-warn); }
 
 /* ---------- Responsive ---------- */
+
 @media screen and (max-width: 1000px) {
-  .admin-grid {
-    grid-template-columns: 1fr;
-  }
-  .admin-page {
-    padding: 16px 14px 24px;
-  }
+  .admin-grid { grid-template-columns: 1fr; }
 }
 
 @media screen and (max-width: 720px) {
   .topbar {
+    height: auto;
     padding: 10px 14px;
+    flex-wrap: wrap;
+    gap: 10px;
   }
-  .page-main {
-    padding: 20px 14px 24px;
-  }
-  #discord-invite span {
-    display: none;
-  }
-  .admin-refresh {
-    display: none;
-  }
-  .user-controll {
-    gap: 2px;
-  }
-  .bot-status {
-    margin-left: 2px;
-  }
-  .bot-table th,
-  .bot-table td {
-    padding-left: 12px;
-    padding-right: 12px;
+  .page-main { padding: 12px 14px 20px; }
+  /* A table with nowrap column labels can't fit a phone — let the panel take
+     the overflow instead of the page (its head stays put while rows scroll). */
+  .panel { overflow-x: auto; }
+  #discord-invite span { display: none; }
+  .admin-refresh { display: none; }
+  .hdr-user { gap: 6px; }
+  .data-table th,
+  .data-table td {
+    padding-left: 10px;
+    padding-right: 10px;
   }
 }
-
 
 /* ============================================================
-   Live server dashboard (/servers/:botId) — design-handoff skin.
-   Tokens are SCOPED to .lv-root so the rest of the app keeps the
-   global Inter/#131416 system. Fonts: Archivo (UI) + JetBrains
-   Mono (all numeric/data/chat). Radius 0 everywhere by design —
-   dots and markers are the only circles.
+   Live server dashboard (/servers/:botId) — the view the system
+   above was drawn from. Its shell (top bar, panels, buttons) is
+   now shared; what stays here is what only this page has: the map,
+   its markers and overlays, and the panels that read the live
+   snapshot.
    ============================================================ */
 
-.lv-root {
-  --lv-bg: #121110;
-  --lv-topbar: #161514;
-  --lv-panel: #191817;
-  --lv-inset: #201e1c;
-  --lv-line: #2b2927;
-  --lv-row: #232120;
-  --lv-input-b: #3a3733;
-  --lv-fg: #e8e5df;
-  --lv-fg2: #a09b93;
-  --lv-fg3: #6e6962;
-  --lv-ok: #7aa860;
-  --lv-warn: #c98a2b;
-  --lv-danger: #c9412b;
-  --lv-danger-b: #e05a42;
-  --lv-mono: 'JetBrains Mono', ui-monospace, monospace;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--lv-bg);
-  color: var(--lv-fg);
-  font-family: 'Archivo', system-ui, sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-@keyframes lv-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lv-root * { animation: none !important; transition: none !important; }
-}
-
-/* ---- topbar (58px) ---- */
-
-.lv-topbar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  height: 58px;
-  padding: 0 20px;
-  border-bottom: 1px solid var(--lv-line);
-  background: var(--lv-topbar);
-  flex: none;
-}
-
-.lv-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.lv-mark {
-  width: 30px;
-  height: 30px;
-  background: var(--accent);
-  display: grid;
-  place-items: center;
-  font-weight: 700;
-  font-size: 16px;
-  color: #fff;
-}
-
-.lv-wordmark {
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  font-size: 13px;
-}
-
-.lv-divider {
-  width: 1px;
-  height: 26px;
-  background: var(--lv-line);
-}
-
-.lv-ident {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.lv-ident-name {
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lv-ident-sub {
-  font-size: 11px;
-  color: var(--lv-fg2);
-  font-family: var(--lv-mono);
-  white-space: nowrap;
-}
-
-.lv-spacer { flex: 1; }
-
-.lv-pop {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--lv-mono);
-  font-size: 12px;
-  color: var(--lv-fg2);
-  white-space: nowrap;
-}
-
-.lv-pop-now { color: var(--lv-fg); font-weight: 500; }
-
-.lv-pop-bar {
-  width: 72px;
-  height: 4px;
-  background: var(--lv-line);
-  overflow: hidden;
-}
-
-.lv-pop-fill { height: 100%; background: var(--lv-ok); }
-
-.lv-pop-queue { color: var(--lv-fg3); }
-
-.lv-socket {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 11px;
-  border: 1px solid #2f4a2f;
-  font-size: 11px;
-  color: var(--lv-ok);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.lv-socket-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--lv-ok);
-  animation: lv-blink 2.4s infinite;
-}
-
-.lv-socket.warn { border-color: #4a3d22; color: var(--lv-warn); }
-.lv-socket.warn .lv-socket-dot { background: var(--lv-warn); animation: none; }
-.lv-socket.down { border-color: #4a2a22; color: var(--lv-danger-b); }
-.lv-socket.down .lv-socket-dot { background: var(--lv-danger-b); animation: none; }
-.lv-socket.idle { border-color: var(--lv-input-b); color: var(--lv-fg3); }
-.lv-socket.idle .lv-socket-dot { background: var(--lv-fg3); animation: none; }
-
-.lv-user {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.lv-user-name { font-size: 13px; color: var(--lv-fg2); }
-
-.lv-ghost-btn {
-  background: none;
-  border: 1px solid var(--lv-input-b);
-  color: var(--lv-fg2);
-  font: inherit;
-  font-size: 12px;
-  padding: 6px 12px;
-  cursor: pointer;
-}
-
-.lv-ghost-btn:hover { color: var(--lv-fg); border-color: var(--lv-fg3); }
-
 /* ---- page grid ---- */
-
-.lv-main {
-  flex: 1;
-  padding: 14px 20px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 1560px;
-  width: 100%;
-  margin: 0 auto;
-  box-sizing: border-box;
-}
 
 /* Three up: Events keeps the extra width (five rows of title+detail), Team and
    Tracked Teams split the rest — both were running wider than their content. */
@@ -1490,7 +1244,7 @@
 .lv-row-main {
   display: grid;
   grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, var(--lv-main-h, 600px));
+  grid-template-rows: minmax(0, var(--map-row-h, 600px));
   gap: 12px;
   align-items: stretch;
 }
@@ -1505,50 +1259,9 @@
 
 /* min-height:0 all the way down, or a flex child refuses to shrink below its
    content and the scroll container never actually scrolls. */
-.lv-rail > .lv-panel {
+.lv-rail > .panel {
   flex: 1;
   min-height: 0;
-}
-
-/* ---- panel shell ---- */
-
-.lv-panel {
-  background: var(--lv-panel);
-  border: 1px solid var(--lv-line);
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.lv-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--lv-line);
-}
-
-.lv-panel-title {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--lv-fg2);
-}
-
-.lv-panel-meta {
-  font-size: 11px;
-  color: var(--lv-fg3);
-  font-family: var(--lv-mono);
-  white-space: nowrap;
-}
-
-.lv-empty {
-  color: var(--lv-fg3);
-  font-size: 12px;
-  margin: 0;
-  padding: 12px 14px;
 }
 
 /* ---- events panel ---- */
@@ -1565,7 +1278,7 @@
   align-items: center;
   gap: 10px;
   padding: 7px 0;
-  border-bottom: 1px solid var(--lv-row);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .lv-ev-row.stale { opacity: 0.7; }
@@ -1575,12 +1288,12 @@
   width: 3px;
   height: 22px;
   flex: none;
-  background: var(--lv-line);
+  background: var(--border);
 }
 
-.lv-ev-row.active .lv-ev-bar { background: var(--lv-danger); }
-.lv-ev-row.recent .lv-ev-bar { background: var(--lv-warn); }
-.lv-ev-row.stale .lv-ev-bar { background: var(--lv-fg3); }
+.lv-ev-row.active .lv-ev-bar { background: var(--danger); }
+.lv-ev-row.recent .lv-ev-bar { background: var(--warn); }
+.lv-ev-row.stale .lv-ev-bar { background: var(--text-muted); }
 
 .lv-ev-body { flex: 1; min-width: 0; }
 
@@ -1592,17 +1305,17 @@
   text-overflow: ellipsis;
 }
 
-.lv-ev-detail { font-size: 11px; color: var(--lv-fg3); }
+.lv-ev-detail { font-size: 11px; color: var(--text-muted); }
 
 .lv-ev-time {
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--lv-fg3);
+  color: var(--text-muted);
   flex: none;
 }
 
-.lv-ev-row.active .lv-ev-time { color: var(--lv-danger-b); }
-.lv-ev-row.recent .lv-ev-time { color: var(--lv-warn); }
+.lv-ev-row.active .lv-ev-time { color: var(--danger-bright); }
+.lv-ev-row.recent .lv-ev-time { color: var(--warn); }
 
 /* ---- team panel ---- */
 
@@ -1618,7 +1331,7 @@
   align-items: center;
   gap: 10px;
   padding: 8px 0;
-  border-bottom: 1px solid var(--lv-row);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .lv-team-row.offline { opacity: 0.5; }
@@ -1630,9 +1343,9 @@
   flex: none;
 }
 
-.lv-dot.ok { background: var(--lv-ok); }
-.lv-dot.dead { background: var(--lv-danger); }
-.lv-dot.off { background: var(--lv-fg3); }
+.lv-dot.ok { background: var(--ok); }
+.lv-dot.dead { background: var(--danger); }
+.lv-dot.off { background: var(--text-muted); }
 
 .lv-team-name {
   flex: 1;
@@ -1650,13 +1363,13 @@
   letter-spacing: 0.06em;
 }
 
-.lv-tag.leader { color: var(--lv-warn); }
-.lv-tag.afk { color: var(--lv-fg3); }
+.lv-tag.leader { color: var(--warn); }
+.lv-tag.afk { color: var(--text-muted); }
 
 .lv-team-pos {
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--lv-fg2);
+  color: var(--text-secondary);
   flex: none;
 }
 
@@ -1665,7 +1378,7 @@
 .lv-map-canvas {
   position: relative;
   flex: 1;
-  min-height: 0; /* the row's fixed height owns this now (--lv-main-h) */
+  min-height: 0; /* the row's fixed height owns this now (--map-row-h) */
   overflow: hidden;
   background: #0d3040; /* ocean */
 }
@@ -1710,7 +1423,7 @@
 }
 
 .live-grid-labels text {
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 22px; /* world units via viewBox — scales with zoom */
   font-weight: 500;
   fill: rgba(35, 42, 50, 0.55);
@@ -1722,7 +1435,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--lv-fg2);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
@@ -1732,10 +1445,10 @@
   left: 50%;
   transform: translateX(-50%);
   background: rgba(18, 17, 16, 0.85);
-  border: 1px solid var(--lv-input-b);
+  border: 1px solid var(--border-strong);
   padding: 5px 14px;
   font-size: 12px;
-  color: var(--lv-fg2);
+  color: var(--text-secondary);
   pointer-events: none;
 }
 
@@ -1753,15 +1466,15 @@
   font-size: 11px;
   padding: 4px 10px;
   background: rgba(18, 17, 16, 0.75);
-  border: 1px solid var(--lv-line);
-  color: var(--lv-fg3);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
   cursor: pointer;
 }
 
 .live-chip[aria-pressed="true"] {
   background: #26241f;
   border-color: #5c5955;
-  color: var(--lv-fg);
+  color: var(--text-primary);
 }
 
 /* Group placement mode: crosshair everywhere, markers click-through so the
@@ -1827,7 +1540,7 @@
 }
 
 .mm-event-heli::before {
-  background: var(--lv-danger);
+  background: var(--danger);
   transform: rotate(45deg);
 }
 
@@ -1850,16 +1563,16 @@
    client tags those updates (see MapMarkerItem.jump) and they land instantly. */
 .mm.jump { transition: none; }
 
-.mm-event-cargo::before { background: var(--lv-warn); }
+.mm-event-cargo::before { background: var(--warn); }
 
 .mm-event-heli .mm-label,
 .mm-event-cargo .mm-label {
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 
-.mm-event-heli .mm-label { color: var(--lv-danger-b); }
-.mm-event-cargo .mm-label { color: var(--lv-warn); }
+.mm-event-heli .mm-label { color: var(--danger-bright); }
+.mm-event-cargo .mm-label { color: var(--warn); }
 
 /* Crash site: hollow diamond, deliberately NOT the filled one the live heli
    uses — the wreck is a place, not a moving threat. Amber like the other
@@ -1871,13 +1584,13 @@
   width: 10px;
   height: 10px;
   box-sizing: border-box;
-  border: 2px solid var(--lv-warn);
+  border: 2px solid var(--warn);
   transform: rotate(45deg);
 }
 
 .mm-event-crash .mm-label {
-  font-family: var(--lv-mono);
-  color: var(--lv-warn);
+  font-family: var(--font-mono);
+  color: var(--warn);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 
@@ -1913,7 +1626,7 @@
   height: 12px;
   border-radius: 50%;
   background: #4c7a4c;
-  border: 2px solid var(--lv-ok);
+  border: 2px solid var(--ok);
   box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.65);
   box-sizing: border-box;
 }
@@ -1925,12 +1638,12 @@
   height: 18px;
   border-radius: 50%;
   background: #4c7a4c;
-  border: 2px solid var(--lv-ok);
+  border: 2px solid var(--ok);
   box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.65);
   box-sizing: border-box;
   justify-content: center;
   transform: translate(-50%, -50%) scale(var(--cluster-scale));
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
   color: #eaf5e2;
@@ -1968,7 +1681,7 @@
   content: "";
   width: 10px;
   height: 10px;
-  background: var(--lv-danger-b);
+  background: var(--danger-bright);
   transform: rotate(45deg);
   border: 1.5px solid #fff;
   box-sizing: border-box;
@@ -1976,7 +1689,7 @@
 }
 
 .mm-group .mm-label {
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   color: #fff;
@@ -1994,7 +1707,7 @@
   display: flex;
   flex-direction: column;
   background: rgba(20, 19, 18, 0.94);
-  border: 1px solid var(--lv-input-b);
+  border: 1px solid var(--border-strong);
 }
 
 .lv-map-panel-head {
@@ -2002,7 +1715,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--lv-line);
+  border-bottom: 1px solid var(--border);
 }
 
 .lv-map-panel-title {
@@ -2011,17 +1724,17 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--lv-fg);
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .lv-map-panel-sub {
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
-  color: var(--lv-fg); /* grid refs must be readable, not decoration-grey */
+  color: var(--text-primary); /* grid refs must be readable, not decoration-grey */
 }
 
 .lv-map-panel-close {
@@ -2031,23 +1744,23 @@
   padding: 2px 6px;
   background: none;
   border: none;
-  color: var(--lv-fg3);
+  color: var(--text-muted);
   cursor: pointer;
 }
 
-.lv-map-panel-close:hover { color: var(--lv-fg); }
+.lv-map-panel-close:hover { color: var(--text-primary); }
 
 .lv-map-panel-body {
   overflow-y: auto;
   padding: 6px 10px 10px;
   font-size: 12px;
-  color: var(--lv-fg2);
+  color: var(--text-secondary);
 }
 
 .lv-map-panel-note {
   padding: 10px 0;
   font-size: 12px;
-  color: var(--lv-fg3);
+  color: var(--text-muted);
 }
 
 /* Vendy sell-order rows: item | price | stock */
@@ -2057,26 +1770,26 @@
   gap: 10px;
   align-items: baseline;
   padding: 5px 0;
-  border-bottom: 1px solid var(--lv-line);
+  border-bottom: 1px solid var(--border);
 }
 
 .lv-vendy-order:last-child { border-bottom: none; }
 
 .lv-vendy-order.out { opacity: 0.45; }
 
-.lv-vendy-item { color: var(--lv-fg); }
+.lv-vendy-item { color: var(--text-primary); }
 
 .lv-vendy-price {
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--lv-warn);
+  color: var(--warn);
   white-space: nowrap;
 }
 
 .lv-vendy-stock {
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--lv-fg2);
+  color: var(--text-secondary);
   min-width: 24px;
   text-align: right;
 }
@@ -2115,7 +1828,7 @@
   align-items: center;
   gap: 8px;
   padding: 4px 0;
-  border-bottom: 1px solid var(--lv-line);
+  border-bottom: 1px solid var(--border);
 }
 
 .lv-group-member:last-of-type { border-bottom: none; }
@@ -2124,15 +1837,15 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--lv-fg3);
+  background: var(--text-muted);
   flex: none;
 }
 
-.lv-group-dot.on { background: var(--lv-ok); }
+.lv-group-dot.on { background: var(--ok); }
 
 .lv-group-name {
   flex: 1;
-  color: var(--lv-fg);
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2147,17 +1860,17 @@
 .lv-group-add input {
   flex: 1;
   min-width: 0;
-  background: var(--lv-inset);
-  border: 1px solid var(--lv-input-b);
-  color: var(--lv-fg);
-  font-family: var(--lv-mono);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
   font-size: 12px;
   padding: 6px 8px;
   outline: none;
   border-radius: 0;
 }
 
-.lv-group-add input::placeholder { color: var(--lv-fg3); }
+.lv-group-add input::placeholder { color: var(--text-muted); }
 
 .lv-group-candidate {
   display: block;
@@ -2167,9 +1880,9 @@
   font-size: 12px;
   padding: 5px 8px;
   margin-top: 4px;
-  background: var(--lv-inset);
-  border: 1px solid var(--lv-input-b);
-  color: var(--lv-fg);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
   cursor: pointer;
 }
 
@@ -2183,12 +1896,12 @@
   padding: 6px 8px;
   margin-top: 10px;
   background: none;
-  border: 1px solid var(--lv-input-b);
-  color: var(--lv-danger-b);
+  border: 1px solid var(--border-strong);
+  color: var(--danger-bright);
   cursor: pointer;
 }
 
-.lv-group-delete:hover { border-color: var(--lv-danger); }
+.lv-group-delete:hover { border-color: var(--danger); }
 .lv-group-delete:disabled, .lv-group-candidate:disabled { opacity: 0.5; cursor: default; }
 
 /* ---- smart switches panel (UI wired later) ---- */
@@ -2207,12 +1920,12 @@
 
 /* Groups: header (name + badge + per-member ticks + count + ALL toggle) over a
    2-up grid of member tiles; leftovers under an UNGROUPED rule. Metrics follow
-   the handoff; colours are the panel's own tokens so it doesn't read as a
-   transplant from a different app. */
+   the handoff; the "on" colours are the app-wide ones, so a live switch tile
+   and a running row in the bot list read as the same state. */
 .lv-sw-rows {
-  --sw-on: var(--lv-ok);
-  --sw-on-bg: #1e2418;
-  --sw-on-bd: #3f5323;
+  --sw-on: var(--ok);
+  --sw-on-bg: var(--bg-on);
+  --sw-on-bd: var(--border-on);
 }
 
 .lv-sw-group {
@@ -2227,14 +1940,14 @@
   gap: 10px;
 }
 
-.lv-sw-gname { font-size: 13px; font-weight: 700; color: var(--lv-fg); }
+.lv-sw-gname { font-size: 13px; font-weight: 700; color: var(--text-primary); }
 
 .lv-sw-badge {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.1em;
-  color: var(--lv-fg3);
-  border: 1px solid var(--lv-line);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
   padding: 2px 5px;
 }
 
@@ -2245,29 +1958,29 @@
 .lv-sw-tick {
   width: 14px;
   height: 4px;
-  background: var(--lv-row);
+  background: var(--bg-row);
 }
 
 .lv-sw-tick.on { background: var(--sw-on); }
 
 .lv-sw-count {
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--lv-fg3);
+  color: var(--text-muted);
 }
 
 .lv-sw-count.on { color: var(--sw-on); }
 .lv-sw-gap { flex: 1; }
-.lv-sw-all { font-size: 10px; letter-spacing: 0.08em; color: var(--lv-fg3); }
+.lv-sw-all { font-size: 10px; letter-spacing: 0.08em; color: var(--text-muted); }
 
 .lv-sw-ungrouped {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.14em;
-  color: var(--lv-fg3);
+  color: var(--text-muted);
 }
 
-.lv-sw-rule { flex: 1; height: 1px; background: var(--lv-line); }
+.lv-sw-rule { flex: 1; height: 1px; background: var(--border); }
 
 .lv-sw-tiles {
   display: grid;
@@ -2280,14 +1993,14 @@
   align-items: center;
   gap: 8px;
   padding: 9px 10px;
-  border: 1px solid var(--lv-line);
-  background: var(--lv-row);
+  border: 1px solid var(--border);
+  background: var(--bg-row);
   cursor: pointer;
   text-align: left;
   transition: background 0.15s, border-color 0.15s;
 }
 
-.lv-sw-tile:hover:not(:disabled) { border-color: var(--lv-input-b); }
+.lv-sw-tile:hover:not(:disabled) { border-color: var(--border-strong); }
 .lv-sw-tile:disabled { cursor: default; opacity: 0.6; }
 
 .lv-sw-tile.on {
@@ -2299,7 +2012,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--lv-fg3);
+  background: var(--text-muted);
   flex: none;
 }
 
@@ -2308,7 +2021,7 @@
 .lv-sw-tname {
   font-size: 13px;
   font-weight: 600;
-  color: var(--lv-fg2);
+  color: var(--text-secondary);
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -2316,49 +2029,24 @@
   white-space: nowrap;
 }
 
-.lv-sw-tile.on .lv-sw-tname { color: var(--lv-fg); }
+.lv-sw-tile.on .lv-sw-tname { color: var(--text-primary); }
 
 .lv-sw-state {
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.1em;
-  color: var(--lv-fg3);
+  color: var(--text-muted);
 }
 
 .lv-sw-tile.on .lv-sw-state { color: var(--sw-on); }
 
-.lv-switch {
-  width: 34px;
-  height: 18px;
-  flex: none;
-  border: 1px solid var(--lv-input-b);
-  background: var(--lv-inset);
-  cursor: pointer;
-  position: relative;
-  padding: 0;
-}
-
-.lv-switch .knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 12px;
-  height: 12px;
-  background: var(--lv-fg3);
-  transition: left 0.15s;
-}
-
-.lv-switch.on { background: #2f4a2f; border-color: var(--lv-ok); }
-.lv-switch.on .knob { left: 18px; background: var(--lv-ok); }
-.lv-switch:disabled { cursor: default; opacity: 0.6; }
-
 /* Inside a tile the whole tile is the button, so this one is a plain span that
-   mirrors the tile's state. */
+   mirrors the tile's state (base toggle styles are global — see Toggle). */
 .lv-switch.sm { width: 30px; height: 16px; cursor: inherit; }
 .lv-switch.sm .knob { width: 10px; height: 10px; }
-.lv-sw-tile.on .lv-switch.sm { background: #2f4a2f; border-color: var(--lv-ok); }
-.lv-sw-tile.on .lv-switch.sm .knob { left: 16px; background: var(--lv-ok); }
+.lv-sw-tile.on .lv-switch.sm { background: var(--ok-dim); border-color: var(--ok); }
+.lv-sw-tile.on .lv-switch.sm .knob { left: 16px; background: var(--ok); }
 
 /* ---- TC upkeep panel (UI wired later) ---- */
 
@@ -2391,34 +2079,34 @@
   text-overflow: ellipsis;
 }
 
-.lv-tc-time { font-family: var(--lv-mono); font-size: 12px; flex: none; }
-.lv-tc-time.ok { color: var(--lv-ok); }
-.lv-tc-time.warn { color: var(--lv-warn); }
-.lv-tc-time.decaying { color: var(--lv-danger-b); }
+.lv-tc-time { font-family: var(--font-mono); font-size: 12px; flex: none; }
+.lv-tc-time.ok { color: var(--ok); }
+.lv-tc-time.warn { color: var(--warn); }
+.lv-tc-time.decaying { color: var(--danger-bright); }
 
 /* The bar is a FULLNESS gauge (occupied slots of 24), not a countdown — hours
    left say nothing about how much room is in the box. One colour: a full TC is
    a full TC whether it holds 3 days of upkeep or 3 hours. */
-.lv-tc-bar { height: 4px; background: var(--lv-line); margin-top: 6px; }
-.lv-tc-fill { height: 100%; background: var(--lv-ok); }
+.lv-tc-bar { height: 4px; background: var(--border); margin-top: 6px; }
+.lv-tc-fill { height: 100%; background: var(--ok); }
 
 .lv-tc-slots { margin-left: auto; }
 
 /* Only drawn while a TC is decaying — names the pile to haul up there. */
 .lv-tc-missing {
   margin-top: 4px;
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--lv-danger-b);
+  color: var(--danger-bright);
 }
 
 .lv-tc-res {
   display: flex;
   gap: 12px;
   margin-top: 6px;
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--lv-fg2);
+  color: var(--text-secondary);
 }
 
 /* ---- tracked teams panel (map-placed groups) ---- */
@@ -2441,12 +2129,12 @@
   align-items: flex-start;
   gap: 12px;
   padding: 9px 0;
-  border-bottom: 1px solid var(--lv-row);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .lv-tt-row:last-child { border-bottom: none; }
 .lv-tt-row.clickable { cursor: pointer; }
-.lv-tt-row.clickable:hover .lv-tt-tag { border-color: var(--lv-input-b); }
+.lv-tt-row.clickable:hover .lv-tt-tag { border-color: var(--border-strong); }
 
 /* Grid cell the group sits in — dim until someone in it is online. */
 .lv-tt-tag {
@@ -2454,15 +2142,15 @@
   min-width: 34px;
   text-align: center;
   padding: 3px 6px;
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: var(--lv-fg3);
-  border: 1px solid var(--lv-line);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
 }
 
-.lv-tt-tag.on { color: var(--lv-fg); border-color: var(--lv-input-b); }
+.lv-tt-tag.on { color: var(--text-primary); border-color: var(--border-strong); }
 
 /* Members as running text: online names bright, the rest recede. Wraps rather
    than truncating — who is on matters more than a tidy single line. */
@@ -2472,10 +2160,10 @@
   padding-top: 2px;
   font-size: 11px;
   line-height: 1.6;
-  color: var(--lv-fg3);
+  color: var(--text-muted);
 }
 
-.lv-tt-names .on { color: var(--lv-fg2); }
+.lv-tt-names .on { color: var(--text-secondary); }
 .lv-tt-empty { font-style: italic; }
 
 .lv-tt-right {
@@ -2488,18 +2176,18 @@
 }
 
 .lv-tt-count {
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
-  color: var(--lv-fg3);
+  color: var(--text-muted);
 }
 
 /* Anyone online is the thing to notice — this is the only red on the row. */
-.lv-tt-count.on { color: var(--lv-danger-b); }
+.lv-tt-count.on { color: var(--danger-bright); }
 
 .lv-tt-seen {
   font-size: 10px;
-  color: var(--lv-fg3);
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
@@ -2507,7 +2195,7 @@
 
 .lv-chat-rows {
   padding: 6px 14px 4px;
-  font-family: var(--lv-mono);
+  font-family: var(--font-mono);
   font-size: 12px;
   max-height: 280px;
   overflow-y: auto;
@@ -2517,47 +2205,47 @@
   display: flex;
   gap: 12px;
   padding: 6px 0;
-  border-bottom: 1px solid var(--lv-row);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .lv-chat-row:last-child { border-bottom: 0; }
-.lv-chat-time { color: var(--lv-fg3); flex: none; width: 44px; }
-.lv-chat-player { color: var(--lv-ok); flex: none; }
-.lv-chat-player.bot { color: var(--lv-fg3); }
-.lv-chat-cmd { color: var(--lv-warn); flex: none; }
+.lv-chat-time { color: var(--text-muted); flex: none; width: 44px; }
+.lv-chat-player { color: var(--ok); flex: none; }
+.lv-chat-player.bot { color: var(--text-muted); }
+.lv-chat-cmd { color: var(--warn); flex: none; }
 
 .lv-chat-resp {
   flex: 1;
   min-width: 0;
-  color: var(--lv-fg2);
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.lv-chat-resp.player-msg { color: var(--lv-fg); }
-.lv-chat-resp.cmd { color: var(--lv-warn); }
+.lv-chat-resp.player-msg { color: var(--text-primary); }
+.lv-chat-resp.cmd { color: var(--warn); }
 
 .lv-chat-input {
   display: flex;
   gap: 8px;
   padding: 10px 14px;
-  border-top: 1px solid var(--lv-line);
+  border-top: 1px solid var(--border);
 }
 
 .lv-chat-input input {
   flex: 1;
-  background: var(--lv-inset);
-  border: 1px solid var(--lv-input-b);
-  color: var(--lv-fg);
-  font-family: var(--lv-mono);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
   font-size: 12px;
   padding: 8px 10px;
   outline: none;
   border-radius: 0;
 }
 
-.lv-chat-input input::placeholder { color: var(--lv-fg3); }
+.lv-chat-input input::placeholder { color: var(--text-muted); }
 
 .lv-send-btn {
   font: inherit;
@@ -2573,12 +2261,6 @@
 .lv-send-btn:hover { filter: brightness(1.1); }
 .lv-send-btn:disabled { opacity: 0.5; cursor: default; filter: none; }
 
-/* ---- bot table: live-map column (dashboard page, global skin) ---- */
-
-.bt-map { width: 1%; white-space: nowrap; }
-
-.bt-map-btn { padding: 4px 10px; font-size: var(--fs-xs); }
-
 /* ---- responsive ---- */
 
 @media (max-width: 1100px) {
@@ -2587,11 +2269,11 @@
      rail panels cap themselves instead of inheriting the row. */
   .lv-row-main { grid-template-rows: auto; }
   .lv-map-canvas { min-height: 420px; }
-  .lv-rail > .lv-panel { max-height: 360px; }
-  .lv-pop { display: none; }
+  .lv-rail > .panel { max-height: 360px; }
+  .hdr-pop { display: none; }
 }
 
 @media (max-width: 720px) {
   .lv-ev-grid, .lv-team-grid { grid-template-columns: 1fr; }
-  .lv-ident-sub { display: none; }
+  .hdr-ident-sub { display: none; }
 }

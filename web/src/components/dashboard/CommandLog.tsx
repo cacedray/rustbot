@@ -48,9 +48,9 @@ const CommandLog: React.FC<CommandLogProps> = ({ rows, botId, token, disabled })
   return (
     <>
       {!shown ? (
-        <p className="lv-empty">waiting for the chat feed…</p>
+        <p className="empty-note">waiting for the chat feed…</p>
       ) : shown.length === 0 ? (
-        <p className="lv-empty">
+        <p className="empty-note">
           Nothing logged yet — team chat and bot replies show up here.
         </p>
       ) : (

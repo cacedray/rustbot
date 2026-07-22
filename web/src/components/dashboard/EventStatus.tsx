@@ -56,7 +56,7 @@ const calledRow = (label: string, lastCalled: number | null, now: number): EvRow
 };
 
 const EventStatus: React.FC<EventStatusProps> = ({ events, mapSize, now }) => {
-  if (!events) return <p className="lv-empty">waiting for the marker poll…</p>;
+  if (!events) return <p className="empty-note">waiting for the marker poll…</p>;
 
   const grid = (p: { x: number; y: number } | null) =>
     p && mapSize ? ` · ${positionLabel(p.x, p.y, mapSize)}` : "";

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
+import AppHeader from "../components/AppHeader";
 import { useAuth } from "../context/AuthContext";
 import {
   AdminBot,
@@ -39,7 +40,7 @@ const mergeRows = (current: ChatLogRow[], incoming: ChatLogRow[]) => {
 
 const AdminBotLog = () => {
   const { botId } = useParams<{ botId: string }>();
-  const { token, isSystemAdmin, user } = useAuth();
+  const { token, isSystemAdmin } = useAuth();
   const navigate = useNavigate();
   const [bot, setBot] = useState<AdminBot | null | undefined>(undefined);
   const [team, setTeam] = useState<TeamSnapshot | null>(null);
@@ -100,59 +101,70 @@ const AdminBotLog = () => {
 
   return (
     <div className="content">
-      <header className="topbar">
-        <div className="topbar-left">
-          <div className="logo-tile">R</div>
-          <span className="wordmark">Rustbot</span>
-          <span className="admin-badge">Admin</span>
-        </div>
-        <div className="user-controll">
-          <span className="admin-refresh">
-            {lastRefresh ? `updated ${fmtTime(lastRefresh)}` : "loading…"}
-          </span>
-          <span className="topbar-user">{user}</span>
-          <button className="ghost-btn" onClick={() => navigate("/admin")}>
-            Back to bot list
-          </button>
-        </div>
-      </header>
+      <AppHeader
+        badge="Admin"
+        identName={
+          bot === undefined ? "Bot" : bot === null ? "Unknown bot" : bot.name || "(unnamed)"
+        }
+        // Everything the old "Bot" card carried, folded into one mono line.
+        identSub={
+          bot
+            ? `${bot.ip}:${bot.port} · owner ${bot.ownerName} · discord ${
+                bot.discordBound ? "bound" : "not bound"
+              }`
+            : undefined
+        }
+        hideAdminLink
+        status={
+          bot && (
+            <div className={`status-pill ${bot.running ? "ok" : "down"}`}>
+              <span className="status-pill-dot" />
+              {bot.running ? "RUNNING" : "STOPPED"}
+            </div>
+          )
+        }
+        actions={
+          <>
+            <span className="admin-refresh">
+              {lastRefresh ? `updated ${fmtTime(lastRefresh)}` : "loading…"}
+            </span>
+            <button className="ghost-btn" onClick={() => navigate("/admin")}>
+              Back to bot list
+            </button>
+          </>
+        }
+      />
 
-      <main className="admin-page">
-        <section className="admin-panel">
-          <h3>
-            {bot === undefined
-              ? "Bot"
-              : bot === null
-                ? "Unknown bot"
-                : bot.name || "(unnamed)"}
-          </h3>
-          {bot === null && (
-            <p className="admin-empty">
+      <main className="page-main wide">
+        {bot === null && (
+          <section className="panel">
+            <div className="panel-head">
+              <h2 className="panel-title">Bot</h2>
+            </div>
+            <p className="empty-note">
               No bot with this id in the system — it may have been deleted.
             </p>
-          )}
-          {bot && (
-            <div className="admin-chips">
-              <span className="admin-chip">{bot.running ? "running" : "stopped"}</span>
-              <span className="admin-chip">{bot.ip}:{bot.port}</span>
-              <span className="admin-chip">owner {bot.ownerName}</span>
-              <span className="admin-chip">
-                discord {bot.discordBound ? "bound" : "not bound"}
+          </section>
+        )}
+        <section className="panel admin-team">
+          <div className="panel-head">
+            <h2 className="panel-title">Team</h2>
+            {team && (
+              <span className="panel-meta">
+                {team.members.filter((m) => m.isOnline).length}/{team.members.length} online
               </span>
-            </div>
-          )}
-
-          <h4>Team</h4>
+            )}
+          </div>
           {!team ? (
-            <p className="admin-empty">
+            <p className="empty-note">
               No team data — {bot && !bot.running
                 ? "the bot isn't running."
                 : "waiting for the bot's team poll."}
             </p>
           ) : team.members.length === 0 ? (
-            <p className="admin-empty">The team is empty.</p>
+            <p className="empty-note">The team is empty.</p>
           ) : (
-            <table className="admin-table admin-team">
+            <table className="data-table dense">
               <thead>
                 <tr>
                   <th>player</th>
@@ -168,8 +180,8 @@ const AdminBotLog = () => {
                       {m.steamId === team.leaderSteamId ? " 👑" : ""}
                     </td>
                     <td>
-                      <span className={`admin-state ${m.isOnline ? "on" : "off"}`}>
-                        <span className="admin-state-dot" />
+                      <span className={`status-ind ${m.isOnline ? "on" : "off"}`}>
+                        <span className="status-dot" />
                         {m.isOnline ? "online" : "offline"}
                       </span>
                     </td>
@@ -179,12 +191,19 @@ const AdminBotLog = () => {
               </tbody>
             </table>
           )}
+        </section>
 
-          <h4>Chat log</h4>
+        <section className="panel">
+          <div className="panel-head">
+            <h2 className="panel-title">Chat log</h2>
+            <span className="panel-meta">
+              {rows ? `${rows.length} rows · this month` : "loading…"}
+            </span>
+          </div>
           {!rows ? (
-            <p className="admin-empty">loading transcript…</p>
+            <p className="empty-note">loading transcript…</p>
           ) : rows.length === 0 ? (
-            <p className="admin-empty">
+            <p className="empty-note">
               Nothing logged yet. Rows appear as soon as the bot sees team chat
               {bot?.discordBound ? " or Discord messages" : ""} (logging started
               with this feature's deploy; retention is the current month).
@@ -192,7 +211,7 @@ const AdminBotLog = () => {
           ) : (
             <>
               <div className="admin-log-wrap">
-                <table className="admin-table">
+                <table className="data-table dense">
                   <thead>
                     <tr>
                       <th className="admin-col-time">time</th>
@@ -204,7 +223,7 @@ const AdminBotLog = () => {
                   <tbody>
                     {rows.map((r) => (
                       <tr key={r.id}>
-                        <td className="admin-col-time">
+                        <td className="admin-col-time mono">
                           {new Date(r.createdAt).toLocaleString()}
                         </td>
                         <td>
@@ -220,13 +239,15 @@ const AdminBotLog = () => {
                 </table>
               </div>
               {!historyExhausted && rows.length >= PAGE_SIZE && (
-                <button
-                  className="admin-btn admin-log-older"
-                  disabled={loadingOlder}
-                  onClick={loadOlder}
-                >
-                  {loadingOlder ? "…" : "Load older"}
-                </button>
+                <div className="admin-body">
+                  <button
+                    className="admin-btn admin-log-older"
+                    disabled={loadingOlder}
+                    onClick={loadOlder}
+                  >
+                    {loadingOlder ? "…" : "Load older"}
+                  </button>
+                </div>
               )}
             </>
           )}

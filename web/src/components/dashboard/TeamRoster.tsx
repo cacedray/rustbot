@@ -21,8 +21,8 @@ const rowTitle = (m: DashboardTeamMember, now: number) => {
 };
 
 const TeamRoster: React.FC<TeamRosterProps> = ({ team, mapSize, now }) => {
-  if (!team) return <p className="lv-empty">waiting for the team poll…</p>;
-  if (team.members.length === 0) return <p className="lv-empty">The team is empty.</p>;
+  if (!team) return <p className="empty-note">waiting for the team poll…</p>;
+  if (team.members.length === 0) return <p className="empty-note">The team is empty.</p>;
 
   // Online first, then alphabetical — stable while people idle.
   const members = [...team.members].sort((a, b) =>

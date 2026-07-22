@@ -66,7 +66,7 @@ const SmartSwitches: React.FC<SmartSwitchesProps> = ({
   }, [switches, groups]);
 
   if (!switches) {
-    return <p className="lv-empty">waiting for the first device scan…</p>;
+    return <p className="empty-note">waiting for the first device scan…</p>;
   }
 
   const byId = new Map<string, DashboardSwitch>(switches.map((sw) => [sw.id, sw]));
@@ -81,7 +81,7 @@ const SmartSwitches: React.FC<SmartSwitchesProps> = ({
 
   if (switches.length === 0 && sections.length === 0) {
     return (
-      <p className="lv-empty">
+      <p className="empty-note">
         No smart switches paired. Pair one in game, then <code>!add yourname</code>.
       </p>
     );

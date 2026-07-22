@@ -11,7 +11,7 @@ const STATUS_POLL_MS = 5000;
 
 const Dashboard = () => {
   const { bots, toggleBot, setSettingsState, setBots, setSystemStatus, systemStatus } = useBots();
-  const { token, user, getBotsFromLogin, logout } = useAuth();
+  const { token, getBotsFromLogin } = useAuth();
 
   useEffect(() => {
     setBots(getBotsFromLogin());
@@ -40,7 +40,11 @@ const Dashboard = () => {
 
   return (
     <div className='content'>
-      <Header user={user} isBotSystemOn={systemStatus} handleLogOut={logout} />
+      <Header
+        isBotSystemOn={systemStatus}
+        botCount={bots.length}
+        runningCount={bots.filter(bot => bot.running && systemStatus).length}
+      />
       <main className="page-main">
         <BotTable
           title="My bots"

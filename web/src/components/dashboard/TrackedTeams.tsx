@@ -23,7 +23,7 @@ interface TrackedTeamsProps {
 const TrackedTeams: React.FC<TrackedTeamsProps> = ({ groups, now, onSelect }) => {
   if (groups.length === 0) {
     return (
-      <p className="lv-empty">
+      <p className="empty-note">
         No teams tracked. Drop one with <code>+ Group</code> on the map.
       </p>
     );

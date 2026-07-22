@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import './Switch.css';
 
 interface SwitchProps {
   isOn: boolean;
@@ -8,7 +7,8 @@ interface SwitchProps {
   debounceTime?: number;
 }
 
-/** Small iOS-style on/off toggle. */
+/** The app's on/off toggle (styled in App.css under "Toggle"), with a short
+ *  debounce so a double-click can't fire two commands at a bot. */
 const Switch: React.FC<SwitchProps> = ({ isOn, onToggle, disabled = false, debounceTime = 700 }) => {
   const [locked, setLocked] = useState(false);
 

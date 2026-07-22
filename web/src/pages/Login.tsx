@@ -55,49 +55,63 @@ const Login: React.FC = () => {
 
   return (
     <div className='content login-page'>
-      <div id='login-header' className='login-spacing'>
-        <div className='logo-tile lg'>R</div>
-        <p className='wordmark lg'>Rustbot</p>
+      <div id='login-header'>
+        <div className='brand-mark lg'>R</div>
+        <div>
+          <div className='brand-word lg'>RUSTBOT</div>
+          <div className='login-sub'>rust+ bot hosting</div>
+        </div>
       </div>
 
-      <form onSubmit={handleSubmit}>
-        <input
-          className='login-text'
-          type="text"
-          value={userName}
-          onChange={e => setUserName(e.target.value)}
-          placeholder="Username"
-          required
-        />
-        <input
-          type="password"
-          value={password}
-          onChange={e => setPassword(e.target.value)}
-          placeholder="Password"
-          required
-        />
+      <section className='panel login-card'>
+        <div className='panel-head'>
+          <span className='panel-title'>{isRegister ? 'Create account' : 'Sign in'}</span>
+          {isRegister && <span className='panel-meta'>invite only</span>}
+        </div>
+        <form onSubmit={handleSubmit}>
+          <input
+            className="field"
+            type="text"
+            value={userName}
+            onChange={e => setUserName(e.target.value)}
+            placeholder="Username"
+            required
+          />
+          <input
+            className="field"
+            type="password"
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+            placeholder="Password"
+            required
+          />
 
-        {isRegister && (
-          <>
-            <input
-              type="password"
-              value={verifyPassword}
-              onChange={e => setVerifyPassword(e.target.value)}
-              placeholder="Verify Password"
-              required
-            />
-            <input
-              type="password"
-              value={authCode}
-              onChange={e => setAuthCode(e.target.value)}
-              placeholder="Auth Code"
-              required
-            />
-          </>
-        )}
-        <button type="submit" disabled={loading}>{isRegister ? "Register" : "Log in"}</button>
-        {errorMessage && <p className='login-error'>{errorMessage}</p>}
-      </form>
+          {isRegister && (
+            <>
+              <input
+                className="field"
+                type="password"
+                value={verifyPassword}
+                onChange={e => setVerifyPassword(e.target.value)}
+                placeholder="Verify Password"
+                required
+              />
+              <input
+                className="field"
+                type="password"
+                value={authCode}
+                onChange={e => setAuthCode(e.target.value)}
+                placeholder="Auth Code"
+                required
+              />
+            </>
+          )}
+          <button className='btn accent block' type="submit" disabled={loading}>
+            {isRegister ? "Register" : "Log in"}
+          </button>
+          {errorMessage && <p className='login-error'>{errorMessage}</p>}
+        </form>
+      </section>
       <p className='login-register-switch'>
         {isRegister ? "Already got an Acc?" : "Dont have an Acc?"}
         <button

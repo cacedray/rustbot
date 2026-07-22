@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
+import AppHeader from "../components/AppHeader";
 import { useAuth } from "../context/AuthContext";
 import { useBots } from "../context/BotsContext";
 import {
@@ -38,12 +39,12 @@ import {
   positionLabel,
 } from "../utils/mapMath";
 
-// Per-server live view, rebuilt to the design handoff (scratchpad
-// dashboard-design/design_handoff_rustbot_dashboard): scoped .lv-* skin
-// (Archivo + JetBrains Mono, sharp corners), topbar with server identity /
-// pop / socket pill, EVENTS + TEAM top row, MAP + tools rail, COMMAND LOG.
-// Smart Switches / TC Upkeep / Command Log render empty states until their
-// data paths exist (see tasks); snapshots ride the /ws dashboard envelope.
+// Per-server live view, built to the design handoff (scratchpad
+// dashboard-design/design_handoff_rustbot_dashboard) — and the page the whole
+// app's look now comes from: the shared top bar (server identity / pop / socket
+// pill) and panel shell live in App.css, the lv-* classes here are only what
+// this page alone has. EVENTS + TEAM + TRACKED TEAMS top row, MAP + tools rail,
+// COMMAND LOG; snapshots ride the /ws dashboard envelope.
 
 const MAP_RETRY_MS = 5000;
 const STALE_AFTER_MS = 10000;
@@ -108,7 +109,7 @@ const identSub = (
 
 const ServerDashboard = () => {
   const { botId } = useParams<{ botId: string }>();
-  const { token, user } = useAuth();
+  const { token } = useAuth();
   const { bots, setBots } = useBots();
   const navigate = useNavigate();
 
@@ -373,7 +374,7 @@ const ServerDashboard = () => {
       ? { cls: "down", label: "SOCKET DOWN" }
       : push.error === "bot-offline"
         ? { cls: "warn", label: "BOT OFFLINE" }
-        : { cls: "", label: "SOCKET LIVE" };
+        : { cls: "ok", label: "SOCKET LIVE" };
 
   const team = snapshot?.team ?? null;
   const teamMeta = team
@@ -429,64 +430,60 @@ const ServerDashboard = () => {
   };
 
   return (
-    <div className="lv-root">
-      <header className="lv-topbar">
-        <div className="lv-brand">
-          <div className="lv-mark">R</div>
-          <span className="lv-wordmark">RUSTBOT</span>
-        </div>
-        <div className="lv-divider" />
-        <div className="lv-ident">
-          <span className="lv-ident-name">{serverName}</span>
-          <span className="lv-ident-sub">
-            {identSub(snapshot?.server?.wipeTime, mapSize, snapshot?.mapVersion ?? null, now) ||
-              "waiting for server info…"}
-          </span>
-        </div>
-        <div className="lv-spacer" />
-        {players !== null && maxPlayers !== null && (
-          <div className="lv-pop">
-            <span className="lv-pop-now">{players}</span>
-            <span>/{maxPlayers}</span>
-            <div className="lv-pop-bar">
-              <div className="lv-pop-fill" style={{ width: `${popPct}%` }} />
+    <div className="content">
+      <AppHeader
+        identName={serverName}
+        identSub={
+          identSub(snapshot?.server?.wipeTime, mapSize, snapshot?.mapVersion ?? null, now) ||
+          "waiting for server info…"
+        }
+        center={
+          players !== null &&
+          maxPlayers !== null && (
+            <div className="hdr-pop">
+              <span className="hdr-pop-now">{players}</span>
+              <span>/{maxPlayers}</span>
+              <div className="hdr-pop-bar">
+                <div className="hdr-pop-fill" style={{ width: `${popPct}%` }} />
+              </div>
+              {queued > 0 && <span className="hdr-pop-queue">+{queued} queue</span>}
             </div>
-            {queued > 0 && <span className="lv-pop-queue">+{queued} queue</span>}
+          )
+        }
+        status={
+          <div className={`status-pill ${socket.cls}`}>
+            <span className="status-pill-dot" />
+            {socket.label}
           </div>
-        )}
-        <div className={`lv-socket ${socket.cls}`}>
-          <span className="lv-socket-dot" />
-          {socket.label}
-        </div>
-        <div className="lv-user">
-          <span className="lv-user-name">{user}</span>
-          <button className="lv-ghost-btn" onClick={() => navigate("/dashboard")}>
+        }
+        actions={
+          <button className="ghost-btn" onClick={() => navigate("/dashboard")}>
             Dashboard
           </button>
-        </div>
-      </header>
+        }
+      />
 
-      <main className="lv-main">
+      <main className="page-main wide">
         <div className="lv-row-top">
-          <section className="lv-panel">
-            <div className="lv-panel-head">
-              <span className="lv-panel-title">Events</span>
+          <section className="panel">
+            <div className="panel-head">
+              <span className="panel-title">Events</span>
             </div>
             <EventStatus events={snapshot?.events ?? null} mapSize={mapSize} now={now} />
           </section>
 
-          <section className="lv-panel">
-            <div className="lv-panel-head">
-              <span className="lv-panel-title">Team</span>
-              <span className="lv-panel-meta">{teamMeta}</span>
+          <section className="panel">
+            <div className="panel-head">
+              <span className="panel-title">Team</span>
+              <span className="panel-meta">{teamMeta}</span>
             </div>
             <TeamRoster team={team} mapSize={mapSize} now={now} />
           </section>
 
-          <section className="lv-panel">
-            <div className="lv-panel-head">
-              <span className="lv-panel-title">Tracked Teams</span>
-              <span className="lv-panel-meta">{trackedMeta}</span>
+          <section className="panel">
+            <div className="panel-head">
+              <span className="panel-title">Tracked Teams</span>
+              <span className="panel-meta">{trackedMeta}</span>
             </div>
             <TrackedTeams
               groups={trackedGroups}
@@ -497,10 +494,10 @@ const ServerDashboard = () => {
         </div>
 
         <div className="lv-row-main">
-          <section className="lv-panel">
-            <div className="lv-panel-head">
-              <span className="lv-panel-title">Map</span>
-              <span className="lv-panel-meta">{mapHeadMeta}</span>
+          <section className="panel">
+            <div className="panel-head">
+              <span className="panel-title">Map</span>
+              <span className="panel-meta">{mapHeadMeta}</span>
             </div>
             <div className="lv-map-canvas">
               <LiveMap
@@ -554,10 +551,10 @@ const ServerDashboard = () => {
           </section>
 
           <div className="lv-rail">
-            <section className="lv-panel">
-              <div className="lv-panel-head">
-                <span className="lv-panel-title">Smart Switches</span>
-                <span className="lv-panel-meta">{switchMeta}</span>
+            <section className="panel">
+              <div className="panel-head">
+                <span className="panel-title">Smart Switches</span>
+                <span className="panel-meta">{switchMeta}</span>
               </div>
               <SmartSwitches
                 switches={snapshot?.switches ?? null}
@@ -567,19 +564,19 @@ const ServerDashboard = () => {
                 disabled={actionsDisabled}
               />
             </section>
-            <section className="lv-panel">
-              <div className="lv-panel-head">
-                <span className="lv-panel-title">TC Upkeep</span>
+            <section className="panel">
+              <div className="panel-head">
+                <span className="panel-title">TC Upkeep</span>
               </div>
               <TcUpkeep tcs={snapshot?.tcs ?? null} now={now} />
             </section>
           </div>
         </div>
 
-        <section className="lv-panel">
-          <div className="lv-panel-head">
-            <span className="lv-panel-title">Command Log</span>
-            <span className="lv-panel-meta">team chat · in-game</span>
+        <section className="panel">
+          <div className="panel-head">
+            <span className="panel-title">Command Log</span>
+            <span className="panel-meta">team chat · in-game</span>
           </div>
           <CommandLog rows={chatRows} botId={botId} token={token} disabled={actionsDisabled} />
         </section>
