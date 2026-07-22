@@ -12,6 +12,7 @@
 const { AFK_AFTER_MS } = require("../rustplus/teamTimes.js");
 const {
 	isToolCupboard,
+	upkeepSlots,
 	UPKEEP_MATERIAL_ORDER,
 } = require("../rustplus/upkeep.js");
 
@@ -132,19 +133,14 @@ function tcsOf(deviceStates, now) {
 				(id) => totals.get(id) || 0,
 			);
 			const expiresAt = secToMs(d.payload.protectionExpiry);
-			// Occupied slots vs the TC's 24 (4 rows x 6). Counts EVERY stack, not
-			// just the four upkeep materials — tools take up a slot too, and this
-			// number exists to match what the player sees in the TC in game.
-			const used = (d.payload.items || []).filter(
-				(i) => i && Number(i.quantity) > 0,
-			).length;
-			const capacity = Number(d.payload.capacity) || 0;
 			return {
 				id: String(d.id),
 				name: d.name,
 				expiresAt: expiresAt && expiresAt > now ? expiresAt : null, // null = decaying
 				materials: { wood, stone, frags, hqm },
-				slots: capacity > 0 ? { used, capacity } : null,
+				// Material stacks out of the 24-slot resource grid — the 5 tool
+				// slots are not upkeep storage (see upkeep.js upkeepSlots).
+				slots: upkeepSlots(d.payload),
 			};
 		});
 }

@@ -9,6 +9,7 @@ const {
 	diffUpkeepAlerts,
 	emptyUpkeepMaterials,
 	missingUpkeepText,
+	upkeepSlots,
 } = require("./upkeep.js");
 
 // Stub item-name resolver, keyed by the REAL upkeep-material ids (the stock
@@ -290,4 +291,31 @@ test("missingUpkeepText names the piles, and collapses a bare TC", () => {
 		"out of Stones, Metal Fragments, High Quality Metal",
 	);
 	assert.equal(missingUpkeepText(tc(0, []), nameOf), "TC is empty");
+});
+
+// --- resource-slot occupancy ---
+
+test("upkeepSlots counts material stacks against the 24-slot resource grid", () => {
+	// A real TC answers capacity 29: 24 resource slots + 5 tool slots. Tools
+	// must not count as used, and must not inflate the denominator either.
+	const payload = {
+		hasProtection: true,
+		protectionExpiry: NOW + 3600,
+		capacity: 29,
+		items: [
+			{ itemId: WOOD, quantity: 1000 },
+			{ itemId: WOOD, quantity: 1000 },
+			{ itemId: STONES, quantity: 500 },
+			{ itemId: 12345, quantity: 1 }, // hammer
+			{ itemId: 6789, quantity: 1 }, // building plan
+			{ itemId: HQM, quantity: 0 }, // emptied slot
+		],
+	};
+	assert.deepEqual(upkeepSlots(payload), { used: 3, capacity: 24 });
+});
+
+test("upkeepSlots: no usable capacity -> null (panel hides the bar)", () => {
+	assert.equal(upkeepSlots({ items: [{ itemId: WOOD, quantity: 5 }] }), null);
+	assert.equal(upkeepSlots({ capacity: 5, items: [] }), null);
+	assert.equal(upkeepSlots(null), null);
 });

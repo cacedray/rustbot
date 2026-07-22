@@ -47,7 +47,7 @@ const TcUpkeep: React.FC<TcUpkeepProps> = ({ tcs, now }) => {
     return (
       <p className="lv-empty">
         No TC monitor paired. Put a storage monitor on your Tool Cupboard, then{" "}
-        <code>!add &lt;name&gt;</code>.
+        <code>!add yourname</code>.
       </p>
     );
   }
@@ -77,7 +77,7 @@ const TcUpkeep: React.FC<TcUpkeepProps> = ({ tcs, now }) => {
             {tc.slots && (
               <div
                 className="lv-tc-bar"
-                title={`${tc.slots.used} of ${tc.slots.capacity} slots used`}
+                title={`${tc.slots.used} of ${tc.slots.capacity} resource slots hold upkeep material (the 5 tool slots don't count)`}
               >
                 <div className="lv-tc-fill" style={{ width: `${pct}%` }} />
               </div>

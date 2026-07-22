@@ -39,7 +39,7 @@ const SmartSwitches: React.FC<SmartSwitchesProps> = ({ switches, botId, token, d
   if (switches.length === 0) {
     return (
       <p className="lv-empty">
-        No smart switches paired. Pair one in game, then <code>!add &lt;name&gt;</code>.
+        No smart switches paired. Pair one in game, then <code>!add yourname</code>.
       </p>
     );
   }

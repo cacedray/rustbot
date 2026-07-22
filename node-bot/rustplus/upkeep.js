@@ -155,6 +155,27 @@ function diffUpkeepAlerts(monitors, thresholdSecs, alerted, itemName, now = nowS
 	return { alerts, nextAlerted: next };
 }
 
+// A Tool Cupboard is 24 resource slots (4 rows x 6) PLUS 5 tool slots, so the
+// payload reports capacity 29 for the pair. Items carry no slot index, so which
+// half a stack sits in is only knowable from the item itself — a stack of an
+// upkeep material is in the resource grid, a hammer is not.
+//
+// Only the resource half means anything for upkeep: "23/24" is how full the
+// cupboard is, and the hammer and building plan in the tool row must not push
+// that number around.
+const TC_TOOL_SLOTS = 5;
+
+function upkeepSlots(payload) {
+	const capacity = Number(payload && payload.capacity) || 0;
+	if (capacity <= TC_TOOL_SLOTS) return null; // no/odd capacity -> no bar
+	let used = 0;
+	for (const i of (payload && payload.items) || []) {
+		if (!i || !(Number(i.quantity) > 0)) continue;
+		if (UPKEEP_MATERIAL_IDS.has(Number(i.itemId))) used++;
+	}
+	return { used, capacity: capacity - TC_TOOL_SLOTS };
+}
+
 // Which of the four upkeep materials the TC holds NONE of, in build-tier order.
 //
 // When a base is decaying this is what's blocking it: Rust stops protecting as
@@ -195,5 +216,7 @@ module.exports = {
 	diffUpkeepAlerts,
 	emptyUpkeepMaterials,
 	missingUpkeepText,
+	upkeepSlots,
 	UPKEEP_MATERIAL_ORDER,
+	TC_TOOL_SLOTS,
 };

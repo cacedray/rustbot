@@ -124,7 +124,7 @@ test("tcs sum upkeep materials across slots and null out an expired timer", () =
 					payload: {
 						hasProtection: true,
 						protectionExpiry: expirySecs,
-						capacity: 24,
+						capacity: 29, // 24 resource slots + 5 tool slots
 						items: [
 							{ itemId: -151838493, quantity: 1000 }, // wood
 							{ itemId: -151838493, quantity: 400 }, // wood, second slot
@@ -152,9 +152,10 @@ test("tcs sum upkeep materials across slots and null out an expired timer", () =
 			name: "main base",
 			expiresAt: expirySecs * 1000,
 			materials: { wood: 1400, stone: 800, frags: 3100, hqm: 0 },
-			// 5 stacks occupy 5 slots — the tool counts, and the two wood stacks
-			// stay two slots even though the materials line sums them.
-			slots: { used: 5, capacity: 24 },
+			// 4 material stacks (both wood stacks count separately, the tool does
+			// NOT) out of the 24-slot resource grid — capacity 29 minus 5 tool
+			// slots, which are not upkeep storage.
+			slots: { used: 4, capacity: 24 },
 		},
 		{
 			id: "202",
@@ -178,7 +179,7 @@ test("empty slots and zero-quantity stacks don't count as used", () => {
 					payload: {
 						hasProtection: true,
 						protectionExpiry: Math.floor(NOW / 1000) + 3600,
-						capacity: 24,
+						capacity: 29,
 						items: [
 							{ itemId: -151838493, quantity: 1000 },
 							{ itemId: 69511070, quantity: 0 }, // emptied slot
