@@ -23,7 +23,12 @@ import TcUpkeep from "../components/dashboard/TcUpkeep";
 import CommandLog from "../components/dashboard/CommandLog";
 import VendyPanel from "../components/dashboard/VendyPanel";
 import GroupPanel from "../components/dashboard/GroupPanel";
-import { isHiddenMonument, isUnderwaterLab, monumentName } from "../utils/monumentNames";
+import {
+  isHiddenMonument,
+  isUnderwaterLab,
+  monumentName,
+  UNDERWATER_LAB_NAME,
+} from "../utils/monumentNames";
 import { duskNote, fmtGameClock, gameHourNow, positionLabel } from "../utils/mapMath";
 
 // Per-server live view, rebuilt to the design handoff (scratchpad
@@ -181,7 +186,7 @@ const ServerDashboard = () => {
                   id: `${m.token}:${i}`,
                   world: { x: m.x, y: m.y },
                   kind: "lab" as const,
-                  title: "Underwater Lab",
+                  label: UNDERWATER_LAB_NAME,
                 }
               : {
                   id: `${m.token}:${i}`,

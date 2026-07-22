@@ -52,7 +52,11 @@ const HIDDEN = new Set([
 ]);
 
 // Underwater labs arrive with raw asset/prefab-ish tokens, not a clean
-// localization key — they render as an icon-only "lab" marker, never a label.
+// localization key, so their label is hard-coded (the prettifier would render
+// the asset path). They still get one — same "name under the icon" treatment
+// as every other monument.
+export const UNDERWATER_LAB_NAME = "Underwater Lab";
+
 export const isUnderwaterLab = (token: string): boolean =>
   token.toLowerCase().includes("underwater_lab");
 

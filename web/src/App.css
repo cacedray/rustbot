@@ -1886,8 +1886,19 @@
   cursor: pointer;
 }
 
-/* Underwater labs: icon only — the raw lab tokens never render as text */
+/* Underwater labs: same square + named like any monument (the name is
+   hard-coded — the raw lab tokens are asset paths). Labels are keyed to the
+   icon's light blue instead of the monuments' dark ink: labs always sit on
+   open water, where ink-on-dark is unreadable. */
 .mm-lab { pointer-events: none; }
+
+.mm-lab .mm-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #cdeef7;
+}
 
 .mm-lab::before {
   content: "";
