@@ -7,6 +7,8 @@ const {
 	upkeepHoursCompact,
 	upkeepSummaryLines,
 	diffUpkeepAlerts,
+	emptyUpkeepMaterials,
+	missingUpkeepText,
 } = require("./upkeep.js");
 
 // Stub item-name resolver, keyed by the REAL upkeep-material ids (the stock
@@ -258,4 +260,34 @@ test("upkeepMessage sums slots per item and prints build-tier order", () => {
 		upkeepMessage(payload, nameOf, NOW),
 		"Upkeep: 1h 0m left | Wood 500, Metal Fragments 2000",
 	);
+});
+
+// --- "what's missing" on a decaying TC ---
+
+test("emptyUpkeepMaterials lists only the empties, in build-tier order", () => {
+	const payload = tc(0, [
+		{ itemId: FRAGS, quantity: 2000 },
+		{ itemId: WOOD, quantity: 0 }, // emptied slot reads as none
+		{ itemId: 12345, quantity: 9 }, // a tool: never an upkeep material
+	]);
+	assert.deepEqual(emptyUpkeepMaterials(payload), [WOOD, STONES, HQM]);
+});
+
+test("a fully stocked TC is missing nothing", () => {
+	const payload = tc(0, [
+		{ itemId: WOOD, quantity: 1 },
+		{ itemId: STONES, quantity: 1 },
+		{ itemId: FRAGS, quantity: 1 },
+		{ itemId: HQM, quantity: 1 },
+	]);
+	assert.deepEqual(emptyUpkeepMaterials(payload), []);
+	assert.equal(missingUpkeepText(payload, nameOf), "", "caller keeps its plain wording");
+});
+
+test("missingUpkeepText names the piles, and collapses a bare TC", () => {
+	assert.equal(
+		missingUpkeepText(tc(0, [{ itemId: WOOD, quantity: 4000 }]), nameOf),
+		"out of Stones, Metal Fragments, High Quality Metal",
+	);
+	assert.equal(missingUpkeepText(tc(0, []), nameOf), "TC is empty");
 });

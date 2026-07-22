@@ -18,6 +18,24 @@ import { fmtDuration, fmtQty } from "../../utils/mapMath";
 // NORMAL state of a TC, not a warning.
 const WARN_UNDER_MS = 3600 * 1000;
 
+const MAT_LABEL: Record<string, string> = {
+  wood: "wood",
+  stone: "stone",
+  frags: "frags",
+  hqm: "HQM",
+};
+
+// What a decaying TC is out of. Rust stops protecting the moment a REQUIRED
+// material runs out, so whatever still has stock isn't the blocker — it's one
+// of the empties. Over-reports by design: a stone base needs no HQM, but its
+// always-empty HQM reads the same as the stone that actually stopped it.
+// (Same reasoning as upkeep.js emptyUpkeepMaterials, which words the bot's
+// chat alert.)
+const missingOf = (materials: DashboardTc["materials"]): string[] =>
+  Object.entries(materials)
+    .filter(([, qty]) => qty <= 0)
+    .map(([name]) => MAT_LABEL[name] ?? name);
+
 interface TcUpkeepProps {
   tcs: DashboardTc[] | null; // null = no device scan yet
   now: number;
@@ -46,7 +64,8 @@ const TcUpkeep: React.FC<TcUpkeepProps> = ({ tcs, now }) => {
           : 0;
         const mats = Object.entries(tc.materials)
           .filter(([, qty]) => qty > 0)
-          .map(([name, qty]) => `${name === "hqm" ? "HQM" : name} ${fmtQty(qty)}`);
+          .map(([name, qty]) => `${MAT_LABEL[name] ?? name} ${fmtQty(qty)}`);
+        const missing = left === 0 ? missingOf(tc.materials) : [];
         return (
           <div key={tc.id}>
             <div className="lv-tc-head">
@@ -73,6 +92,11 @@ const TcUpkeep: React.FC<TcUpkeepProps> = ({ tcs, now }) => {
                     {tc.slots.used}/{tc.slots.capacity} slots
                   </span>
                 )}
+              </div>
+            )}
+            {left === 0 && missing.length > 0 && (
+              <div className="lv-tc-missing">
+                {missing.length === 4 ? "TC is empty" : `out of ${missing.join(", ")}`}
               </div>
             )}
           </div>

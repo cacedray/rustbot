@@ -2232,6 +2232,14 @@
 
 .lv-tc-slots { margin-left: auto; }
 
+/* Only drawn while a TC is decaying — names the pile to haul up there. */
+.lv-tc-missing {
+  margin-top: 4px;
+  font-family: var(--lv-mono);
+  font-size: 11px;
+  color: var(--lv-danger-b);
+}
+
 .lv-tc-res {
   display: flex;
   gap: 12px;

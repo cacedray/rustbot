@@ -11,6 +11,7 @@ const {
 	upkeepMessage,
 	upkeepSummaryLines,
 	diffUpkeepAlerts,
+	missingUpkeepText,
 } = require("./upkeep.js");
 const { buildStatusEmbed, formatRustTime } = require("./statusPanel.js");
 const {
@@ -2045,10 +2046,20 @@ class RustPlusBot {
 		);
 		this.upkeepAlerted = nextAlerted;
 		for (const a of alerts) {
+			if (a.tier !== "expired") {
+				this.sendTeamMessage("LOW UPKEEP " + a.name + " - " + a.message);
+				continue;
+			}
+			// Name what ran out — "refill the TC" doesn't say WHICH pile to haul.
+			const missing = missingUpkeepText(a.payload, (iid) =>
+				this.getItemNameById(iid),
+			);
 			this.sendTeamMessage(
-				a.tier === "expired"
-					? "UPKEEP EXPIRED " + a.name + " - base is decaying, refill the TC!"
-					: "LOW UPKEEP " + a.name + " - " + a.message,
+				"UPKEEP EXPIRED " +
+					a.name +
+					" - base is decaying" +
+					(missing ? ", " + missing : "") +
+					"!",
 			);
 		}
 	}

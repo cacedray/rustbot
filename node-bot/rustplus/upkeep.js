@@ -155,6 +155,37 @@ function diffUpkeepAlerts(monitors, thresholdSecs, alerted, itemName, now = nowS
 	return { alerts, nextAlerted: next };
 }
 
+// Which of the four upkeep materials the TC holds NONE of, in build-tier order.
+//
+// When a base is decaying this is what's blocking it: Rust stops protecting as
+// soon as a REQUIRED material runs out, so anything still in stock is by
+// definition not the problem — the blocker is always among the empties.
+//
+// It can over-report, and nothing in the payload can fix that: a pure stone
+// base needs no HQM, so its forever-empty HQM slot lists here alongside the
+// stone that actually stopped it. The payload carries stock and an expiry, never
+// the base's composition. Narrowing it to materials the base actually consumes
+// needs consumption sampled across scans, which is a different feature.
+function emptyUpkeepMaterials(payload) {
+	const stocked = new Set();
+	for (const i of (payload && payload.items) || []) {
+		if (!i || !(Number(i.quantity) > 0)) continue;
+		const id = Number(i.itemId);
+		if (UPKEEP_MATERIAL_IDS.has(id)) stocked.add(id);
+	}
+	return UPKEEP_MATERIAL_ORDER.filter((id) => !stocked.has(id));
+}
+
+// The decaying-alert tail: "TC is empty" when nothing at all is left, else
+// "out of Stones, High Quality Metal". Empty string when the TC somehow holds
+// all four (nothing useful to name) — the caller keeps its plain wording.
+function missingUpkeepText(payload, itemName) {
+	const missing = emptyUpkeepMaterials(payload);
+	if (missing.length === 0) return "";
+	if (missing.length === UPKEEP_MATERIAL_ORDER.length) return "TC is empty";
+	return "out of " + missing.map((id) => (itemName ? itemName(id) : id)).join(", ");
+}
+
 module.exports = {
 	isToolCupboard,
 	upkeepSecondsLeft,
@@ -162,5 +193,7 @@ module.exports = {
 	upkeepHoursCompact,
 	upkeepSummaryLines,
 	diffUpkeepAlerts,
+	emptyUpkeepMaterials,
+	missingUpkeepText,
 	UPKEEP_MATERIAL_ORDER,
 };
