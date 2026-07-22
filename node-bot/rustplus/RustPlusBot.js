@@ -41,6 +41,7 @@ const { ApiLedger, classifyAppRequest } = require("./apiLedger.js");
 const { markerPosition, isOffMap } = require("./mapCoords.js");
 const { diffTeamPresence } = require("./teamPresence.js");
 const { stepTeamTimes, renderTeamTimesEvent } = require("./teamTimes.js");
+const { initHibernation, stepHibernation } = require("./hibernation.js");
 const { specificOrders, direktOrders, findOptions } = require("./shopLookup.js");
 const { makeLog } = require("../util/log.js");
 const { clearInterval } = require("timers");
@@ -114,6 +115,18 @@ class RustPlusBot {
 	// regardless, so toggling on knows how long someone has ALREADY been idle.
 	teamTimesEnabled = false;
 	teamTimesState = null;
+	// Hibernation (see rustplus/hibernation.js): 24h without a single teammate
+	// online -> release the shared marker feed, pause BM tracking, team poll
+	// down to 1/min (which stays on as the wake sensor). The last-online stamp
+	// is persisted on the backend bot doc (throttled below) so a redeploy
+	// resumes the 24h clock instead of restarting it.
+	hibernation = { lastTeamOnlineAt: null, hibernating: false };
+	// Whether THIS process announced the sleep in team chat — a boot straight
+	// into hibernation is silent, and its eventual wake stays silent too.
+	hibernationAnnounced = false;
+	lastTeamPollAt = 0; // gates the team poll to 1/min while hibernating
+	prevAnyTeamOnline = null; // last poll's "anyone online?" (persist-on-freeze)
+	lastTeamOnlinePersistedAt = 0; // backend write throttle
 	// Every ad-hoc setTimeout this bot arms. Retry chains (pushServerName, the status
 	// panel kick, the tracker's backend reload) used to be untracked, so they outlived
 	// stop() and fired into a torn-down instance.
@@ -140,6 +153,7 @@ class RustPlusBot {
 		botManager,
 		discordChannelId,
 		teamTimesEnabled,
+		lastTeamOnlineAt,
 	) {
 		this.botId = botId;
 		this.server = server;
@@ -151,10 +165,21 @@ class RustPlusBot {
 		// Persisted !teamtimes toggle, delivered on the /bots/start payload.
 		this.teamTimesEnabled = !!teamTimesEnabled;
 		this.log = makeLog("bot").child(botId);
+		// Persisted last-teammate-online stamp (also on the /bots/start payload).
+		// Stale by >24h -> boot straight into hibernation: no marker feed, no BM
+		// polling, until the 1/min team poll sees someone online again.
+		this.hibernation = initHibernation(lastTeamOnlineAt, Date.now());
+		if (this.hibernation.hibernating) {
+			this.log.info(
+				`starting hibernated (no teammate online since ${new Date(this.hibernation.lastTeamOnlineAt).toISOString()})`,
+			);
+		}
 		// Server-global map events (heli/cargo/vending/oil) come from the shared
-		// per-server feed — one marker poll per GAME SERVER, not per bot.
+		// per-server feed — one marker poll per GAME SERVER, not per bot. A
+		// hibernating bot doesn't take a feed at all (exitHibernation re-acquires
+		// one), so it can never be the reason the shared poll keeps running.
 		this.feed =
-			botManager && botManager.getMarkerFeed
+			!this.hibernation.hibernating && botManager && botManager.getMarkerFeed
 				? botManager.getMarkerFeed(`${server}:${port}`)
 				: null;
 		// The tracker survives reconnects (only the socket is rebuilt below).
@@ -386,6 +411,9 @@ class RustPlusBot {
 	// TCP). The team-info poll answers every ~1.5s while the server is really up,
 	// so 30s of silence is unambiguous — and generous enough for server-side lag.
 	static STALL_MS = 30000;
+	// While hibernating the ONLY regular poll is the 1/min team poll, so the
+	// stall verdict needs a couple of missed answers, not a couple of seconds.
+	static HIBERNATE_STALL_MS = 150000;
 	// Warn (throttled to DOWN_LOG_THROTTLE_MS) when the estimated server-side
 	// player bucket drops below this many tokens — the forensic breadcrumb for a
 	// rate-limit disconnect, which otherwise reads as a plain connection failure.
@@ -400,9 +428,12 @@ class RustPlusBot {
 			// Half-open guard: "connected" is only trusted while responses flow.
 			// Without this, a server whose reboot never closed our TCP link reads
 			// as up for the whole outage, and the eventual RST logs it as "down 1s".
-			if (Date.now() - this.lastAliveAt > RustPlusBot.STALL_MS) {
+			const stallMs = this.hibernating
+				? RustPlusBot.HIBERNATE_STALL_MS
+				: RustPlusBot.STALL_MS;
+			if (Date.now() - this.lastAliveAt > stallMs) {
 				this.noteDown(
-					`no responses for ${Math.round(RustPlusBot.STALL_MS / 1000)}s (half-open socket)`,
+					`no responses for ${Math.round(stallMs / 1000)}s (half-open socket)`,
 				);
 				this.cleanupRustplusInstance();
 				this.initConnection();
@@ -1467,13 +1498,24 @@ class RustPlusBot {
 	// Team-death polling stays PER BOT (each bot watches its own team). 1.5s
 	// cadence, matched to MarkerFeed.TICK_MS — together the two polls are the
 	// bot's whole idle token drain (see apiLedger.js), and 1s each ran at 67%
-	// of the server's sustained refill.
+	// of the server's sustained refill. While hibernating the same interval
+	// only fires the poll once a minute — it stays armed because it IS the
+	// wake sensor (the first teammate seen online again ends hibernation).
+	static HIBERNATE_TEAM_POLL_MS = 60000;
+
 	startDeathChecker() {
 		if (this.deathInterval) clearInterval(this.deathInterval);
 		this.deathInterval = setInterval(() => {
 			if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
 				return;
 			}
+			if (
+				this.hibernating &&
+				Date.now() - this.lastTeamPollAt < RustPlusBot.HIBERNATE_TEAM_POLL_MS
+			) {
+				return;
+			}
+			this.lastTeamPollAt = Date.now();
 			this.playerDiedCheck();
 		}, 1500);
 	}
@@ -1512,6 +1554,12 @@ class RustPlusBot {
 			this.noteAlive();
 			if (msg.response.teamInfo) {
 				this.trackTeamTimes(msg.response.teamInfo.members);
+				// Hibernation rides this poll — BEFORE the first-read early-return,
+				// so the sleep/wake decision also runs on the first poll after a
+				// (re)connect (that's the boot-restore and the reconnect-wake case).
+				this.stepHibernationState(
+					msg.response.teamInfo.members.some((m) => m.isOnline),
+				);
 				if (!this.teamInfo) {
 					// First read: adopt state silently (no baseline to diff against).
 					this.teamInfo = msg.response.teamInfo;
@@ -1564,6 +1612,93 @@ class RustPlusBot {
 				? "Team times ON: announcing teammate online/offline and AFK (5min+ without moving). !teamtimes again to turn off."
 				: "Team times OFF.",
 		);
+	}
+
+	// --- Hibernation (the decision lives in rustplus/hibernation.js) ---
+
+	get hibernating() {
+		return !!(this.hibernation && this.hibernation.hibernating);
+	}
+
+	// Backend writes for the last-online stamp are throttled: a heartbeat at
+	// most every 30 min while someone is online, plus one write the moment the
+	// LAST teammate leaves — that freeze timestamp is exactly what a restart
+	// needs to resume the 24h clock. (Writing on every 1.5s poll would be a
+	// Mongo write per bot per poll for a value nobody reads until a restart.)
+	static PERSIST_TEAM_ONLINE_EVERY_MS = 30 * 60 * 1000;
+
+	stepHibernationState(anyOnline) {
+		const prev = this.hibernation;
+		const { next, event } = stepHibernation(prev, anyOnline, Date.now());
+		this.hibernation = next;
+
+		if (event === "sleep") this.enterHibernation();
+		if (event === "wake") this.exitHibernation();
+
+		// First-ever observation on a doc without a stamp starts the clock —
+		// persist it once so a restart continues that clock instead of resetting.
+		const clockStarted =
+			prev.lastTeamOnlineAt == null && next.lastTeamOnlineAt != null;
+		if (anyOnline) {
+			if (
+				Date.now() - this.lastTeamOnlinePersistedAt >=
+				RustPlusBot.PERSIST_TEAM_ONLINE_EVERY_MS
+			) {
+				this.persistLastTeamOnline(next.lastTeamOnlineAt);
+			}
+		} else if (this.prevAnyTeamOnline === true || clockStarted) {
+			this.persistLastTeamOnline(next.lastTeamOnlineAt);
+		}
+		this.prevAnyTeamOnline = anyOnline;
+	}
+
+	persistLastTeamOnline(atMs) {
+		this.lastTeamOnlinePersistedAt = Date.now();
+		this.botManager.setLastTeamOnline(this.botId, atMs);
+	}
+
+	// 24h without a single teammate online: this server is (for now) dead to
+	// the team — stop spending API budget on it. Releasing the shared feed
+	// stops the 1.5s getMapMarkers poll IF this bot was its last subscriber;
+	// another user's bot on the same game server keeps the feed alive for
+	// themselves, untouched. The BattleMetrics roster poll pauses via
+	// PlayerTracker's hibernating gate, so the bm-gateway simply stops being
+	// asked about this server (cache expires, zero upstream calls remain).
+	// Interactive commands (!track, !wipe, Discord-issued lookups) still work —
+	// only background polling sleeps.
+	enterHibernation() {
+		if (this.feed) {
+			this.botManager.releaseMarkerFeed(this);
+			this.feed = null;
+		}
+		this.log.info(
+			"hibernating: 24h without a teammate online - marker poll released, BM tracking paused, team poll 1/min",
+		);
+		this.hibernationAnnounced = true;
+		this.sendTeamMessage(
+			"No teammate online for 24h - Rustbot is hibernating. Scans pause until a teammate comes back.",
+		);
+	}
+
+	// A teammate is back: rebuild what sleep released. getMarkerFeed hands back
+	// the live shared feed if another bot kept it running (we just re-join), or
+	// a fresh one whose silent seed pass swallows the hibernation gap's marker
+	// churn instead of replaying it as announcements. The wake stays silent when
+	// the sleep was silent too (a boot straight into hibernation) — announcing
+	// a hibernation the team never heard about would only confuse.
+	exitHibernation() {
+		if (!this.feed && this.botManager && this.botManager.getMarkerFeed) {
+			this.feed = this.botManager.getMarkerFeed(`${this.server}:${this.port}`);
+		}
+		if (this.feed) this.feed.subscribe(this);
+		if (this.playerTracker) this.playerTracker.resumeFromHibernation();
+		this.log.info("woke from hibernation - a teammate is online again");
+		if (this.hibernationAnnounced) {
+			this.sendTeamMessage(
+				"Rustbot is awake - a teammate is back online, scans resumed.",
+			);
+		}
+		this.hibernationAnnounced = false;
 	}
 
 	// Teammate server join/leave -> the bound Discord channel ONLY (in-game the

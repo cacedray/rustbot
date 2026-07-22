@@ -1,20 +1,24 @@
 import { useEffect, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import AppHeader from "../components/AppHeader";
+import RateChip from "../components/RateChip";
 import { useAuth } from "../context/AuthContext";
 import {
   AdminBot,
   ChatLogRow,
+  RuntimeBot,
   TeamSnapshot,
   getAdminBotChat,
   getAdminBotTeam,
   getAdminOverview,
+  getAdminRuntime,
 } from "../services/adminService";
 
-// Per-bot chat transcript, one level below /admin. Opens with the newest page,
-// stays live via a poll that merges by row id, and pages backwards through the
-// retained month with "Load older" (the backend drops the previous month's rows
-// on the 1st via a Mongo TTL index).
+// Per-bot detail, one level below /admin: who this bot is (header), its team
+// and its Rust+ API budget side by side, and the chat transcript underneath.
+// The transcript opens with the newest page, stays live via a poll that merges
+// by row id, and pages backwards through the retained month with "Load older"
+// (the backend drops the previous month's rows on the 1st via a Mongo TTL).
 const POLL_MS = 5000;
 // The roster is background info (the bot itself polls 1/s) — 30s is plenty.
 const TEAM_POLL_MS = 30000;
@@ -44,6 +48,8 @@ const AdminBotLog = () => {
   const navigate = useNavigate();
   const [bot, setBot] = useState<AdminBot | null | undefined>(undefined);
   const [team, setTeam] = useState<TeamSnapshot | null>(null);
+  // This bot's node-bot runtime row (ws state, hibernation, Rust+ API ledger).
+  const [rt, setRt] = useState<RuntimeBot | null>(null);
   const [rows, setRows] = useState<ChatLogRow[] | null>(null);
   const [lastRefresh, setLastRefresh] = useState<number | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -70,8 +76,13 @@ const AdminBotLog = () => {
     const timer = setInterval(poll, POLL_MS);
 
     const pollTeam = async () => {
-      const t = await getAdminBotTeam(botId, token);
-      if (live) setTeam(t);
+      const [t, r] = await Promise.all([
+        getAdminBotTeam(botId, token),
+        getAdminRuntime(token),
+      ]);
+      if (!live) return;
+      setTeam(t);
+      setRt(r?.bots.find((b) => b.botId === botId) ?? null);
     };
     pollTeam();
     const teamTimer = setInterval(pollTeam, TEAM_POLL_MS);
@@ -99,6 +110,8 @@ const AdminBotLog = () => {
     setLoadingOlder(false);
   };
 
+  const api = rt?.rustplus ?? null;
+
   return (
     <div className="content">
       <AppHeader
@@ -117,10 +130,21 @@ const AdminBotLog = () => {
         hideAdminLink
         status={
           bot && (
-            <div className={`status-pill ${bot.running ? "ok" : "down"}`}>
-              <span className="status-pill-dot" />
-              {bot.running ? "RUNNING" : "STOPPED"}
-            </div>
+            <>
+              {rt?.hibernating && (
+                <div
+                  className="status-pill warn"
+                  title="24h without a teammate online — map/BM scans released, team poll 1/min until someone returns"
+                >
+                  <span className="status-pill-dot" />
+                  HIBERNATING
+                </div>
+              )}
+              <div className={`status-pill ${bot.running ? "ok" : "down"}`}>
+                <span className="status-pill-dot" />
+                {bot.running ? "RUNNING" : "STOPPED"}
+              </div>
+            </>
           )
         }
         actions={
@@ -146,52 +170,111 @@ const AdminBotLog = () => {
             </p>
           </section>
         )}
-        <section className="panel admin-team">
-          <div className="panel-head">
-            <h2 className="panel-title">Team</h2>
-            {team && (
-              <span className="panel-meta">
-                {team.members.filter((m) => m.isOnline).length}/{team.members.length} online
-              </span>
-            )}
-          </div>
-          {!team ? (
-            <p className="empty-note">
-              No team data — {bot && !bot.running
-                ? "the bot isn't running."
-                : "waiting for the bot's team poll."}
-            </p>
-          ) : team.members.length === 0 ? (
-            <p className="empty-note">The team is empty.</p>
-          ) : (
-            <table className="data-table dense">
-              <thead>
-                <tr>
-                  <th>player</th>
-                  <th>status</th>
-                  <th>life</th>
-                </tr>
-              </thead>
-              <tbody>
-                {team.members.map((m) => (
-                  <tr key={m.steamId}>
-                    <td title={m.steamId}>
-                      {m.name}
-                      {m.steamId === team.leaderSteamId ? " 👑" : ""}
-                    </td>
-                    <td>
-                      <span className={`status-ind ${m.isOnline ? "on" : "off"}`}>
-                        <span className="status-dot" />
-                        {m.isOnline ? "online" : "offline"}
-                      </span>
-                    </td>
-                    <td>{m.isAlive ? "alive" : "dead"}</td>
+
+        {/* Team and the API budget answer different questions about the same
+            bot, so they sit side by side and read as one status page. */}
+        <div className="admin-grid">
+          <section className="panel">
+            <div className="panel-head">
+              <h2 className="panel-title">Team</h2>
+              {team && (
+                <span className="panel-meta">
+                  {team.members.filter((m) => m.isOnline).length}/{team.members.length} online
+                </span>
+              )}
+            </div>
+            {!team ? (
+              <p className="empty-note">
+                No team data — {bot && !bot.running
+                  ? "the bot isn't running."
+                  : "waiting for the bot's team poll."}
+              </p>
+            ) : team.members.length === 0 ? (
+              <p className="empty-note">The team is empty.</p>
+            ) : (
+              <table className="data-table dense">
+                <thead>
+                  <tr>
+                    <th>player</th>
+                    <th>status</th>
+                    <th>life</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
+                </thead>
+                <tbody>
+                  {team.members.map((m) => (
+                    <tr key={m.steamId}>
+                      <td title={m.steamId}>
+                        {m.name}
+                        {m.steamId === team.leaderSteamId ? " 👑" : ""}
+                      </td>
+                      <td>
+                        <span className={`status-ind ${m.isOnline ? "on" : "off"}`}>
+                          <span className="status-dot" />
+                          {m.isOnline ? "online" : "offline"}
+                        </span>
+                      </td>
+                      <td>{m.isAlive ? "alive" : "dead"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          <section className="panel">
+            <div className="panel-head">
+              <h2 className="panel-title">Rust+ API</h2>
+              {api && <RateChip s={api} />}
+            </div>
+            {!api ? (
+              <p className="empty-note">
+                No API data — {bot && !bot.running
+                  ? "the bot isn't running."
+                  : "waiting for the node-bot runtime."}
+              </p>
+            ) : (
+              <>
+                <div className="admin-body">
+                  <div className="chip-row">
+                    <span className="chip">
+                      server bucket ~{api.bucket.tokens}/{api.bucket.cap} tokens
+                      (+{api.bucket.refillPerSec}/s)
+                    </span>
+                    <span className="chip">
+                      last min {api.lastMinCalls} calls · {api.lastMinTokens} tokens
+                    </span>
+                    <span className="chip">
+                      last hour {api.lastHourCalls} calls · {api.lastHourTokens} tokens
+                    </span>
+                    <span className="chip">
+                      total {api.totalCalls} calls · {api.totalTokens} tokens
+                    </span>
+                  </div>
+                </div>
+                <table className="data-table dense">
+                  <thead>
+                    <tr>
+                      <th>request</th>
+                      <th className="num">calls</th>
+                      <th className="num">tokens</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(api.byType)
+                      .sort(([, a], [, b]) => b.tokens - a.tokens)
+                      .map(([type, c]) => (
+                        <tr key={type}>
+                          <td>{type}</td>
+                          <td className="num">{c.calls}</td>
+                          <td className="num">{c.tokens}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </section>
+        </div>
 
         <section className="panel">
           <div className="panel-head">

@@ -213,6 +213,13 @@ public class BotController {
         return rustplusService.setTeamTimes(authentication, botId, enabled);
     }
 
+    // Hibernation clock push from the node-bot (epoch ms of the last teammate
+    // seen online) — see RustPlusBot.lastTeamOnlineAt.
+    @PostMapping("/setLastTeamOnline")
+    public ResponseEntity<?> setLastTeamOnline(Authentication authentication, @RequestParam String botId, @RequestParam long at) {
+        return rustplusService.setLastTeamOnline(authentication, botId, at);
+    }
+
     @PostMapping("/updateName")
     public ResponseEntity<?> updateName(Authentication authentication, @RequestParam String botId, @RequestBody ServerNameRequest rq) {
         return rustplusService.updateServerName(authentication, botId, rq.getServername());

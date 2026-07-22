@@ -153,7 +153,7 @@ class BotManager {
 	// forever — every event/announcement sent N times (the server dedupes the copies,
 	// which reads as "messages get refused"), Discord mirrored N times, and
 	// BattleMetrics polled N times over (which got this host IP-banned).
-	startServer(botId, serverIp, serverPort, steam, token, discordChannelId, teamTimesEnabled) {
+	startServer(botId, serverIp, serverPort, steam, token, discordChannelId, teamTimesEnabled, lastTeamOnlineAt) {
 		const existing = this.runningServers[botId];
 		if (existing) {
 			// Re-pairing the same server issues fresh credentials (new playerToken):
@@ -171,6 +171,10 @@ class BotManager {
 				if (teamTimesEnabled !== undefined) {
 					existing.teamTimesEnabled = !!teamTimesEnabled;
 				}
+				// lastTeamOnlineAt is deliberately NOT re-applied: the running
+				// instance's in-memory hibernation clock is fresher than the doc
+				// (the doc's stamp is throttled to 30-min heartbeats, and this
+				// re-push happens on every backend reconnect).
 				this.sendStatusUpdate();
 				return;
 			}
@@ -187,6 +191,7 @@ class BotManager {
 			this,
 			discordChannelId,
 			teamTimesEnabled,
+			lastTeamOnlineAt,
 		);
 		this.sendStatusUpdate();
 	}
@@ -253,6 +258,9 @@ class BotManager {
 						bot.rustplus.isConnected()
 					),
 					discordBound: !!bot.discordChannel,
+					// 24h without a teammate online — feed released, BM poll paused,
+					// team poll at 1/min (see rustplus/hibernation.js).
+					hibernating: !!bot.hibernating,
 					trackedCount: tracker ? tracker.tracked.size : 0,
 					bmServerId: tracker ? tracker.bmServerId : null,
 					bmBlocked: tracker ? tracker.bmBlocked() : false,
@@ -290,6 +298,12 @@ class BotManager {
 	// Persist the !teamtimes toggle (best-effort — same contract as logChat).
 	setTeamTimes(botId, enabled) {
 		if (this.rest && botId) this.rest.setTeamTimes(botId, enabled);
+	}
+
+	// Persist the hibernation clock's last-teammate-online stamp (best-effort;
+	// throttled by the caller — see RustPlusBot.persistLastTeamOnline).
+	setLastTeamOnline(botId, atMs) {
+		if (this.rest && botId) this.rest.setLastTeamOnline(botId, atMs);
 	}
 
 	// FCM listener control. `desired` "on"/"off" is explicit and idempotent — the

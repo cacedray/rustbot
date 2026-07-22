@@ -76,10 +76,18 @@
   flex: none;
 }
 
+/* Mark + wordmark are one click target: the way back to the dashboard. */
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  flex: none;
 }
 
 .brand-mark {
@@ -1196,7 +1204,181 @@
 .admin-kind-player { color: var(--ok); border-color: var(--border-ok); }
 .admin-kind-discord { color: var(--discord); border-color: #2f3350; }
 .admin-kind-system { color: var(--text-muted); }
+/* Sent from this dashboard's Command Log — a person, but not from in-game. */
+.admin-kind-web { color: var(--text-primary); border-color: var(--border-strong); }
 .admin-kind-bot { color: var(--warn); border-color: var(--border-warn); }
+
+/* ============================ DOCS PAGE ============================
+   A reading page, so it keeps its own narrow column — but the parts are the
+   system's: hairline rules under headings, chips for the anchors, mono for
+   every command. */
+
+.docs-page {
+  flex: 1;
+  width: 100%;
+  max-width: 840px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 26px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  color: var(--text-primary);
+}
+
+.docs-page h1 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--text-primary);
+}
+
+.docs-intro {
+  margin: 0 0 18px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+/* Anchor chips under the title */
+.docs-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.docs-nav a {
+  padding: 4px 10px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.docs-nav a:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.docs-section {
+  scroll-margin-top: 16px;
+}
+
+/* Section heads read like the panel titles everywhere else. */
+.docs-section h2 {
+  margin: 30px 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.docs-section h3 {
+  margin: 20px 0 8px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.docs-section p {
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+/* Inline code chip — the md-file backtick look */
+.docs-cmd {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--text-primary);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  padding: 1.5px 6px;
+  white-space: nowrap;
+}
+
+.docs-cmd-alt {
+  color: var(--text-muted);
+}
+
+/* Command tables: borderless md style, command column left */
+.docs-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 4px 0 6px;
+}
+
+.docs-table td {
+  padding: 7px 12px 7px 0;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: var(--fs-base);
+  color: var(--text-secondary);
+  line-height: 1.5;
+  vertical-align: top;
+}
+
+.docs-table tr:last-child td {
+  border-bottom: none;
+}
+
+.docs-table-cmd {
+  width: 220px;
+  white-space: nowrap;
+}
+
+.docs-note {
+  margin: 2px 0 8px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.docs-steps,
+.docs-alerts {
+  margin: 6px 0 4px;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.docs-steps strong,
+.docs-alerts strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.docs-page .page-footer {
+  margin-top: 40px;
+}
+
+@media screen and (max-width: 640px) {
+  .docs-page {
+    padding: 20px 14px 24px;
+  }
+  .docs-table-cmd {
+    width: auto;
+  }
+  .docs-table td {
+    display: block;
+    padding: 5px 0;
+    border-bottom: none;
+  }
+  .docs-table tr {
+    display: block;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .docs-table tr:last-child {
+    border-bottom: none;
+  }
+}
 
 /* ---------- Responsive ---------- */
 

@@ -410,6 +410,17 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
+    // Hibernation clock (epoch ms of the last teammate seen online) — pushed by
+    // the node-bot, throttled there; rides back on the /bots/start payload so a
+    // node-bot redeploy resumes the 24h countdown instead of restarting it.
+    public ResponseEntity<String> setLastTeamOnline(Authentication authentication, String botId, long at) {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
+            bot.setLastTeamOnlineAt(at);
+            botRepository.save(bot);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
     // Full-set replace of this bot's tracked players (BM playerId -> name); the node-bot
     // tracker owns the list and pushes the whole map on every change.
     public ResponseEntity<String> setTrackedPlayers(Authentication authentication, String botId, HashMap<String, String> trackedPlayers) {

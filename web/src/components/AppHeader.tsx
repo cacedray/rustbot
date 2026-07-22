@@ -1,15 +1,21 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import UserSettings from "./UserSettings";
 import { useAuth } from "../context/AuthContext";
+import { useBots } from "../context/BotsContext";
+import { getSystemStatus } from "../services/botservices";
 
 // The one top bar. Every page renders THIS — the differences between pages are
 // slots, not separate headers: what the page is about (ident), an optional
 // badge, whatever live meter the page owns (center), a status pill, and the
-// page's own buttons ahead of the shared user cluster (Admin · gear · log out).
+// page's own buttons ahead of the shared cluster (Docs · Admin · gear · out).
 //
-// Layout and styling live in App.css under "Top bar"; the live server view was
-// where this shape came from, so /servers/:botId is just another caller.
+// Self-contained on purpose: auth, the bot list and the node-bot runtime poll
+// all come from here, so any page gets the identical bar by rendering it.
+// Layout lives in App.css under "Top bar"; the live server view is where this
+// shape came from, so /servers/:botId is just another caller.
+
+const STATUS_POLL_MS = 5000;
 
 interface AppHeaderProps {
     /** Headline: server name, bot name, or what this page is. */
@@ -20,7 +26,8 @@ interface AppHeaderProps {
     badge?: string;
     /** Page-owned meter that sits before the status pill (population bar). */
     center?: React.ReactNode;
-    /** Status pill for this page's data path. */
+    /** Overrides the runtime pill when the page has a better health signal
+     *  (the live view's socket state, a bot's running state). */
     status?: React.ReactNode;
     /** Page-specific buttons, rendered ahead of the user cluster. */
     actions?: React.ReactNode;
@@ -37,15 +44,38 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     actions,
     hideAdminLink = false,
 }) => {
-    const { user, isSystemAdmin, logout } = useAuth();
+    const { user, token, isSystemAdmin, logout } = useAuth();
+    const { systemStatus, setSystemStatus } = useBots();
     const navigate = useNavigate();
+
+    // Is the node-bot runtime up? The header owns the poll, so the answer is on
+    // screen wherever you are — and the bot list reads the same context value.
+    useEffect(() => {
+        let active = true;
+        const pollStatus = async () => {
+            const running = await getSystemStatus(token);
+            if (active) setSystemStatus(running);
+        };
+        pollStatus();
+        const statusTimer = setInterval(pollStatus, STATUS_POLL_MS);
+        return () => {
+            active = false;
+            clearInterval(statusTimer);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [token]);
 
     return (
         <header className="topbar">
-            <div className="brand">
+            <button
+                className="brand"
+                type="button"
+                onClick={() => navigate("/dashboard")}
+                title="Back to the dashboard"
+            >
                 <div className="brand-mark">R</div>
                 <span className="brand-word">RUSTBOT</span>
-            </div>
+            </button>
             {badge && <span className="hdr-badge">{badge}</span>}
             {identName && (
                 <>
@@ -58,10 +88,27 @@ const AppHeader: React.FC<AppHeaderProps> = ({
             )}
             <div className="hdr-spacer" />
             {center}
-            {status}
+            {status ?? (
+                <div
+                    className={`status-pill ${systemStatus ? "ok" : "down"}`}
+                    title={systemStatus ? "Bot runtime is connected" : "Bot runtime is offline"}
+                >
+                    <span className="status-pill-dot" />
+                    {systemStatus ? "BOT ONLINE" : "BOT OFFLINE"}
+                </div>
+            )}
             <div className="hdr-user">
                 {actions}
                 {user && <span className="hdr-user-name">{user}</span>}
+                <button
+                    id="docs-link"
+                    className="ghost-btn"
+                    type="button"
+                    onClick={() => navigate("/docs")}
+                    title="What the bot can do and how to use it"
+                >
+                    Docs
+                </button>
                 {isSystemAdmin && !hideAdminLink && (
                     <button
                         id="admin-link"

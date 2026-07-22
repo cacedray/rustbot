@@ -144,14 +144,18 @@ class PlayerTracker {
 	}
 
 	// Called from RustPlusBot.startUp(). Resolves the BM server id, reloads the
-	// persisted tracked list, then polls.
+	// persisted tracked list, then polls. A bot that booted straight into
+	// hibernation skips the server resolution — those are gateway (and so BM)
+	// calls for a server nobody plays on; resumeFromHibernation() resolves
+	// lazily when a teammate returns. (load() still runs for the tracked list,
+	// but its roster seed is a no-op without a bmServerId — zero gateway calls.)
 	async start() {
 		if (this.stopped) return; // the bot was torn down while we were resolving
 		if (!this.gatewayUrl) {
 			this.log.info("no BM_GATEWAY_URL set; tracking disabled");
 			return;
 		}
-		await this.resolveServer();
+		if (!this.rustbot.hibernating) await this.resolveServer();
 		await this.load();
 		// Re-check: the two awaits above are network round-trips, and the bot can be
 		// stopped inside them. Arming the poll after that would resurrect the leak.
@@ -501,12 +505,31 @@ class PlayerTracker {
 		return `${t.trackedName} ${verb} the server.`;
 	}
 
-	// One roster read per pass. Skipped while BM is backing off, and while the game
-	// socket is down (announcements would be lost; transitions announce after reconnect).
-	// The same read feeds the GroupTracker's online flags — groups never poll on
-	// their own, so a bot with only map groups still costs one roster read per pass.
+	// The bot went 24h without a teammate online and released this server —
+	// nothing to do here (poll() gates on rustbot.hibernating each tick). Wake:
+	// resolve the server if the bot BOOTED hibernated (start() skipped it), and
+	// re-seed silently — the hibernation gap's joins/leaves are history, not
+	// news, so announcing them now would be a burst of stale transitions.
+	resumeFromHibernation() {
+		if (this.stopped) return;
+		this.stateSeeded = false;
+		(async () => {
+			if (!this.serverResolved || !this.bmServerId) await this.resolveServer();
+			await this.poll(); // seed pass (silent), so the NEXT poll announces real transitions
+		})().catch((err) => {
+			this.log.info("resume from hibernation failed:", err.message);
+		});
+	}
+
+	// One roster read per pass. Skipped while BM is backing off, while the bot is
+	// hibernating (no teammate online for 24h — the whole server is released), and
+	// while the game socket is down (announcements would be lost; transitions
+	// announce after reconnect). The same read feeds the GroupTracker's online
+	// flags — groups never poll on their own, so a bot with only map groups still
+	// costs one roster read per pass (and a hibernating bot costs none).
 	async poll() {
 		if (this.stopped) return;
+		if (this.rustbot.hibernating) return;
 		if (!this.bmServerId) return;
 		const groupTracker = this.rustbot.groupTracker || null;
 		const groupMembers = groupTracker ? groupTracker.memberCount() : 0;

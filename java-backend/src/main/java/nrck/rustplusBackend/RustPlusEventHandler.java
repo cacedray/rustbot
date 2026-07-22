@@ -60,13 +60,19 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
 
     // App-level heartbeat: the SPA pings every 25s to keep NAT/proxy paths warm
     // and detect half-open sockets (see web/src/backendConnection/websocket.ts).
-    // Everything else on this channel is a JSON control message — today that is
-    // the live-dashboard subscribe/unsubscribe pair.
+    // "refresh" re-sends the bot list on an already-open socket — the SPA asks
+    // for it when the dashboard remounts (e.g. browser back from /admin), since
+    // pushes otherwise only happen on connect and on status changes. Everything
+    // else is a JSON control message — today the live-dashboard subscribe pair.
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
         String payload = message.getPayload();
         if ("ping".equals(payload)) {
             send(session, "pong");
+            return;
+        }
+        if ("refresh".equals(payload)) {
+            eventPublisher.publishEvent(new ClientConnectedEvent(this, session));
             return;
         }
         try {

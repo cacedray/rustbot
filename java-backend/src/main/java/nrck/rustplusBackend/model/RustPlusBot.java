@@ -33,6 +33,14 @@ public class RustPlusBot {
     // purpose: startBot() POSTs this whole object to the node-bot's
     // /bots/start, which reads the flag from that payload.
     boolean teamTimesEnabled;
+    // Hibernation clock: epoch ms of the last time ANY teammate was seen
+    // online (node-bot pushes it, throttled). After 24h without one the bot
+    // hibernates (marker/BM polling released); persisting the stamp here means
+    // a node-bot redeploy resumes that countdown instead of restarting it.
+    // NOT @JsonIgnore — rides the /bots/start payload like teamTimesEnabled.
+    // Long (not long): docs predating the field must read as null/unknown,
+    // not as epoch 0 (which would boot every legacy bot into hibernation).
+    Long lastTeamOnlineAt;
 
     @JsonIgnore
     List<String> allowedUsers;

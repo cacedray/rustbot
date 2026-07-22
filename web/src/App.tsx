@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
+import Docs from './pages/Docs';
 import Admin from './pages/Admin';
 import AdminBotLog from './pages/AdminBotLog';
 import ServerDashboard from './pages/ServerDashboard';
@@ -32,6 +33,15 @@ const App: React.FC = () => {
             element={
               <ProtectedRoute>
                 <ServerDashboard />
+              </ProtectedRoute>
+            }
+          />
+          {/* Bot feature documentation, linked from the header. */}
+          <Route
+            path="/docs"
+            element={
+              <ProtectedRoute>
+                <Docs />
               </ProtectedRoute>
             }
           />
