@@ -1804,7 +1804,7 @@
 
 .mm-teammate.dead .mm-label::after { content: " \2620"; }
 
-/* Events: heli = red diamond (blinking), cargo = amber square; mono labels */
+/* Events: heli = red diamond, cargo = amber square; mono labels */
 .mm-event-heli::before,
 .mm-event-cargo::before {
   content: "";
@@ -1816,7 +1816,20 @@
 .mm-event-heli::before {
   background: var(--lv-danger);
   transform: rotate(45deg);
-  animation: lv-blink 1.2s infinite;
+}
+
+/* Both move under their own power, so they glide instead of teleporting: the
+   backend streams a fresh position every 2s (DashboardStreamService.POLL_MS),
+   and a 2s linear tween lands exactly as the next frame arrives. Only these
+   two — a teammate marker would sail across the map on every respawn, which
+   needs death-aware handling first. Markers mount with their position already
+   set, so a spawn never animates in from a stale spot, and the layer unmounts
+   when the event ends (no glide across the map on the next one). */
+.mm-event-heli,
+.mm-event-cargo {
+  transition:
+    left 2s linear,
+    top 2s linear;
 }
 
 .mm-event-cargo::before { background: var(--lv-warn); }
