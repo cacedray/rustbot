@@ -20,6 +20,7 @@ import TeamRoster from "../components/dashboard/TeamRoster";
 import EventStatus from "../components/dashboard/EventStatus";
 import SmartSwitches from "../components/dashboard/SmartSwitches";
 import TcUpkeep from "../components/dashboard/TcUpkeep";
+import TrackedTeams from "../components/dashboard/TrackedTeams";
 import CommandLog from "../components/dashboard/CommandLog";
 import VendyPanel from "../components/dashboard/VendyPanel";
 import GroupPanel from "../components/dashboard/GroupPanel";
@@ -301,6 +302,8 @@ const ServerDashboard = () => {
   const teamMeta = team
     ? `${team.members.filter((m) => m.isOnline).length}/${team.members.length} online`
     : "—";
+  const trackedGroups = snapshot?.groups ?? [];
+  const trackedMeta = `${trackedGroups.length} ${trackedGroups.length === 1 ? "team" : "teams"}`;
   // "10 devices · 2 groups" (handoff). Em dash until the first device scan.
   const switchCount = snapshot?.switches?.length ?? null;
   const groupCount = snapshot?.deviceGroups?.length ?? 0;
@@ -401,6 +404,18 @@ const ServerDashboard = () => {
               <span className="lv-panel-meta">{teamMeta}</span>
             </div>
             <TeamRoster team={team} mapSize={mapSize} now={now} />
+          </section>
+
+          <section className="lv-panel">
+            <div className="lv-panel-head">
+              <span className="lv-panel-title">Tracked Teams</span>
+              <span className="lv-panel-meta">{trackedMeta}</span>
+            </div>
+            <TrackedTeams
+              groups={trackedGroups}
+              now={now}
+              onSelect={(name) => setMapPanel({ kind: "group", name })}
+            />
           </section>
         </div>
 

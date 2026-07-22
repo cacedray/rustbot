@@ -1475,9 +1475,11 @@
   box-sizing: border-box;
 }
 
+/* Three up: Events keeps the extra width (five rows of title+detail), Team and
+   Tracked Teams split the rest — both were running wider than their content. */
 .lv-row-top {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -2392,6 +2394,88 @@
   font-family: var(--lv-mono);
   font-size: 11px;
   color: var(--lv-fg2);
+}
+
+/* ---- tracked teams panel (map-placed groups) ---- */
+
+.lv-tt-rows {
+  padding: 4px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  /* Groups are user-created and unbounded, so this caps instead of growing the
+     whole top row. Same invisible scroll as the switches panel. */
+  max-height: 260px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.lv-tt-rows::-webkit-scrollbar { display: none; }
+
+.lv-tt-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--lv-row);
+}
+
+.lv-tt-row:last-child { border-bottom: none; }
+.lv-tt-row.clickable { cursor: pointer; }
+.lv-tt-row.clickable:hover .lv-tt-tag { border-color: var(--lv-input-b); }
+
+/* Grid cell the group sits in — dim until someone in it is online. */
+.lv-tt-tag {
+  flex: none;
+  min-width: 34px;
+  text-align: center;
+  padding: 3px 6px;
+  font-family: var(--lv-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--lv-fg3);
+  border: 1px solid var(--lv-line);
+}
+
+.lv-tt-tag.on { color: var(--lv-fg); border-color: var(--lv-input-b); }
+
+/* Members as running text: online names bright, the rest recede. Wraps rather
+   than truncating — who is on matters more than a tidy single line. */
+.lv-tt-names {
+  flex: 1;
+  min-width: 0;
+  padding-top: 2px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--lv-fg3);
+}
+
+.lv-tt-names .on { color: var(--lv-fg2); }
+.lv-tt-empty { font-style: italic; }
+
+.lv-tt-right {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  padding-top: 2px;
+}
+
+.lv-tt-count {
+  font-family: var(--lv-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lv-fg3);
+}
+
+/* Anyone online is the thing to notice — this is the only red on the row. */
+.lv-tt-count.on { color: var(--lv-danger-b); }
+
+.lv-tt-seen {
+  font-size: 10px;
+  color: var(--lv-fg3);
+  white-space: nowrap;
 }
 
 /* ---- command log panel (feed wired later) ---- */

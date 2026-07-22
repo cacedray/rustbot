@@ -112,6 +112,7 @@ export interface DashboardGroup {
   x: number;
   y: number;
   members: DashboardGroupMember[];
+  lastSeen: number | null; // newest sighting across members; null = never caught online
 }
 
 // The answer of an add-member attempt. Name adds are ONLINE-only (exact

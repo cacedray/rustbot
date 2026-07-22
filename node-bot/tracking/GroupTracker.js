@@ -115,11 +115,17 @@ class GroupTracker {
 	// Pure flag/name refresh — NO chat output ever (dashboard-only feature).
 	applyRoster(onlineMap) {
 		if (!onlineMap) return;
+		const now = Date.now();
 		this.groups.forEach((g) => {
 			g.members.forEach((info, id) => {
 				info.online = onlineMap.has(id);
 				const fresh = info.online ? onlineMap.get(id) : "";
 				if (fresh) info.name = fresh;
+				// "seen 2m ago" for a group with nobody on. In-memory only: it
+				// starts unknown after a restart and fills in from the polls
+				// (the dashboard just omits the line until then), which beats
+				// persisting a timestamp through the backend for a hint.
+				if (info.online) info.lastSeenAt = now;
 			});
 		});
 	}

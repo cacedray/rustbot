@@ -49,8 +49,9 @@ test("groups ride the snapshot with per-member online flags", () => {
 					x: 800,
 					y: 912,
 					members: new Map([
-						["42", { name: "Peter", online: true }],
-						["43", { name: "Bob", online: false }],
+						["42", { name: "Peter", online: true, lastSeenAt: NOW - 1000 }],
+						// Seen longer ago: the group's lastSeen is the NEWEST sighting.
+						["43", { name: "Bob", online: false, lastSeenAt: NOW - 90_000 }],
 					]),
 				},
 			],
@@ -66,6 +67,7 @@ test("groups ride the snapshot with per-member online flags", () => {
 				{ bmId: "42", name: "Peter", online: true },
 				{ bmId: "43", name: "Bob", online: false },
 			],
+			lastSeen: NOW - 1000,
 		},
 	]);
 });
@@ -442,4 +444,16 @@ test("a device claimed by two groups is drawn under the first only", () => {
 		{ name: "base", on: true, members: ["1", "2"] },
 		{ name: "outer", on: false, members: ["3"] },
 	]);
+});
+
+test("a group nobody has ever been seen in reports lastSeen null", () => {
+	const groupTracker = {
+		groups: new Map([
+			["A1", { x: 0, y: 0, members: new Map([["9", { name: "Ghost", online: false }]]) }],
+			["A2", { x: 0, y: 0, members: new Map() }], // placed, no members yet
+		]),
+	};
+	const groups = buildDashboardSnapshot({ groupTracker }, NOW).groups;
+	assert.equal(groups[0].lastSeen, null);
+	assert.equal(groups[1].lastSeen, null);
 });

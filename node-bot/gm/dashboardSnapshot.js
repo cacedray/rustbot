@@ -185,10 +185,15 @@ function groupsOf(groupTracker) {
 	const out = [];
 	groupTracker.groups.forEach((g, name) => {
 		const members = [];
+		// Newest sighting across the members = when this group was last around.
+		// null until a poll has caught one of them online (see applyRoster).
+		let lastSeen = null;
 		g.members.forEach((info, bmId) => {
 			members.push({ bmId, name: info.name, online: !!info.online });
+			const at = Number(info.lastSeenAt) || 0;
+			if (at > 0 && (lastSeen === null || at > lastSeen)) lastSeen = at;
 		});
-		out.push({ name, x: g.x, y: g.y, members });
+		out.push({ name, x: g.x, y: g.y, members, lastSeen });
 	});
 	return out;
 }
