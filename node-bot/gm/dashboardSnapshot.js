@@ -88,6 +88,12 @@ function eventsOf(feed) {
 			active: point(feed.heliMarker),
 			lastSpawn: msOrNull(feed.lastHeli),
 			lastGone: msOrNull(feed.heliLeft),
+			// Where the last SHOT-DOWN heli fell (null after a plain despawn, or
+			// once a wipe cleared it). The client draws it for a while and ages
+			// it out itself — the feed keeps the fact, not the countdown.
+			crash: feed.heliDown
+				? { x: feed.heliDown.x, y: feed.heliDown.y, at: feed.heliDown.at }
+				: null,
 		},
 		cargo: {
 			active: point(feed.cargoMarker),

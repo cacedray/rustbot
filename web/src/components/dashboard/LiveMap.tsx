@@ -18,6 +18,7 @@ export type MarkerKind =
   | "teammate"
   | "event-heli"
   | "event-cargo"
+  | "event-crash"
   | "monument"
   | "vendy"
   | "lab"

@@ -309,7 +309,12 @@ test("events normalize the feed's mixed 0/null 'never' sentinels", () => {
 		{ feed: { lastHeli: 0, lastCargo: null, lastLarge: null, lastSmall: null } },
 		NOW,
 	).events;
-	assert.deepEqual(fresh.heli, { active: null, lastSpawn: null, lastGone: null });
+	assert.deepEqual(fresh.heli, {
+		active: null,
+		lastSpawn: null,
+		lastGone: null,
+		crash: null, // nothing has been shot down on this map yet
+	});
 	assert.deepEqual(fresh.cargo, { active: null, lastSpawn: null, lastGone: null });
 	assert.deepEqual(fresh.largeOil, { lastCalled: null });
 	assert.deepEqual(fresh.smallOil, { lastCalled: null });
@@ -336,6 +341,7 @@ test("events normalize the feed's mixed 0/null 'never' sentinels", () => {
 		active: { x: 1000, y: 2000 },
 		lastSpawn: NOW - 120_000,
 		lastGone: null,
+		crash: null,
 	});
 	assert.deepEqual(live.cargo, {
 		active: null,
@@ -456,4 +462,11 @@ test("a group nobody has ever been seen in reports lastSeen null", () => {
 	const groups = buildDashboardSnapshot({ groupTracker }, NOW).groups;
 	assert.equal(groups[0].lastSeen, null);
 	assert.equal(groups[1].lastSeen, null);
+});
+
+test("snapshot carries the crash site verbatim; null without one", () => {
+	const feed = { heliDown: { x: 120, y: 340, at: NOW - 60_000 } };
+	const snap = buildDashboardSnapshot({ feed }, NOW);
+	assert.deepEqual(snap.events.heli.crash, { x: 120, y: 340, at: NOW - 60_000 });
+	assert.equal(buildDashboardSnapshot({ feed: {} }, NOW).events.heli.crash, null);
 });

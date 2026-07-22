@@ -561,3 +561,45 @@ test("wipe and last-unsubscribe drop pending loot timers", () => {
 	feed2.unsubscribe(b);
 	assert.deepEqual(feed2.pendingLoot, [], "nobody left to announce to");
 });
+
+// --- crash site: the spot a shot-down heli fell ---
+
+test("a heli SHOT DOWN leaves its crash site; an off-map despawn leaves none", () => {
+	let markers = [heliAt(9, 500, 500)];
+	const a = fakeBot("A", () => markers); // mapSize 3000
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	feed.tick(); // seed
+	feed.tick(); // spawn
+	markers = [];
+	feed.tick(); // killed inside the playable square
+
+	assert.ok(feed.heliDown, "crash site recorded");
+	assert.equal(feed.heliDown.x, 500);
+	assert.equal(feed.heliDown.y, 500);
+	assert.ok(feed.heliDown.at > 0);
+
+	// A later heli that times out over the ocean must not overwrite it with a
+	// despawn spot — nothing crashed there.
+	const wreck = feed.heliDown;
+	markers = [heliAt(10, 4200, 500)];
+	feed.tick();
+	markers = [];
+	feed.tick();
+	assert.equal(feed.heliDown, wreck, "off-map despawn leaves the old wreck alone");
+});
+
+test("a wipe clears the crash site with the map", () => {
+	let markers = [heliAt(9, 500, 500)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.tick();
+	feed.tick();
+	markers = [];
+	feed.tick();
+	assert.ok(feed.heliDown);
+	feed.resetForWipe();
+	assert.equal(feed.heliDown, null);
+});

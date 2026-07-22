@@ -43,8 +43,17 @@ export interface EventTrack {
   lastGone: number | null;
 }
 
+// Where a shot-down heli fell. Rust drops its marker the instant it dies, so
+// this is the only record of the spot — null after a plain off-map despawn
+// (nothing crashed) and after a wipe.
+export interface CrashSite {
+  x: number;
+  y: number;
+  at: number;
+}
+
 export interface DashboardEvents {
-  heli: EventTrack;
+  heli: EventTrack & { crash: CrashSite | null };
   cargo: EventTrack;
   largeOil: { lastCalled: number | null };
   smallOil: { lastCalled: number | null };

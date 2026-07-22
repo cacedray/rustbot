@@ -1856,6 +1856,26 @@
 .mm-event-heli .mm-label { color: var(--lv-danger-b); }
 .mm-event-cargo .mm-label { color: var(--lv-warn); }
 
+/* Crash site: hollow diamond, deliberately NOT the filled one the live heli
+   uses — the wreck is a place, not a moving threat. Amber like the other
+   "there's loot here" cues. Ages off the map on its own (CRASH_SHOWN_MS). */
+.mm-event-crash { pointer-events: none; }
+
+.mm-event-crash::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 2px solid var(--lv-warn);
+  transform: rotate(45deg);
+}
+
+.mm-event-crash .mm-label {
+  font-family: var(--lv-mono);
+  color: var(--lv-warn);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
 /* Monuments: dark ink labels straight on the map, no halo (handoff) */
 .mm-monument { pointer-events: none; }
 

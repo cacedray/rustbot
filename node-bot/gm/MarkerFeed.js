@@ -82,6 +82,10 @@ class MarkerFeed {
 		this.deepseaMarker = null;
 		// Scheduled loot announcements: [{ kind, due }] (see scheduleLoot).
 		this.pendingLoot = [];
+		// Crash site of the last heli SHOT DOWN: { x, y, at }. The dashboard
+		// draws it for a while after the kill — Rust drops the marker the moment
+		// the heli dies, so without this the spot is simply lost.
+		this.heliDown = null;
 	}
 
 	get size() {
@@ -134,6 +138,7 @@ class MarkerFeed {
 		this.deepseaIds = null; // wipe kills the event with the map — no close line
 		this.deepseaMarker = null;
 		this.pendingLoot = []; // the crate/heli those timers belonged to is gone
+		this.heliDown = null; // that wreck was on the old map
 	}
 
 	// Arm a delayed announcement. One per kind: calling a rig again (or a second
@@ -314,12 +319,17 @@ class MarkerFeed {
 			this.heliMarker = null;
 			this.heliLeft = Date.now();
 			this.emit({ kind: "heli-down", marker: gone });
-			// Crates only exist if it was SHOT DOWN. A heli that timed out flies
-			// off the map edge and despawns whole — nothing to loot. Same test
-			// (and same unknown-mapSize default: "it was killed") the subscribers
-			// use to word the down message, so the two lines can't contradict.
-			if (!(this.mapSize && isOffMap(gone, this.mapSize))) {
+			// Crates (and a crash site) only exist if it was SHOT DOWN. A heli
+			// that timed out flies off the map edge and despawns whole — nothing
+			// to loot, nothing on the ground. Same test (and same unknown-mapSize
+			// default: "it was killed") the subscribers use to word the down
+			// message, so the two can't contradict each other.
+			const despawned = !!(this.mapSize && isOffMap(gone, this.mapSize));
+			if (!despawned) {
 				this.scheduleLoot("heli-lootable", MarkerFeed.HELI_CRATE_BURN_MS);
+				// Where it fell. The marker is gone from Rust's own map the
+				// instant it dies, so this is the only record of the spot.
+				this.heliDown = { x: gone.x, y: gone.y, at: Date.now() };
 			}
 		}
 		if (this.cargoMarker && !this.markerIds.has(this.cargoMarker.id)) {

@@ -30,7 +30,13 @@ import {
   monumentName,
   UNDERWATER_LAB_NAME,
 } from "../utils/monumentNames";
-import { duskNote, fmtGameClock, gameHourNow, positionLabel } from "../utils/mapMath";
+import {
+  duskNote,
+  fmtDuration,
+  fmtGameClock,
+  gameHourNow,
+  positionLabel,
+} from "../utils/mapMath";
 
 // Per-server live view, rebuilt to the design handoff (scratchpad
 // dashboard-design/design_handoff_rustbot_dashboard): scoped .lv-* skin
@@ -41,6 +47,11 @@ import { duskNote, fmtGameClock, gameHourNow, positionLabel } from "../utils/map
 
 const MAP_RETRY_MS = 5000;
 const STALE_AFTER_MS = 10000;
+// How long a heli crash site stays on the map after the kill. Long enough to
+// walk there and clear it; the crates are gone well before it lapses.
+const CRASH_SHOWN_MS = 10 * 60 * 1000;
+// Matches MarkerFeed.HELI_CRATE_BURN_MS — the same fire the bot announces.
+const HELI_BURN_MS = 5 * 60 * 1000;
 
 // The one panel slot top-left over the map: sell orders for one clicked vendy
 // (ids.length 1) or a whole clicked stack, or a clicked group's member editor.
@@ -238,6 +249,27 @@ const ServerDashboard = () => {
           kind: "event-heli",
           label: "HELI",
           title: `Patrol Helicopter${at(snapshot.events.heli.active)}`,
+        });
+      }
+      // Crash site of a downed heli: Rust removes the marker the moment it
+      // dies, so the wreck is only findable if we hold the spot ourselves.
+      // Ages out CRASH_SHOWN_MS after the kill — by then the crates are long
+      // looted or despawned.
+      // snapshot.now, not the `now` further down: this memo runs above that
+      // declaration, and every push carries its own clock anyway.
+      const crash = snapshot.events?.heli.crash ?? null;
+      if (crash && snapshot.now - crash.at < CRASH_SHOWN_MS) {
+        const since = snapshot.now - crash.at;
+        events.push({
+          id: "crash",
+          world: { x: crash.x, y: crash.y },
+          kind: "event-crash",
+          label: "CRASH",
+          title:
+            `Heli went down${at(crash)} · ${fmtDuration(since)} ago — ` +
+            (since < HELI_BURN_MS
+              ? `crates still burning (${fmtDuration(HELI_BURN_MS - since)} left)`
+              : "crates lootable"),
         });
       }
       if (snapshot.events?.cargo.active) {
