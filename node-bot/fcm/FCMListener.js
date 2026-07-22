@@ -9,15 +9,38 @@ class FCMListener {
 		this.botmanager.setFCMListener(this);
 	}
 
+	// The library reconnects dropped sockets itself, but SILENTLY: 0.0.3 emits
+	// 'connect'/'disconnect' and never the 'ON_ERROR' this used to listen for, so
+	// that handler was dead code and a listener could sit unreachable for days with
+	// nothing in the log but the "listening" line from boot. Every transition is a
+	// line now, and `rpmLive` is what the heartbeat reports and what lets an "on"
+	// re-push rebuild a dead client instead of seeing an object and calling it fine.
 	async startListener(androidId, securityToken, userId) {
 		const client = new PushReceiverClient(androidId, securityToken, []);
+		client.rpmUserId = userId;
+		client.rpmLive = false;
+		client.rpmConnects = 0;
+		// Kept so a dead client can be rebuilt without a round-trip to the backend.
+		client.rpmCreds = { androidId, securityToken };
 
-		client.on("ON_DATA_RECEIVED", (data) => {
-			this.handleFCMEvents(data, userId);
+		client.on("connect", () => {
+			client.rpmLive = true;
+			client.rpmConnects += 1;
+			// Every login clears the persistent-id list (we pass none), so Google
+			// replays whatever it buffered while we were gone. Duplicate pairing
+			// lines in team chat right after a reconnect are that replay, NOT a
+			// second pairing — worth saying in the log so nobody chases it again.
+			log.info(
+				`push connected (user ${userId}, connection #${client.rpmConnects})` +
+					(client.rpmConnects > 1 ? " - buffered pushes may replay" : ""),
+			);
 		});
 
-		client.on("ON_ERROR", (err) => {
-			log.warn(`push connection error (user ${userId}):`, err && err.message);
+		client.on("disconnect", () => {
+			client.rpmLive = false;
+			log.warn(
+				`push DISCONNECTED (user ${userId}) - pairings and alarms queue at Google until it reconnects`,
+			);
 		});
 
 		await client.connect();
@@ -29,8 +52,18 @@ class FCMListener {
 		const appDataMap = Object.fromEntries(
 			data.appData.map((item) => [item.key, item.value]),
 		);
+		const channel = appDataMap["gcm.notification.android_channel_id"];
 
-		switch (appDataMap["gcm.notification.android_channel_id"]) {
+		// EVERY arrival is logged before any routing decision. The 2026-07-22 pairing
+		// hunt cost hours precisely because this line didn't exist: "the alarm never
+		// arrived" and "the alarm arrived and we dropped it" are the same silence from
+		// the outside, and the chat log can only ever show the pairings that worked.
+		log.info(
+			`push received (user ${userId}) channel=${channel || "none"} ` +
+				`title=${JSON.stringify(appDataMap["title"] || "")}`,
+		);
+
+		switch (channel) {
 			case "pairing":
 				this.pairingAction(userId, appDataMap);
 				break;
@@ -38,6 +71,9 @@ class FCMListener {
 				this.handleAlarmNotification(userId, appDataMap);
 				break;
 			default:
+				log.warn(
+					`push IGNORED (user ${userId}): no handler for channel ${channel || "none"}`,
+				);
 				break;
 		}
 	}
@@ -57,9 +93,22 @@ class FCMListener {
 			return;
 		}
 
+		const where = `${body.ip}:${body.port}`;
 		if (body.entityId) {
+			log.info(
+				`pairing -> ENTITY (user ${userId}) entityId=${body.entityId} ` +
+					`type=${body.entityType ?? "?"} name=${JSON.stringify(body.entityName ?? "")} server=${where}`,
+			);
 			this.botmanager.handleEntityPairing(body, userId);
 		} else {
+			// The body keys go in the line on purpose. If Facepunch ever renames or
+			// drops entityId, every device pairing silently lands HERE and reads as a
+			// server re-pair — the bot restarts, no device message appears, and the
+			// only visible difference from a lost push is this list.
+			log.info(
+				`pairing -> SERVER (user ${userId}) server=${where} playerId=${body.playerId} ` +
+					`(no entityId; body keys: ${Object.keys(body).join(",")})`,
+			);
 			this.botmanager.addBotFromFCM(
 				body.ip,
 				body.port,
@@ -78,6 +127,10 @@ class FCMListener {
 			log.warn("alarm body unparsable:", err.message);
 			return;
 		}
+		log.info(
+			`alarm (user ${userId}) server=${bodyJson.ip}:${bodyJson.port} ` +
+				`title=${JSON.stringify(appDataMap["title"] || "")}`,
+		);
 		this.botmanager.sendAlarm(
 			appDataMap["title"],
 			appDataMap["message"],

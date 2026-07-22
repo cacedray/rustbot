@@ -97,7 +97,9 @@ public class RustPlusService {
         botRepository.save(bot);
         cacheService.addRunningBot(bot.getId());
 
-        restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
+        log.info("new bot {} created from pairing: {}:{} owner {}",
+                bot.getId(), bot.getIp(), bot.getPort(), ownerName);
+        restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=fcm", bot, String.class);
 
         setServerName(bot.getId());
     }
@@ -115,12 +117,14 @@ public class RustPlusService {
                         && Objects.equals(b.getPort(), incoming.getPort()))
                 .findFirst()
                 .map(existing -> {
+                    log.info("re-pairing of {}:{} refreshes existing bot {} (owner {})",
+                            incoming.getIp(), incoming.getPort(), existing.getId(), ownerId);
                     existing.setSteam(incoming.getSteam());
                     existing.setToken(incoming.getToken());
                     existing.setRunning(true);
                     botRepository.save(existing);
                     cacheService.addRunningBot(existing.getId());
-                    restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", existing, String.class);
+                    restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=fcm", existing, String.class);
                     return true;
                 })
                 .orElse(false);
@@ -175,7 +179,13 @@ public class RustPlusService {
 
     public ResponseEntity<?> startBot(Authentication auth, String botId) {
         return hasBotAccessNew(auth, botId).map(bot -> {
-            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
+            // origin rides along so the node-bot log can name the cause of a start.
+            // Every start looks the same in team chat ("Rustbot started!"), and telling
+            // a dashboard press from an arriving pairing is exactly what a pairing
+            // investigation needs first.
+            log.info("start bot {} requested via UI by {}", botId,
+                    ((UsrDetails) auth.getPrincipal()).getUsername());
+            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=ui", bot, String.class);
             cacheService.addRunningBot(botId);
             // Persist desired-running so the set survives a backend restart (#8).
             bot.setRunning(true);
@@ -187,7 +197,8 @@ public class RustPlusService {
     //For starting cached bots on bot manager restart
     public void startBot(String botId) {
         botRepository.findById(botId).ifPresent(bot -> {
-            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start", bot, String.class);
+            log.info("restoring bot {} ({}) after node-bot reconnect", botId, bot.getIp());
+            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=restore", bot, String.class);
         });
     }
 

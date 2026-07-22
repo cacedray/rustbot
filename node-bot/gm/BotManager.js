@@ -49,6 +49,12 @@ class BotManager {
 			feeds,
 			timers,
 			fcm: Object.keys(this.fcmConnections).length,
+			// Counted separately because they used to be assumed equal: `fcm` is how
+			// many listeners we THINK we have, `fcmLive` is how many hold a connected
+			// socket. A heartbeat reading fcm=3 fcmLive=0 is the line that would have
+			// ended the 2026-07-22 hunt in seconds.
+			fcmLive: Object.values(this.fcmConnections).filter((c) => c && c.rpmLive)
+				.length,
 		};
 	}
 
@@ -153,7 +159,15 @@ class BotManager {
 	// forever — every event/announcement sent N times (the server dedupes the copies,
 	// which reads as "messages get refused"), Discord mirrored N times, and
 	// BattleMetrics polled N times over (which got this host IP-banned).
-	startServer(botId, serverIp, serverPort, steam, token, discordChannelId, teamTimesEnabled, lastTeamOnlineAt) {
+	// `origin` says WHY this start happened — "ui" (dashboard/admin button), "fcm"
+	// (a server pairing arrived), "restore" (backend re-pushing running bots after a
+	// reconnect) or "unknown" from an older caller. It exists because every start
+	// looks identical from outside: one "Rustbot started!" line in team chat, and no
+	// way to tell a user pressing Start from a pairing landing. Working out which of
+	// the two happened on 2026-07-22 took a full forensic pass over Mongo and still
+	// ended ambiguous.
+	startServer(botId, serverIp, serverPort, steam, token, discordChannelId, teamTimesEnabled, lastTeamOnlineAt, origin) {
+		const why = origin || "unknown";
 		const existing = this.runningServers[botId];
 		if (existing) {
 			// Re-pairing the same server issues fresh credentials (new playerToken):
@@ -164,7 +178,9 @@ class BotManager {
 				String(existing.playerId) !== String(steam) ||
 				String(existing.playerToken) !== String(token);
 			if (!credsChanged) {
-				log.info(`bot ${botId} already running - keeping existing instance`);
+				log.info(
+					`bot ${botId} start (origin=${why}) - already running with the same credentials, keeping existing instance`,
+				);
 				if (discordChannelId) existing.setDiscordChannel(discordChannelId);
 				// The doc is authoritative for the persisted toggle (every in-chat
 				// flip is pushed there) — re-apply so a failed persist can't drift.
@@ -178,9 +194,18 @@ class BotManager {
 				this.sendStatusUpdate();
 				return;
 			}
-			log.info(`bot ${botId} re-paired - restarting with fresh credentials`);
+			// The rebuild is the one moment this bot cannot receive an FCM event: it is
+			// out of runningServers between stop() and the assignment below, so a device
+			// pairing landing in this window is dropped by botForFCMEvent. Say so, since
+			// pairing a server and pairing its devices happen seconds apart in practice.
+			log.info(
+				`bot ${botId} start (origin=${why}) - credentials changed, tearing down and rebuilding ` +
+					`(FCM events for this bot are dropped until it is back)`,
+			);
 			if (!discordChannelId) discordChannelId = existing.discordChannel;
 			existing.stop();
+		} else {
+			log.info(`bot ${botId} start (origin=${why}) - fresh instance`);
 		}
 		this.runningServers[botId] = new RustPlusBot(
 			botId,
@@ -312,10 +337,21 @@ class BotManager {
 	// did exactly that; they remain the fallback when `desired` is omitted).
 	// Returns the resulting state: true = listening.
 	async fcmListen(androidId, securityToken, userId, desired) {
-		const running = !!this.fcmConnections[userId];
+		const existing = this.fcmConnections[userId];
+		const running = !!existing;
 
 		if (desired === "on") {
-			if (running) return true;
+			// "A client object exists" is not "a listener works". Holding a client whose
+			// socket is dead used to make every later "on" a no-op — the backend re-pushes
+			// the desired state on each reconnect, and that re-push could never heal
+			// anything, so a dead listener stayed dead until a relink or a redeploy.
+			if (running && existing.rpmLive !== false) return true;
+			if (running) {
+				log.warn(
+					`fcm listener for user ${userId} is present but DISCONNECTED - rebuilding it`,
+				);
+				this.stopFCMConnection(userId);
+			}
 			return this.startFCMConnection(androidId, securityToken, userId);
 		}
 		if (desired === "off") {
@@ -342,11 +378,16 @@ class BotManager {
 	}
 
 	stopFCMConnection(userId) {
+		log.info(`stopping fcm listener for user ${userId}`);
 		this.fcmConnections[userId].destroy();
 		delete this.fcmConnections[userId];
 	}
 
 	addBotFromFCM(serverIp, serverPort, steam, token, userId) {
+		log.info(
+			`server pairing -> backend: ${serverIp}:${serverPort} for user ${userId} ` +
+				`(creates the bot, or refreshes+restarts an existing one)`,
+		);
 		this.rest.addBotFromFCM(serverIp, serverPort, steam, token, userId);
 	}
 
@@ -591,19 +632,41 @@ class BotManager {
 	// by the game server's ip + the owning user. Logs instead of crashing when the
 	// bot isn't running — before this, an alarm for a stopped bot threw on
 	// `undefined.sendTeamMessage` inside an uncaught promise.
+	//
+	// The two ways this drops an event used to share one message, which made them
+	// indistinguishable in hindsight: "no bot doc matches this ip" is a DATA problem
+	// (missing/duplicate doc — the backend lookup matches on ip alone), while "bot
+	// isn't running" is a STATE problem the owner fixes by starting it. Both are
+	// silent in team chat, so the log is the only place they can be told apart.
 	botForFCMEvent(kind, bodyJson, userId) {
 		return this.rest
 			.getBotIdbyServerIpAndUserId(bodyJson, userId)
 			.then((botId) => {
-				const bot = botId ? this.runningServers[botId] : null;
-				if (!bot) {
-					log.warn(`${kind} for a bot that isn't running (botId: ${botId})`);
+				if (!botId) {
+					log.warn(
+						`${kind} DROPPED: no bot of user ${userId} matches ip ${bodyJson.ip} ` +
+							`(backend lookup is by ip only - missing bot doc, or the doc holds a different ip)`,
+					);
 					return null;
 				}
+				const bot = this.runningServers[botId];
+				if (!bot) {
+					log.warn(
+						`${kind} DROPPED: bot ${botId} (ip ${bodyJson.ip}, user ${userId}) is not running - ` +
+							`start it to receive pairings and alarms`,
+					);
+					return null;
+				}
+				log.info(
+					`${kind} routed to bot ${botId} (ip ${bodyJson.ip}, user ${userId})`,
+				);
 				return bot;
 			})
 			.catch((err) => {
-				log.warn(`${kind} routing failed:`, err.message);
+				log.warn(
+					`${kind} DROPPED: routing lookup failed for ip ${bodyJson.ip}, user ${userId}:`,
+					err.message,
+				);
 				return null;
 			});
 	}

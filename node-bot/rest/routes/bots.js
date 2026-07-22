@@ -43,6 +43,9 @@ module.exports = function (botManager) {
 				discordChannelId,
 				teamTimesEnabled,
 				lastTeamOnlineAt,
+				// Why the backend is starting this bot: ?origin=ui|fcm|restore.
+				// Absent (older backend) logs as "unknown" rather than guessing.
+				req.query.origin,
 			);
 			//TODO: MAKE THIS PROPER: IF A RUSTBOT STARTED AND IS CONNECT RETURN SUCCESS OTHERWISE CALL ERR
 			res.json({ success: true });

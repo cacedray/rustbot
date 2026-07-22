@@ -76,7 +76,8 @@ setInterval(() => {
 	const rssMb = Math.round(process.memoryUsage().rss / 1024 / 1024);
 	log.info(
 		`health bots=${h.bots} connected=${h.connected} down=${h.down} ` +
-			`trackers=${h.trackers} feeds=${h.feeds} timers=${h.timers} fcm=${h.fcm} ` +
+			`trackers=${h.trackers} feeds=${h.feeds} timers=${h.timers} ` +
+			`fcm=${h.fcmLive}/${h.fcm} ` +
 			`rss=${rssMb}MB uptime=${Math.floor(process.uptime())}s`,
 	);
 }, HEARTBEAT_MS).unref();
