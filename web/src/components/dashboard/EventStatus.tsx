@@ -67,8 +67,8 @@ const EventStatus: React.FC<EventStatusProps> = ({ events, mapSize, now }) => {
     calledRow("Large Oil crate", events.largeOil.lastCalled, now),
     calledRow("Small Oil crate", events.smallOil.lastCalled, now),
     events.deepsea.open
-      ? { label: "Deepsea labs", detail: `open${grid(events.deepsea.marker)}`, state: "active", time: "LIVE" }
-      : { label: "Deepsea labs", detail: "closed", state: "never", time: "—" },
+      ? { label: "Deepsea", detail: `open${grid(events.deepsea.marker)}`, state: "active", time: "LIVE" }
+      : { label: "Deepsea", detail: "closed", state: "never", time: "—" },
   ];
 
   return (

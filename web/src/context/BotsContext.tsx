@@ -1,4 +1,4 @@
-import { useState, createContext, useContext } from 'react';
+import { useState, useCallback, createContext, useContext } from 'react';
 import { BotFormData, BotData, TOKEN } from '../types';
 import {
   addBot as addBotService,
@@ -14,6 +14,10 @@ import {
 
 type BotsContextType = {
   bots: BotData[];
+  /** Has a server list arrived at all yet? "[]" means empty, not "not asked". */
+  botsLoaded: boolean;
+  /** Adopt a fresh list (websocket push / login payload) and mark it loaded. */
+  applyBotList: (bots: BotData[]) => void;
   loading: boolean;
   settingsState: SettingsState;
   error: string | null;
@@ -40,10 +44,19 @@ type SettingsState = BotData | null;
 
 export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [bots, setBots] = useState<BotData[]>([]);
+  const [botsLoaded, setBotsLoaded] = useState<boolean>(false);
   const [settingsState, setSettingsState] = useState<SettingsState>(null);
   const [systemStatus, setSystemStatus] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The list lives here, above the router, so it survives page navigation —
+  // pages read it, they don't re-seed it. Stable identity: it is handed to
+  // initWebSocket, which adopts the newest callback on every call.
+  const applyBotList = useCallback((list: BotData[]) => {
+    setBots(list);
+    setBotsLoaded(true);
+  }, []);
 
   const addBot = async (bot: BotFormData, token: TOKEN) => {
     setLoading(true);
@@ -92,7 +105,7 @@ export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   return (
     <BotsContext.Provider value={{
-      bots, loading, settingsState, error, systemStatus,
+      bots, botsLoaded, applyBotList, loading, settingsState, error, systemStatus,
       setSettingsState, addBot, removeBot, toggleBot, setBots, removeUser, addUser, setSystemStatus, uploadJson, savedJson, startListen, getFcmState
     }}>
       {children}

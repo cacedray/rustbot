@@ -110,7 +110,7 @@ const identSub = (
 const ServerDashboard = () => {
   const { botId } = useParams<{ botId: string }>();
   const { token } = useAuth();
-  const { bots, setBots } = useBots();
+  const { bots, applyBotList, toggleBot } = useBots();
   const navigate = useNavigate();
 
   const [push, setPush] = useState<DashboardPush | null>(null);
@@ -121,6 +121,7 @@ const ServerDashboard = () => {
   const [layerPrefs, setLayerPrefs] = useState<LayerPrefs>(loadLayerPrefs);
   const [mapPanel, setMapPanel] = useState<MapPanel>(null);
   const [placing, setPlacing] = useState(false);
+  const [powerBusy, setPowerBusy] = useState(false);
   const prevTeamRef = useRef<Map<string, TeamSample>>(new Map());
   const [, forceTick] = useState(0);
 
@@ -128,7 +129,7 @@ const ServerDashboard = () => {
   // second-monitor tabs where the Dashboard page never mounted.
   useEffect(() => {
     if (!botId || !token) return;
-    initWebSocket(setBots, token);
+    initWebSocket(applyBotList, token);
     subscribeDashboard(botId, (msg) => {
       if (msg.error === "forbidden") {
         navigate("/dashboard", { replace: true });
@@ -354,6 +355,17 @@ const ServerDashboard = () => {
 
   const bot = bots.find((b) => b.botId === botId);
   const serverName = snapshot?.server?.name || bot?.serverName || "Server";
+
+  // Power lives here too, so a stopped server can be brought up without a trip
+  // back to the list. Same call the list's switch makes: toggleBot flips the
+  // shared list optimistically and the next ws push confirms it. Disabled
+  // until the list arrives — we'd be guessing at the current state otherwise.
+  const togglePower = async () => {
+    if (!bot) return;
+    setPowerBusy(true);
+    await toggleBot(bot, token);
+    setPowerBusy(false);
+  };
   const now = snapshot?.now ?? Date.now();
   const mapSize = snapshot?.server?.mapSize ?? meta?.mapSize ?? null;
   const stale = lastPushAt !== null && Date.now() - lastPushAt > STALE_AFTER_MS;
@@ -365,7 +377,7 @@ const ServerDashboard = () => {
       : push.error === "node-unreachable"
         ? "bot service unreachable"
         : push.error === "bot-offline"
-          ? "bot is not running — start it from the dashboard"
+          ? "bot is not running — hit Start bot up top"
           : null;
 
   const socket = !push
@@ -457,9 +469,25 @@ const ServerDashboard = () => {
           </div>
         }
         actions={
-          <button className="ghost-btn" onClick={() => navigate("/dashboard")}>
-            Dashboard
-          </button>
+          <>
+            <button
+              className={`ghost-btn${bot?.running ? " danger" : ""}`}
+              disabled={!bot || powerBusy}
+              onClick={togglePower}
+              title={
+                bot
+                  ? bot.running
+                    ? "Stop this bot"
+                    : "Start this bot"
+                  : "waiting for the server list…"
+              }
+            >
+              {powerBusy ? "…" : bot?.running ? "Stop bot" : "Start bot"}
+            </button>
+            <button className="ghost-btn" onClick={() => navigate("/dashboard")}>
+              Dashboard
+            </button>
+          </>
         }
       />
 

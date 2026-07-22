@@ -7,6 +7,9 @@ import { useAuth } from '../context/AuthContext';
 interface BotTableProps {
     title: string;
     bots: BotData[];
+    /** False until a server list has actually arrived — "no bots" is a claim,
+     *  and making it before the websocket answers is a lie. */
+    loaded: boolean;
     toggleBot: (bot: BotData, token: TOKEN) => void;
     botSystemOn: boolean;
     onOpenSettings: (bot: BotData) => void;
@@ -24,7 +27,7 @@ const SettingsIcon: React.FC<{ onClick: () => void }> = ({ onClick }) => (
     </button>
 );
 
-const BotTable: React.FC<BotTableProps> = ({ title, bots, toggleBot, botSystemOn, onOpenSettings, emptyMessage, showOwner = true, showSettings = true }) => {
+const BotTable: React.FC<BotTableProps> = ({ title, bots, loaded, toggleBot, botSystemOn, onOpenSettings, emptyMessage, showOwner = true, showSettings = true }) => {
     const { token } = useAuth();
     const navigate = useNavigate();
 
@@ -39,7 +42,7 @@ const BotTable: React.FC<BotTableProps> = ({ title, bots, toggleBot, botSystemOn
                 </span>
             </div>
             {bots.length === 0 ? (
-                <p className="empty-note">{emptyMessage}</p>
+                <p className="empty-note">{loaded ? emptyMessage : 'loading your servers…'}</p>
             ) : (
                     <table className="data-table bot-table">
                         <thead>
@@ -58,7 +61,15 @@ const BotTable: React.FC<BotTableProps> = ({ title, bots, toggleBot, botSystemOn
                                 return (
                                     <tr key={bot.botId} className={`bot-row${isOn ? ' running' : ''}`}>
                                         <td className="bt-name">
-                                            {bot.serverName}
+                                            {/* The name is the way in — same destination as the Map button. */}
+                                            <button
+                                                type="button"
+                                                className="link-btn"
+                                                title="Open the live server map"
+                                                onClick={() => navigate(`/servers/${bot.botId}`)}
+                                            >
+                                                {bot.serverName}
+                                            </button>
                                             {bot.serverIp && (<span className="bot-info-icon" title={`IP: ${bot.serverIp}`}>?</span>)}
                                         </td>
                                         {showOwner && <td className="bt-owner">{bot.ownerName || 'Unknown'}</td>}

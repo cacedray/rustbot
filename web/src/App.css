@@ -207,6 +207,10 @@
 
 .ghost-btn:disabled { opacity: 0.5; cursor: default; }
 
+/* Stopping a running bot is the one ghost action that should give you pause. */
+.ghost-btn.danger { color: var(--danger-bright); border-color: var(--border-danger); }
+.ghost-btn.danger:hover:not(:disabled) { color: var(--danger-bright); border-color: var(--danger); }
+
 .ghost-btn svg { display: block; }
 
 /* ---------- Panel shell ----------
@@ -1136,8 +1140,9 @@
   font-size: var(--fs-xs);
 }
 
-/* Bot name in the admin list — opens the per-bot chat log page. */
-.admin-botlink {
+/* A table cell that navigates: the bot name in the admin list (→ its chat log)
+   and in the dashboard (→ its live map). Underline stays faint until hover. */
+.link-btn {
   background: none;
   border: none;
   padding: 0;
@@ -1145,13 +1150,14 @@
   font-size: var(--fs-base);
   font-weight: 500;
   color: var(--text-primary);
+  text-align: left;
   cursor: pointer;
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
 }
 
-.admin-botlink:hover { text-decoration-color: var(--text-secondary); }
+.link-btn:hover { text-decoration-color: var(--text-secondary); }
 
 /* Per-bot chat log (AdminBotLog) */
 .admin-log-wrap {

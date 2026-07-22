@@ -16,6 +16,10 @@ const SYSTEM_ADMIN_PERMISSION = "admin";
 
 interface AuthContextType {
   isAuthenticated: boolean;
+  /** True until the saved session has been read back from localStorage.
+   *  Guards routing: without it a reload renders one frame as "logged out"
+   *  and ProtectedRoute bounces the deep link (see components/ProtectedRoute). */
+  restoring: boolean;
   token: TOKEN;
   user: string | null;
   permissions: string[];
@@ -31,6 +35,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isAuthenticated, setAuthenticated] = useState(false);
+  const [restoring, setRestoring] = useState(true);
   const [token, setToken] = useState<TOKEN>(null);
   const [user, setUser] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
@@ -90,11 +95,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
 };
 
+  // Restore the session BEFORE anything routes. Nothing that depends on
+  // isAuthenticated may render until restoring flips false, or a reload on
+  // /servers/:id or /admin is judged logged-out and redirected away.
   useEffect(() => {
     const savedToken = localStorage.getItem("authToken");
     const savedUsername = localStorage.getItem("userName");
     if (!savedUsername || !savedToken || isTokenExpired(savedToken)) {
       logout()
+      setRestoring(false);
       return;
     }
 
@@ -106,6 +115,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       setPermissions([]);
     }
+    setRestoring(false);
 
   }, []);
 
@@ -113,7 +123,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isSystemAdmin = permissions.includes(SYSTEM_ADMIN_PERMISSION);
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, token, user, permissions, isAdmin, isSystemAdmin, getBotsFromLogin, login, register, logout }}>
+    <AuthContext.Provider value={{ isAuthenticated, restoring, token, user, permissions, isAdmin, isSystemAdmin, getBotsFromLogin, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

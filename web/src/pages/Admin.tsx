@@ -298,7 +298,7 @@ const Admin = () => {
                     <td>
                       {/* Opens the bot's chat transcript (one level deeper). */}
                       <button
-                        className="admin-botlink"
+                        className="link-btn"
                         onClick={() => navigate(`/admin/bots/${bot.id}`)}
                       >
                         {bot.name || "(unnamed)"}

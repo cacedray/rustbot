@@ -10,12 +10,19 @@ import { useEffect, useMemo } from 'react';
 const STATUS_POLL_MS = 5000;
 
 const Dashboard = () => {
-  const { bots, toggleBot, setSettingsState, setBots, setSystemStatus, systemStatus } = useBots();
+  const { bots, botsLoaded, applyBotList, toggleBot, setSettingsState, setSystemStatus, systemStatus } = useBots();
   const { token, getBotsFromLogin } = useAuth();
 
   useEffect(() => {
-    setBots(getBotsFromLogin());
-    initWebSocket(setBots, token);
+    // Only seed from the login payload when it HAS something: coming back here
+    // (browser Back, or after a reload that landed on another page) the list
+    // already lives in the context, and the login bots are long gone with the
+    // page. Overwriting with [] is what used to blank the dashboard.
+    const fromLogin = getBotsFromLogin();
+    if (fromLogin.length > 0) applyBotList(fromLogin);
+    // The backend pushes the full list to every session on connect, so a
+    // reload refills this on its own.
+    initWebSocket(applyBotList, token);
 
     // The status sign reflects whether the node-bot runtime is up. Poll it on an
     // interval so it stays steady (decoupled from the bot-list websocket).
@@ -49,6 +56,7 @@ const Dashboard = () => {
         <BotTable
           title="My bots"
           bots={ownedBots}
+          loaded={botsLoaded}
           toggleBot={toggleBot}
           onOpenSettings={setSettingsState}
           botSystemOn={systemStatus}
@@ -59,6 +67,7 @@ const Dashboard = () => {
         <BotTable
           title="Shared with me"
           bots={sharedBots}
+          loaded={botsLoaded}
           toggleBot={toggleBot}
           onOpenSettings={setSettingsState}
           botSystemOn={systemStatus}

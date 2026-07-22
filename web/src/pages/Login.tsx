@@ -12,7 +12,7 @@ const Login: React.FC = () => {
   const [authCode, setAuthCode] = useState('');
   const [errorMessage, setError] = useState('');
 
-  const { isAuthenticated, login, register } = useAuth();
+  const { isAuthenticated, restoring, login, register } = useAuth();
   const navigate = useNavigate();
 
   const doLogin = async () => {
@@ -52,6 +52,9 @@ const Login: React.FC = () => {
       setLoading(false);
     }
   };
+
+  // Don't flash the form at someone who is already signed in and just hit F5.
+  if (restoring) return null;
 
   return (
     <div className='content login-page'>
