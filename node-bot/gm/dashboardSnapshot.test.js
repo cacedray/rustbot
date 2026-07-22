@@ -405,3 +405,23 @@ test("mapMetaOf is null until feed.map and serverInfo both exist", () => {
 		monuments: [{ token: "airfield_display_name", x: 100, y: 200 }],
 	});
 });
+
+test("device groups ride the snapshot with the GROUP's own state", () => {
+	const snap = buildDashboardSnapshot(
+		{
+			deviceGroupsCache: {
+				base: { devices: [1, 2, 3], on: true },
+				lights: { devices: [], on: false }, // created, nothing added yet
+			},
+		},
+		NOW,
+	);
+	assert.deepEqual(snap.deviceGroups, [
+		{ name: "base", on: true, size: 3 },
+		{ name: "lights", on: false, size: 0 },
+	]);
+});
+
+test("device groups are null until the cache first fills", () => {
+	assert.equal(buildDashboardSnapshot({ botId: "b1" }, NOW).deviceGroups, null);
+});

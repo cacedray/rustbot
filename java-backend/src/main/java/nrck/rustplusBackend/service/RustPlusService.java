@@ -565,6 +565,24 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
+    // Same, for a device group (!newgroup/!gadd): node sets every member to the
+    // group's new state in one pass, so this stays a thin passthrough.
+    public ResponseEntity<String> dashboardToggleGroup(Authentication auth, String botId, String groupName, boolean value) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            try {
+                String body = restTemplate.postForObject(
+                        botConfig.REST_URL() + "/bots/toggleGroup",
+                        Map.of("botId", botId, "groupName", groupName, "value", value),
+                        String.class);
+                return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
+            } catch (Exception e) {
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"node-bot unreachable\"}");
+            }
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
     // Web dashboard chat input → node-bot: "!commands" dispatch like Discord
     // input, plain text relays into team chat as "<user>: <text>". The sender
     // is ALWAYS the authenticated username — never client-supplied.

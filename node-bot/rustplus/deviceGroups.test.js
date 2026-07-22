@@ -5,6 +5,7 @@ const {
 	classifyGroupCreate,
 	classifyGroupAdd,
 	classifyGroupToggle,
+	classifyGroupSet,
 } = require("./deviceGroups.js");
 
 const devices = { 100: "door", 200: "Heli Lights", 300: "pump" };
@@ -69,4 +70,34 @@ test("findGroupByName: exact beats case-insensitive; null maps are safe", () => 
 	assert.equal(findGroupByName(groups, "base").name, "base");
 	assert.equal(findGroupByName(groups, "BASE").name, "Base");
 	assert.equal(findGroupByName(null, "x"), null);
+});
+
+// --- dashboard group toggle: explicit target, not a flip ---
+
+test("classifyGroupSet drives to the state asked for, however the group sits", () => {
+	const groups = { base: { devices: [1, 2], on: true } };
+	// Already on, asked for on: still "ok", still SETS members (that's what
+	// converges a group whose switches drifted apart) — but does NOT invert.
+	const same = classifyGroupSet(groups, "base", true);
+	assert.equal(same.kind, "ok");
+	assert.equal(same.newState, true);
+	assert.deepEqual(same.groups.base, { devices: [1, 2], on: true });
+
+	const off = classifyGroupSet(groups, "base", false);
+	assert.equal(off.newState, false);
+	assert.deepEqual(off.members, [1, 2]);
+	assert.equal(groups.base.on, true, "input is not mutated");
+});
+
+test("classifyGroupSet rejects the same cases as the toggle", () => {
+	assert.equal(classifyGroupSet({}, "nope", true).kind, "no-group");
+	const empty = classifyGroupSet({ base: { devices: [], on: false } }, "base", true);
+	assert.equal(empty.kind, "empty");
+});
+
+test("classifyGroupToggle still flips, and matches set() on the result", () => {
+	const groups = { base: { devices: [7], on: false } };
+	const flipped = classifyGroupToggle(groups, "base");
+	assert.equal(flipped.newState, true);
+	assert.deepEqual(flipped, classifyGroupSet(groups, "base", true));
 });

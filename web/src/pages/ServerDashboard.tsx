@@ -460,6 +460,7 @@ const ServerDashboard = () => {
               </div>
               <SmartSwitches
                 switches={snapshot?.switches ?? null}
+                groups={snapshot?.deviceGroups ?? null}
                 botId={botId}
                 token={token}
                 disabled={actionsDisabled}

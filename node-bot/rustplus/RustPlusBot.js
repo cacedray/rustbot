@@ -31,6 +31,7 @@ const {
 	classifyGroupRemove,
 	classifyGroupDelete,
 	classifyGroupToggle,
+	classifyGroupSet,
 } = require("./deviceGroups.js");
 const { RecentMessages } = require("./recentMessages.js");
 const { shouldSend } = require("./outboundGate.js");
@@ -127,6 +128,7 @@ class RustPlusBot {
 	gameTimeInflight = false;
 	deviceStates = null; // scanDevices() result: [{id,name,payload,type,notFound}]
 	deviceStatesFetchedAt = 0;
+	deviceGroupsCache = null; // backend groups map, for the dashboard's sync snapshot
 	deviceScanInflight = false;
 
 	constructor(
@@ -1964,7 +1966,47 @@ class RustPlusBot {
 					this.deviceScanInflight = false;
 					this.deviceStatesFetchedAt = Date.now();
 				});
+			// Groups ride the same interval. This is a BACKEND read, not a Rust+
+			// call — it costs nothing against the game's token bucket, and the
+			// dashboard needs them in memory because the snapshot is sync.
+			this.fetchDeviceGroups().then((groups) => {
+				if (groups !== undefined) this.deviceGroupsCache = groups;
+			});
 		}
+	}
+
+	// Web dashboard group toggle — silent, same contract as the switch one
+	// above. The group owns the state: it's persisted FIRST (so the flip sticks
+	// even when a member is unpowered/unreachable) and every member is then SET
+	// to it, never flipped individually — that's what makes a mixed group
+	// converge, exactly like !t does in game.
+	async setGroupValueFromWeb(groupName, value) {
+		if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
+			return false;
+		}
+		const groups = await this.fetchDeviceGroups();
+		if (groups === undefined) return false;
+		const verdict = classifyGroupSet(groups, groupName, value);
+		if (verdict.kind !== "ok") return false;
+		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
+		if (!saved) return false;
+		this.deviceGroupsCache = verdict.groups; // next push confirms without a refetch
+		await Promise.all(
+			verdict.members.map((id) =>
+				this.rpRequest((cb) =>
+					this.rustplus.setEntityValue(id, verdict.newState, cb),
+				),
+			),
+		);
+		// Member switches now read the new state; keep the switch rows in step
+		// instead of showing stale values until the next 60s scan.
+		if (this.deviceStates) {
+			for (const id of verdict.members) {
+				const dev = this.deviceStates.find((d) => String(d.id) === String(id));
+				if (dev && dev.payload) dev.payload.value = verdict.newState;
+			}
+		}
+		return true;
 	}
 
 	// Web dashboard switch toggle — silent (no team-chat line, unlike !toggle).

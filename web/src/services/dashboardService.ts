@@ -151,6 +151,14 @@ export interface DashboardSwitch {
   value: boolean | null; // null = entity didn't answer the last scan
 }
 
+// A device group (!newgroup/!gadd). The group owns its on/off state — members
+// are SET to it, never polled for it — so `on` is the group's own switch.
+export interface DashboardDeviceGroup {
+  name: string;
+  on: boolean;
+  size: number; // member devices; 0 = nothing to toggle yet
+}
+
 export interface DashboardTc {
   id: string;
   name: string;
@@ -182,6 +190,7 @@ export interface DashboardSnapshot {
   groups: DashboardGroup[];
   time: GameTimeInfo | null;
   switches: DashboardSwitch[] | null; // null = no device scan yet
+  deviceGroups: DashboardDeviceGroup[] | null; // null = group cache not filled yet
   tcs: DashboardTc[] | null;
 }
 
@@ -254,6 +263,29 @@ export const toggleSwitch = async (
     return data?.success === true;
   } catch (err) {
     console.error("toggle failed:", err);
+    return false;
+  }
+};
+
+// Same endpoint, group flavour: the node side sets every member to `value` in
+// one pass, so the UI never fans a group out into per-device calls.
+export const toggleDeviceGroup = async (
+  botId: string,
+  groupName: string,
+  value: boolean,
+  token: TOKEN,
+): Promise<boolean> => {
+  try {
+    const res = await authedFetch(`/bots/dashboard/toggle?botId=${botId}`, token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ groupName, value }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return data?.success === true;
+  } catch (err) {
+    console.error("group toggle failed:", err);
     return false;
   }
 };

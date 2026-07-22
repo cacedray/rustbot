@@ -105,9 +105,19 @@ function classifyGroupDelete(groups, groupQuery) {
 function classifyGroupToggle(groups, groupQuery) {
 	const found = findGroupByName(groups, groupQuery);
 	if (!found) return { kind: "no-group" };
+	return classifyGroupSet(groups, groupQuery, !(found.group && found.group.on));
+}
+
+// Same as the toggle, but for an EXPLICIT target state. The dashboard sends the
+// state it wants (the user clicked a switch that draws the current state), not
+// "flip" — a flip would invert a stale reading if a snapshot push and the click
+// crossed paths, turning the group off when the user asked for on.
+function classifyGroupSet(groups, groupQuery, value) {
+	const found = findGroupByName(groups, groupQuery);
+	if (!found) return { kind: "no-group" };
 	const members = (found.group && found.group.devices) || [];
 	if (members.length === 0) return { kind: "empty", groupName: found.name };
-	const newState = !(found.group && found.group.on);
+	const newState = !!value;
 	const updated = {
 		...(groups || {}),
 		[found.name]: { devices: members, on: newState },
@@ -122,4 +132,5 @@ module.exports = {
 	classifyGroupRemove,
 	classifyGroupDelete,
 	classifyGroupToggle,
+	classifyGroupSet,
 };

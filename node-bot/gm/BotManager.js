@@ -468,6 +468,12 @@ class BotManager {
 		return bot.setDeviceValueFromWeb(deviceId, value);
 	}
 
+	async setGroupValueFromWeb(botId, groupName, value) {
+		const bot = this.runningServers[botId];
+		if (!bot) return false;
+		return bot.setGroupValueFromWeb(groupName, value);
+	}
+
 	// Map-group actions (dashboard). All answer null when the bot isn't
 	// running — group state lives on the bot instance, so there's nothing to
 	// mutate without it. BM lookups inside stay on the bm-gateway path.

@@ -73,10 +73,18 @@ public class BotController {
     @PostMapping("/dashboard/toggle")
     public ResponseEntity<String> dashboardToggle(Authentication authentication, @RequestParam String botId,
                                                   @RequestBody java.util.Map<String, Object> body) {
+        boolean value = Boolean.TRUE.equals(body.get("value"));
+        // A device group flips as ONE unit on the node side, so it takes its own
+        // route rather than being expanded into per-member toggles here.
+        Object groupName = body.get("groupName");
+        if (groupName != null) {
+            return rustplusService.dashboardToggleGroup(authentication, botId,
+                    String.valueOf(groupName), value);
+        }
         Object entityId = body.get("entityId");
         if (entityId == null) return ResponseEntity.badRequest().build();
         return rustplusService.dashboardToggle(authentication, botId,
-                String.valueOf(entityId), Boolean.TRUE.equals(body.get("value")));
+                String.valueOf(entityId), value);
     }
 
     @PostMapping("/dashboard/say")

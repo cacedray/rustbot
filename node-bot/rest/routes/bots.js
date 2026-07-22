@@ -136,6 +136,21 @@ module.exports = function (botManager) {
 		}
 	});
 
+	// Web dashboard DEVICE-group toggle (!newgroup/!gadd groups) — silent, and
+	// an explicit target state rather than a flip (see classifyGroupSet).
+	router.post("/toggleGroup", async (req, res) => {
+		const { botId, groupName, value } = req.body || {};
+		if (!botId || !groupName) {
+			return res.status(400).json({ error: "botId and groupName required" });
+		}
+		try {
+			const ok = await botManager.setGroupValueFromWeb(botId, groupName, !!value);
+			res.json({ success: ok });
+		} catch (err) {
+			res.status(500).json({ error: "couldnt toggle group" });
+		}
+	});
+
 	// Map-group actions (dashboard). 404 = bot not running (group state lives
 	// on the bot instance). Answers pass through to the web verbatim.
 	router.post("/addGroup", (req, res) => {

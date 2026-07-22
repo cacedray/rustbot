@@ -116,6 +116,19 @@ function switchesOf(deviceStates) {
 		}));
 }
 
+// Device groups (!newgroup/!gadd) for the switches panel. The GROUP owns its
+// on/off state, so that's what the row draws — members are set to it, never
+// polled for it. Empty groups still list: they exist, they just say "0 devices"
+// and can't be toggled. null = the cache has never filled (bot just started).
+function deviceGroupsOf(cache) {
+	if (!cache) return null;
+	return Object.entries(cache).map(([name, g]) => ({
+		name,
+		on: !!(g && g.on),
+		size: ((g && g.devices) || []).length,
+	}));
+}
+
 // TC-upkeep rows from the same scan: any answering monitor with protection.
 function tcsOf(deviceStates, now) {
 	if (!deviceStates) return null;
@@ -206,6 +219,7 @@ function buildDashboardSnapshot(bot, now) {
 		time: bot.gameTime || null,
 		// Lazy device scan (60s while watched): null = no scan yet.
 		switches: switchesOf(bot.deviceStates),
+		deviceGroups: deviceGroupsOf(bot.deviceGroupsCache),
 		tcs: tcsOf(bot.deviceStates, now),
 	};
 }
