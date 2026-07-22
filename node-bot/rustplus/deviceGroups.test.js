@@ -6,6 +6,7 @@ const {
 	classifyGroupAdd,
 	classifyGroupToggle,
 	classifyGroupSet,
+	dedupeMembership,
 } = require("./deviceGroups.js");
 
 const devices = { 100: "door", 200: "Heli Lights", 300: "pump" };
@@ -100,4 +101,40 @@ test("classifyGroupToggle still flips, and matches set() on the result", () => {
 	const flipped = classifyGroupToggle(groups, "base");
 	assert.equal(flipped.newState, true);
 	assert.deepEqual(flipped, classifyGroupSet(groups, "base", true));
+});
+
+// --- one device, one group ---
+
+test("gadd MOVES a device that already belongs to another group", () => {
+	const groups = {
+		base: { devices: ["1", "2"], on: true },
+		outer: { devices: ["3"], on: false },
+	};
+	const devices = { 2: "door" }; // the registry is id -> name
+	const r = classifyGroupAdd(groups, devices, "outer", "door");
+	assert.equal(r.kind, "ok");
+	assert.equal(r.movedFrom, "base", "reply can name where it came from");
+	assert.deepEqual(r.groups.outer.devices, ["3", "2"]);
+	assert.deepEqual(r.groups.base.devices, ["1"], "gone from the old group");
+	assert.equal(r.groups.base.on, true, "the old group keeps its own state");
+	assert.deepEqual(groups.base.devices, ["1", "2"], "input is not mutated");
+});
+
+test("gadd into the group it's already in stays a no-op", () => {
+	const groups = { base: { devices: ["1"], on: false } };
+	const r = classifyGroupAdd(groups, { 1: "door" }, "base", "door");
+	assert.equal(r.kind, "already");
+});
+
+test("dedupeMembership keeps the first claim and leaves states alone", () => {
+	assert.deepEqual(
+		dedupeMembership({
+			base: { devices: [1, 2], on: true },
+			outer: { devices: [2, 3], on: false },
+		}),
+		{
+			base: { devices: ["1", "2"], on: true },
+			outer: { devices: ["3"], on: false },
+		},
+	);
 });

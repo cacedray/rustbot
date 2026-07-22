@@ -718,6 +718,8 @@ class RustPlusBot {
 			this.sendTeamMessage("Couldn't save the group right now, try again.");
 			return;
 		}
+		// A device lives in exactly one group, so say so when this took it out
+		// of another — otherwise the old group silently loses a member.
 		this.sendTeamMessage(
 			'Added "' +
 				verdict.device.name +
@@ -725,7 +727,8 @@ class RustPlusBot {
 				verdict.groupName +
 				'" (' +
 				verdict.groups[verdict.groupName].devices.length +
-				" devices).",
+				" devices)" +
+				(verdict.movedFrom ? ' - moved out of "' + verdict.movedFrom + '".' : "."),
 		);
 	}
 

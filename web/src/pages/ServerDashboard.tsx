@@ -301,6 +301,14 @@ const ServerDashboard = () => {
   const teamMeta = team
     ? `${team.members.filter((m) => m.isOnline).length}/${team.members.length} online`
     : "—";
+  // "10 devices · 2 groups" (handoff). Em dash until the first device scan.
+  const switchCount = snapshot?.switches?.length ?? null;
+  const groupCount = snapshot?.deviceGroups?.length ?? 0;
+  const switchMeta =
+    switchCount === null
+      ? "—"
+      : `${switchCount} ${switchCount === 1 ? "device" : "devices"}` +
+        (groupCount ? ` · ${groupCount} ${groupCount === 1 ? "group" : "groups"}` : "");
   const players = snapshot?.server?.players ?? null;
   const maxPlayers = snapshot?.server?.maxPlayers ?? null;
   const queued = snapshot?.server?.queuedPlayers ?? 0;
@@ -457,6 +465,7 @@ const ServerDashboard = () => {
             <section className="lv-panel">
               <div className="lv-panel-head">
                 <span className="lv-panel-title">Smart Switches</span>
+                <span className="lv-panel-meta">{switchMeta}</span>
               </div>
               <SmartSwitches
                 switches={snapshot?.switches ?? null}

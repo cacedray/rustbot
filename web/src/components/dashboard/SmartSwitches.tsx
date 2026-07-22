@@ -7,17 +7,21 @@ import {
   toggleSwitch,
 } from "../../services/dashboardService";
 
-// Smart Switches panel (design handoff): rows of name + sub + 34x18 toggle.
-// Optimistic: a click flips the knob immediately and remembers the intent;
-// the next snapshot push (node updates its cache on ack) confirms and clears
-// the override. A failed POST reverts on the spot.
+// Smart Switches panel (redesign handoff "Smart Switches Panel"): each group is
+// a section — name, GROUP badge, one tick per member, "n/m on", and an ALL
+// toggle — over a 2-up grid of member tiles. Everything left over lands under
+// an UNGROUPED rule.
 //
-// Device groups (!newgroup/!gadd) share the row shape and sit on top: a group
-// is a switch that happens to drive several devices, and flipping it also
-// moves its members' rows below. Group state is the GROUP's own — members are
-// set to it, never polled for it — so the two never disagree on screen.
-// Optimistic keys are namespaced ("g:base" vs a raw entity id) so a group and
-// a device that share a name can't collide.
+// The ALL toggle draws the GROUP's own stored state, not a tally of its
+// members. That's the one deliberate departure from the handoff (which derived
+// the track from allOn/partial): here a group is itself a switch, so flipping
+// a member individually must NOT move it. The ticks and the count are what
+// report where the members actually sit.
+//
+// Toggling stays optimistic: a click flips immediately and remembers the
+// intent; the next snapshot push confirms and clears the override, and a failed
+// POST reverts on the spot. Override keys are namespaced ("g:base" vs a raw
+// entity id) so a group and a device that share a name can't collide.
 
 interface SmartSwitchesProps {
   switches: DashboardSwitch[] | null; // null = no device scan yet
@@ -65,8 +69,17 @@ const SmartSwitches: React.FC<SmartSwitchesProps> = ({
     return <p className="lv-empty">waiting for the first device scan…</p>;
   }
 
-  const hasGroups = (groups ?? []).length > 0;
-  if (switches.length === 0 && !hasGroups) {
+  const byId = new Map<string, DashboardSwitch>(switches.map((sw) => [sw.id, sw]));
+  // Members the scan didn't return (unpowered, destroyed, not a switch) simply
+  // don't draw — the group keeps them, there's just no tile to show.
+  const sections = (groups ?? []).map((g) => ({
+    group: g,
+    members: g.members.map((id) => byId.get(id)).filter((sw): sw is DashboardSwitch => !!sw),
+  }));
+  const grouped = new Set(sections.flatMap((s) => s.members.map((m) => m.id)));
+  const ungrouped = switches.filter((sw) => !grouped.has(sw.id));
+
+  if (switches.length === 0 && sections.length === 0) {
     return (
       <p className="lv-empty">
         No smart switches paired. Pair one in game, then <code>!add yourname</code>.
@@ -91,56 +104,82 @@ const SmartSwitches: React.FC<SmartSwitchesProps> = ({
     }
   };
 
-  const row = (
-    key: string,
-    name: string,
-    sub: string,
-    shown: boolean | null,
-    canToggle: boolean,
-    send: (target: boolean) => Promise<boolean>,
-  ) => (
-    <div key={key} className="lv-sw-row">
-      <div className="lv-sw-body">
-        <div className="lv-sw-name">{name}</div>
-        <div className="lv-sw-sub">{sub}</div>
-      </div>
+  const shownOf = (sw: DashboardSwitch) => pending[sw.id] ?? sw.value;
+  const onCount = (list: DashboardSwitch[]) => list.filter((sw) => shownOf(sw)).length;
+
+  const tile = (sw: DashboardSwitch) => {
+    const shown = shownOf(sw);
+    return (
       <button
+        key={sw.id}
         type="button"
-        className={`lv-switch${shown ? " on" : ""}`}
-        aria-label={`toggle ${name}`}
-        disabled={disabled || !canToggle}
-        onClick={() => flip(key, shown, send)}
+        className={`lv-sw-tile${shown ? " on" : ""}`}
+        aria-label={`toggle ${sw.name}`}
+        disabled={disabled || shown === null}
+        onClick={() => flip(sw.id, shown, (t) => toggleSwitch(botId, sw.id, t, token))}
       >
-        <span className="knob" />
+        <span className="lv-sw-dot" />
+        <span className="lv-sw-tname">{sw.name}</span>
+        <span className="lv-sw-state">
+          {shown === null ? "N/A" : shown ? "ON" : "OFF"}
+        </span>
+        <span className="lv-switch sm">
+          <span className="knob" />
+        </span>
       </button>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="lv-sw-rows">
-      {(groups ?? []).map((g) => {
-        const key = groupKey(g.name);
-        const shown = pending[key] ?? g.on;
-        return row(
-          key,
-          g.name,
-          `group · ${g.size} ${g.size === 1 ? "device" : "devices"}`,
-          shown,
-          g.size > 0, // an empty group has nothing to set
-          (target) => toggleDeviceGroup(botId, g.name, target, token),
+      {sections.map(({ group, members }) => {
+        const key = groupKey(group.name);
+        const shown = pending[key] ?? group.on;
+        return (
+          <section className="lv-sw-group" key={group.name}>
+            <header className="lv-sw-ghead">
+              <span className="lv-sw-gname">{group.name}</span>
+              <span className="lv-sw-badge">GROUP</span>
+              <span className="lv-sw-ticks">
+                {members.map((m) => (
+                  <span key={m.id} className={`lv-sw-tick${shownOf(m) ? " on" : ""}`} />
+                ))}
+              </span>
+              <span className={`lv-sw-count${onCount(members) ? " on" : ""}`}>
+                {onCount(members)}/{members.length} on
+              </span>
+              <span className="lv-sw-gap" />
+              <span className="lv-sw-all">ALL</span>
+              <button
+                type="button"
+                className={`lv-switch${shown ? " on" : ""}`}
+                aria-label={`toggle all in ${group.name}`}
+                disabled={disabled || members.length === 0}
+                onClick={() =>
+                  flip(key, shown, (t) => toggleDeviceGroup(botId, group.name, t, token))
+                }
+              >
+                <span className="knob" />
+              </button>
+            </header>
+            {members.length > 0 && (
+              <div className="lv-sw-tiles">{members.map(tile)}</div>
+            )}
+          </section>
         );
       })}
-      {switches.map((sw) => {
-        const shown = pending[sw.id] ?? sw.value;
-        return row(
-          sw.id,
-          sw.name,
-          `smart switch${shown === null ? " · no answer" : ""}`,
-          shown,
-          shown !== null,
-          (target) => toggleSwitch(botId, sw.id, target, token),
-        );
-      })}
+      {ungrouped.length > 0 && (
+        <section className="lv-sw-group">
+          <header className="lv-sw-ghead">
+            <span className="lv-sw-ungrouped">UNGROUPED</span>
+            <span className="lv-sw-rule" />
+            <span className="lv-sw-count">
+              {onCount(ungrouped)}/{ungrouped.length} on
+            </span>
+          </header>
+          <div className="lv-sw-tiles">{ungrouped.map(tile)}</div>
+        </section>
+      )}
     </div>
   );
 };

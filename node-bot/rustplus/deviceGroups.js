@@ -47,14 +47,46 @@ function classifyGroupAdd(groups, devices, groupQuery, deviceQuery) {
 	if (members.includes(String(device.id))) {
 		return { kind: "already", groupName: found.name, device };
 	}
-	const updated = {
-		...(groups || {}),
-		[found.name]: {
-			devices: [...members, String(device.id)],
-			on: !!(found.group && found.group.on),
-		},
+	// A device belongs to exactly ONE group: adding it here takes it out of
+	// wherever it was. Membership in N groups made "which group's state applies
+	// to this switch?" unanswerable, and the dashboard would list the same
+	// device under every group that claimed it.
+	const updated = { ...(groups || {}) };
+	let movedFrom = null;
+	for (const [name, g] of Object.entries(updated)) {
+		const ids = (g && g.devices) || [];
+		if (name !== found.name && ids.includes(String(device.id))) {
+			movedFrom = name;
+			updated[name] = {
+				devices: ids.filter((id) => id !== String(device.id)),
+				on: !!(g && g.on),
+			};
+		}
+	}
+	updated[found.name] = {
+		devices: [...members, String(device.id)],
+		on: !!(found.group && found.group.on),
 	};
-	return { kind: "ok", groups: updated, groupName: found.name, device };
+	return { kind: "ok", groups: updated, groupName: found.name, device, movedFrom };
+}
+
+// Repair for group maps written before the one-group rule: keep each device in
+// the FIRST group that claims it. Read-side only — nothing rewrites stored
+// groups behind the user's back; !gadd is what actually settles it.
+function dedupeMembership(groups) {
+	const seen = new Set();
+	const out = {};
+	for (const [name, g] of Object.entries(groups || {})) {
+		const devices = [];
+		for (const id of (g && g.devices) || []) {
+			const key = String(id);
+			if (seen.has(key)) continue;
+			seen.add(key);
+			devices.push(key);
+		}
+		out[name] = { devices, on: !!(g && g.on) };
+	}
+	return out;
 }
 
 // !gremove <group> <device>
@@ -133,4 +165,5 @@ module.exports = {
 	classifyGroupDelete,
 	classifyGroupToggle,
 	classifyGroupSet,
+	dedupeMembership,
 };

@@ -2178,17 +2178,128 @@
 
 .lv-sw-rows::-webkit-scrollbar { display: none; }
 
-.lv-sw-row {
+/* Groups: header (name + badge + per-member ticks + count + ALL toggle) over a
+   2-up grid of member tiles; leftovers under an UNGROUPED rule. Metrics follow
+   the handoff; colours are the panel's own tokens so it doesn't read as a
+   transplant from a different app. */
+.lv-sw-rows {
+  --sw-on: var(--lv-ok);
+  --sw-on-bg: #1e2418;
+  --sw-on-bd: #3f5323;
+}
+
+.lv-sw-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lv-sw-ghead {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--lv-row);
 }
 
-.lv-sw-body { flex: 1; min-width: 0; }
-.lv-sw-name { font-size: 13px; font-weight: 500; }
-.lv-sw-sub { font-size: 11px; color: var(--lv-fg3); }
+.lv-sw-gname { font-size: 13px; font-weight: 700; color: var(--lv-fg); }
+
+.lv-sw-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--lv-fg3);
+  border: 1px solid var(--lv-line);
+  padding: 2px 5px;
+}
+
+/* One bar per member: the group's own switch says nothing about where the
+   members actually sit, so this is what reports that at a glance. */
+.lv-sw-ticks { display: flex; gap: 3px; }
+
+.lv-sw-tick {
+  width: 14px;
+  height: 4px;
+  background: var(--lv-row);
+}
+
+.lv-sw-tick.on { background: var(--sw-on); }
+
+.lv-sw-count {
+  font-family: var(--lv-mono);
+  font-size: 11px;
+  color: var(--lv-fg3);
+}
+
+.lv-sw-count.on { color: var(--sw-on); }
+.lv-sw-gap { flex: 1; }
+.lv-sw-all { font-size: 10px; letter-spacing: 0.08em; color: var(--lv-fg3); }
+
+.lv-sw-ungrouped {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--lv-fg3);
+}
+
+.lv-sw-rule { flex: 1; height: 1px; background: var(--lv-line); }
+
+.lv-sw-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.lv-sw-tile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--lv-line);
+  background: var(--lv-row);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.lv-sw-tile:hover:not(:disabled) { border-color: var(--lv-input-b); }
+.lv-sw-tile:disabled { cursor: default; opacity: 0.6; }
+
+.lv-sw-tile.on {
+  background: var(--sw-on-bg);
+  border-color: var(--sw-on-bd);
+}
+
+.lv-sw-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lv-fg3);
+  flex: none;
+}
+
+.lv-sw-tile.on .lv-sw-dot { background: var(--sw-on); }
+
+.lv-sw-tname {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lv-fg2);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lv-sw-tile.on .lv-sw-tname { color: var(--lv-fg); }
+
+.lv-sw-state {
+  font-family: var(--lv-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--lv-fg3);
+}
+
+.lv-sw-tile.on .lv-sw-state { color: var(--sw-on); }
 
 .lv-switch {
   width: 34px;
@@ -2214,6 +2325,13 @@
 .lv-switch.on { background: #2f4a2f; border-color: var(--lv-ok); }
 .lv-switch.on .knob { left: 18px; background: var(--lv-ok); }
 .lv-switch:disabled { cursor: default; opacity: 0.6; }
+
+/* Inside a tile the whole tile is the button, so this one is a plain span that
+   mirrors the tile's state. */
+.lv-switch.sm { width: 30px; height: 16px; cursor: inherit; }
+.lv-switch.sm .knob { width: 10px; height: 10px; }
+.lv-sw-tile.on .lv-switch.sm { background: #2f4a2f; border-color: var(--lv-ok); }
+.lv-sw-tile.on .lv-switch.sm .knob { left: 16px; background: var(--lv-ok); }
 
 /* ---- TC upkeep panel (UI wired later) ---- */
 

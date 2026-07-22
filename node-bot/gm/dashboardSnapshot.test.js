@@ -417,11 +417,29 @@ test("device groups ride the snapshot with the GROUP's own state", () => {
 		NOW,
 	);
 	assert.deepEqual(snap.deviceGroups, [
-		{ name: "base", on: true, size: 3 },
-		{ name: "lights", on: false, size: 0 },
+		{ name: "base", on: true, members: ["1", "2", "3"] },
+		{ name: "lights", on: false, members: [] },
 	]);
 });
 
 test("device groups are null until the cache first fills", () => {
 	assert.equal(buildDashboardSnapshot({ botId: "b1" }, NOW).deviceGroups, null);
+});
+
+test("a device claimed by two groups is drawn under the first only", () => {
+	// Pre-rule data: 2 was in both. The panel splits devices into groups and
+	// "ungrouped", so a duplicate would render the same switch twice.
+	const snap = buildDashboardSnapshot(
+		{
+			deviceGroupsCache: {
+				base: { devices: [1, 2], on: true },
+				outer: { devices: [2, 3], on: false },
+			},
+		},
+		NOW,
+	);
+	assert.deepEqual(snap.deviceGroups, [
+		{ name: "base", on: true, members: ["1", "2"] },
+		{ name: "outer", on: false, members: ["3"] },
+	]);
 });

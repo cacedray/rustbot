@@ -156,7 +156,7 @@ export interface DashboardSwitch {
 export interface DashboardDeviceGroup {
   name: string;
   on: boolean;
-  size: number; // member devices; 0 = nothing to toggle yet
+  members: string[]; // entity ids; a device belongs to exactly one group
 }
 
 export interface DashboardTc {

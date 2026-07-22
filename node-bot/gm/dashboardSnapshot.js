@@ -15,6 +15,7 @@ const {
 	upkeepSlots,
 	UPKEEP_MATERIAL_ORDER,
 } = require("../rustplus/upkeep.js");
+const { dedupeMembership } = require("../rustplus/deviceGroups.js");
 
 // AppEntityType.Switch — dashboard switch rows are type-filtered so alarms
 // and storage monitors never grow a toggle.
@@ -122,10 +123,12 @@ function switchesOf(deviceStates) {
 // and can't be toggled. null = the cache has never filled (bot just started).
 function deviceGroupsOf(cache) {
 	if (!cache) return null;
-	return Object.entries(cache).map(([name, g]) => ({
+	// Deduped: a device belongs to exactly one group, and a map written before
+	// that rule would otherwise draw the same switch under several groups.
+	return Object.entries(dedupeMembership(cache)).map(([name, g]) => ({
 		name,
 		on: !!(g && g.on),
-		size: ((g && g.devices) || []).length,
+		members: (g && g.devices) || [],
 	}));
 }
 
