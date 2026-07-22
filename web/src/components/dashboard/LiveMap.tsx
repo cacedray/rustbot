@@ -31,6 +31,12 @@ export interface MapMarkerItem {
   label?: string;
   title?: string; // hover tooltip
   dead?: boolean; // teammate skull styling
+  // Suppresses the position tween for THIS update: the marker didn't travel
+  // there (respawn/teleport), so animating it would draw a path that never
+  // happened. Class and coordinates land in the same style recalc, so the
+  // browser applies the move with transitions off and the next push animates
+  // again.
+  jump?: boolean;
   onClick?: () => void; // clickable markers (vendys, groups) open a map panel
 }
 
@@ -290,7 +296,9 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
             const markerEl = ({ item, px, py }: (typeof pts)[number]) => (
               <div
                 key={`${layer.id}:${item.id}`}
-                className={`mm mm-${item.kind}${item.dead ? " dead" : ""}`}
+                className={`mm mm-${item.kind}${item.dead ? " dead" : ""}${
+                  item.jump ? " jump" : ""
+                }`}
                 style={{ left: px, top: py }}
                 title={item.title}
                 // Clickable markers swallow the press so it never starts

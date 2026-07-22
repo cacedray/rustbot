@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useBots } from "../context/BotsContext";
@@ -52,6 +52,19 @@ const STALE_AFTER_MS = 10000;
 const CRASH_SHOWN_MS = 10 * 60 * 1000;
 // Matches MarkerFeed.HELI_CRATE_BURN_MS — the same fire the bot announces.
 const HELI_BURN_MS = 5 * 60 * 1000;
+// Ceiling on how far a player can actually travel, in world units per second.
+// Nothing in Rust outruns a helicopter (~40); 60 leaves room for a late push
+// without ever mistaking a respawn — which lands hundreds of metres away at
+// least — for movement.
+const MAX_TRAVEL_PER_SEC = 60;
+
+// One teammate's last drawn position, for telling travel from a respawn.
+interface TeamSample {
+  x: number;
+  y: number;
+  spawnTime: number | null;
+  at: number;
+}
 
 // The one panel slot top-left over the map: sell orders for one clicked vendy
 // (ids.length 1) or a whole clicked stack, or a clicked group's member editor.
@@ -107,6 +120,7 @@ const ServerDashboard = () => {
   const [layerPrefs, setLayerPrefs] = useState<LayerPrefs>(loadLayerPrefs);
   const [mapPanel, setMapPanel] = useState<MapPanel>(null);
   const [placing, setPlacing] = useState(false);
+  const prevTeamRef = useRef<Map<string, TeamSample>>(new Map());
   const [, forceTick] = useState(0);
 
   // Subscribe for pushes. initWebSocket is idempotent and covers deep links /
@@ -182,6 +196,19 @@ const ServerDashboard = () => {
   useEffect(() => {
     localStorage.setItem("dash.layers", JSON.stringify(layerPrefs));
   }, [layerPrefs]);
+
+  // Last drawn position per teammate, sampled AFTER render so the layer memo
+  // above always compares against the previous push (see `jump`).
+  useEffect(() => {
+    if (!snapshot?.team) return;
+    const next = new Map<string, TeamSample>();
+    for (const m of snapshot.team.members) {
+      if (m.isOnline) {
+        next.set(m.steamId, { x: m.x, y: m.y, spawnTime: m.spawnTime, at: snapshot.now });
+      }
+    }
+    prevTeamRef.current = next;
+  }, [snapshot]);
 
   const layers = useMemo<MarkerLayerSpec[]>(() => {
     const list: MarkerLayerSpec[] = [];
@@ -283,6 +310,7 @@ const ServerDashboard = () => {
       }
       list.push({ id: "events", visible: layerPrefs.events, items: events });
       if (snapshot.team) {
+        const prev = prevTeamRef.current;
         list.push({
           id: "team",
           visible: true,
@@ -290,14 +318,31 @@ const ServerDashboard = () => {
           // the roster covers them.
           items: snapshot.team.members
             .filter((m) => m.isOnline)
-            .map((m) => ({
-              id: m.steamId,
-              world: { x: m.x, y: m.y },
-              kind: "teammate",
-              label: m.name,
-              dead: !m.isAlive,
-              title: `${m.name}${at({ x: m.x, y: m.y })}${m.isAlive ? "" : " — dead"}`,
-            })),
+            .map((m) => {
+              // Teammates glide between pushes like the events do, EXCEPT when
+              // the move wasn't travel — a respawn would otherwise sail the
+              // marker across the map at a constant crawl, drawing a path the
+              // player never took (and implying a position they were never at).
+              // spawnTime changing IS the respawn; the distance check is the
+              // backstop for anything else that relocates a player.
+              const before = prev.get(m.steamId);
+              const elapsedSec = before
+                ? Math.max(1, (snapshot.now - before.at) / 1000)
+                : 0;
+              const jump =
+                !before ||
+                before.spawnTime !== m.spawnTime ||
+                Math.hypot(m.x - before.x, m.y - before.y) > MAX_TRAVEL_PER_SEC * elapsedSec;
+              return {
+                id: m.steamId,
+                world: { x: m.x, y: m.y },
+                kind: "teammate" as const,
+                label: m.name,
+                dead: !m.isAlive,
+                jump,
+                title: `${m.name}${at({ x: m.x, y: m.y })}${m.isAlive ? "" : " — dead"}`,
+              };
+            }),
         });
       }
     }

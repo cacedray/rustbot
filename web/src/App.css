@@ -1831,19 +1831,24 @@
   transform: rotate(45deg);
 }
 
-/* Both move under their own power, so they glide instead of teleporting: the
+/* Everything that moves under its own power glides instead of teleporting: the
    backend streams a fresh position every 2s (DashboardStreamService.POLL_MS),
-   and a 2s linear tween lands exactly as the next frame arrives. Only these
-   two — a teammate marker would sail across the map on every respawn, which
-   needs death-aware handling first. Markers mount with their position already
-   set, so a spawn never animates in from a stale spot, and the layer unmounts
-   when the event ends (no glide across the map on the next one). */
+   and a 2s linear tween lands exactly as the next frame arrives. Markers mount
+   with their position already set, so a spawn never animates in from a stale
+   spot, and a layer that unmounts when its event ends can't glide across the
+   map on the next one. */
 .mm-event-heli,
-.mm-event-cargo {
+.mm-event-cargo,
+.mm-teammate {
   transition:
     left 2s linear,
     top 2s linear;
 }
+
+/* Except when the move wasn't travel. A respawn relocates a player across the
+   map in one push; tweening that draws a route they never walked, so the
+   client tags those updates (see MapMarkerItem.jump) and they land instantly. */
+.mm.jump { transition: none; }
 
 .mm-event-cargo::before { background: var(--lv-warn); }
 
