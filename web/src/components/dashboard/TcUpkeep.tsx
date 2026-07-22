@@ -2,12 +2,21 @@ import React from "react";
 import { DashboardTc } from "../../services/dashboardService";
 import { fmtDuration, fmtQty } from "../../utils/mapMath";
 
-// TC Upkeep panel (design handoff): per TC a name + mono time-remaining
-// (green >1d, amber <12h, red EXPIRED), a 4px progress bar, and the
-// wood/stone/frags/HQM stock line. Bar scales against a 48h window.
-
-const BAR_FULL_MS = 48 * 3600 * 1000;
-const WARN_UNDER_MS = 12 * 3600 * 1000;
+// TC Upkeep panel: per TC a name + mono time-remaining, a 4px bar showing how
+// FULL the cupboard is (occupied slots of 24), and the wood/stone/frags/HQM
+// stock line.
+//
+// The bar used to scale the time left against a 48h window, which read as a
+// fill gauge and lied twice over: a stuffed TC on a big base (23/24 slots, 8h
+// of upkeep) drew a fifth full in amber — "nearly empty, act now" — when it was
+// nearly full and there was nothing to add. Hours-left is a property of the
+// base's burn rate, not of how full the box is, so the bar now shows the thing
+// it looks like it shows and the hours stay a number.
+//
+// Amber only under 1h, matching RustPlusBot.UPKEEP_THRESHOLD_SECS. That
+// threshold was 24h once and fired constantly, because a day of upkeep is the
+// NORMAL state of a TC, not a warning.
+const WARN_UNDER_MS = 3600 * 1000;
 
 interface TcUpkeepProps {
   tcs: DashboardTc[] | null; // null = no device scan yet
@@ -29,8 +38,12 @@ const TcUpkeep: React.FC<TcUpkeepProps> = ({ tcs, now }) => {
     <div className="lv-tc-rows">
       {tcs.map((tc) => {
         const left = tc.expiresAt ? Math.max(0, tc.expiresAt - now) : 0;
-        const cls = left === 0 ? "expired" : left < WARN_UNDER_MS ? "warn" : "ok";
-        const pct = Math.min(100, Math.round((left / BAR_FULL_MS) * 100));
+        // Upkeep running out doesn't "expire" the building — it starts decaying,
+        // which is what the bot says in chat too.
+        const cls = left === 0 ? "decaying" : left < WARN_UNDER_MS ? "warn" : "ok";
+        const pct = tc.slots
+          ? Math.min(100, Math.round((tc.slots.used / tc.slots.capacity) * 100))
+          : 0;
         const mats = Object.entries(tc.materials)
           .filter(([, qty]) => qty > 0)
           .map(([name, qty]) => `${name === "hqm" ? "HQM" : name} ${fmtQty(qty)}`);
@@ -39,20 +52,27 @@ const TcUpkeep: React.FC<TcUpkeepProps> = ({ tcs, now }) => {
             <div className="lv-tc-head">
               <span className="lv-tc-name">{tc.name}</span>
               <span className={`lv-tc-time ${cls}`}>
-                {left === 0 ? "EXPIRED" : fmtDuration(left)}
+                {left === 0 ? "DECAYING" : fmtDuration(left)}
               </span>
             </div>
-            <div className="lv-tc-bar">
+            {tc.slots && (
               <div
-                className={`lv-tc-fill${cls === "ok" ? "" : " warn"}`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-            {mats.length > 0 && (
+                className="lv-tc-bar"
+                title={`${tc.slots.used} of ${tc.slots.capacity} slots used`}
+              >
+                <div className="lv-tc-fill" style={{ width: `${pct}%` }} />
+              </div>
+            )}
+            {(mats.length > 0 || tc.slots) && (
               <div className="lv-tc-res">
                 {mats.map((m) => (
                   <span key={m}>{m}</span>
                 ))}
+                {tc.slots && (
+                  <span className="lv-tc-slots">
+                    {tc.slots.used}/{tc.slots.capacity} slots
+                  </span>
+                )}
               </div>
             )}
           </div>

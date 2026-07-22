@@ -124,6 +124,7 @@ test("tcs sum upkeep materials across slots and null out an expired timer", () =
 					payload: {
 						hasProtection: true,
 						protectionExpiry: expirySecs,
+						capacity: 24,
 						items: [
 							{ itemId: -151838493, quantity: 1000 }, // wood
 							{ itemId: -151838493, quantity: 400 }, // wood, second slot
@@ -151,14 +152,44 @@ test("tcs sum upkeep materials across slots and null out an expired timer", () =
 			name: "main base",
 			expiresAt: expirySecs * 1000,
 			materials: { wood: 1400, stone: 800, frags: 3100, hqm: 0 },
+			// 5 stacks occupy 5 slots — the tool counts, and the two wood stacks
+			// stay two slots even though the materials line sums them.
+			slots: { used: 5, capacity: 24 },
 		},
 		{
 			id: "202",
 			name: "decayed",
 			expiresAt: null,
 			materials: { wood: 0, stone: 0, frags: 0, hqm: 0 },
+			slots: null, // no capacity in the payload -> the panel hides the bar
 		},
 	]);
+});
+
+test("empty slots and zero-quantity stacks don't count as used", () => {
+	const snap = buildDashboardSnapshot(
+		{
+			deviceStates: [
+				{
+					id: 301,
+					name: "outer",
+					type: 3,
+					notFound: false,
+					payload: {
+						hasProtection: true,
+						protectionExpiry: Math.floor(NOW / 1000) + 3600,
+						capacity: 24,
+						items: [
+							{ itemId: -151838493, quantity: 1000 },
+							{ itemId: 69511070, quantity: 0 }, // emptied slot
+						],
+					},
+				},
+			],
+		},
+		NOW,
+	);
+	assert.deepEqual(snap.tcs[0].slots, { used: 1, capacity: 24 });
 });
 
 test("time cache passes through as-is", () => {

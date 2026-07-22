@@ -2222,11 +2222,15 @@
 .lv-tc-time { font-family: var(--lv-mono); font-size: 12px; flex: none; }
 .lv-tc-time.ok { color: var(--lv-ok); }
 .lv-tc-time.warn { color: var(--lv-warn); }
-.lv-tc-time.expired { color: var(--lv-danger-b); }
+.lv-tc-time.decaying { color: var(--lv-danger-b); }
 
+/* The bar is a FULLNESS gauge (occupied slots of 24), not a countdown — hours
+   left say nothing about how much room is in the box. One colour: a full TC is
+   a full TC whether it holds 3 days of upkeep or 3 hours. */
 .lv-tc-bar { height: 4px; background: var(--lv-line); margin-top: 6px; }
 .lv-tc-fill { height: 100%; background: var(--lv-ok); }
-.lv-tc-fill.warn { background: var(--lv-warn); }
+
+.lv-tc-slots { margin-left: auto; }
 
 .lv-tc-res {
   display: flex;

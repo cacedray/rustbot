@@ -154,8 +154,9 @@ export interface DashboardSwitch {
 export interface DashboardTc {
   id: string;
   name: string;
-  expiresAt: number | null; // null = upkeep expired
+  expiresAt: number | null; // null = upkeep ran out, the base is decaying
   materials: { wood: number; stone: number; frags: number; hqm: number };
+  slots: { used: number; capacity: number } | null; // null = payload had no capacity
 }
 
 // One transcript row riding the /ws envelope (backend chat_logs; the raw
