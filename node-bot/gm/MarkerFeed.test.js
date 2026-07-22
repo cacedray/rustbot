@@ -417,3 +417,147 @@ test("on-map vendys are untouched by the deep-sea buffering", () => {
 	feed.tick();
 	assert.deepEqual(a.events.map((e) => e.kind), ["vending"], "announces immediately");
 });
+
+// --- delayed loot announcements (oil-rig crate unlock / heli crash fire) ---
+// Rust emits no event for either, so the feed arms a wall-clock deadline off
+// the marker change it CAN see. Tests move the deadline instead of waiting.
+
+const heliAt = (id, x, y) => ({ id, type: 8, x, y });
+const due = (feed, kind) => feed.pendingLoot.find((p) => p.kind === kind);
+const expire = (feed, kind, overdueMs = 0) => {
+	due(feed, kind).due = Date.now() - overdueMs;
+};
+
+test("oil call arms a crate-unlock follow-up that fires on a later tick", () => {
+	let markers = [];
+	const monuments = [
+		{ token: "large_oil_rig", x: 1000, y: 1000 },
+		{ token: "oil_rig_small", x: 9000, y: 9000 },
+	];
+	const a = fakeBot("A", () => markers, monuments);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	feed.tick(); // seed + map fetch
+	markers = [ch47(70, 1200, 1000)];
+	feed.tick();
+
+	const pending = due(feed, "large-lootable");
+	assert.ok(pending, "large crate unlock armed by the call");
+	assert.ok(
+		Math.abs(pending.due - (Date.now() + MarkerFeed.OIL_CRATE_UNLOCK_MS)) < 2000,
+		"due ~15 min after the CH47 showed up",
+	);
+	assert.equal(due(feed, "small-lootable"), undefined, "small rig untouched");
+
+	feed.tick(); // not due yet
+	assert.deepEqual(a.events.map((e) => e.kind), ["large-called"]);
+
+	expire(feed, "large-lootable");
+	feed.tick();
+	assert.deepEqual(
+		a.events.map((e) => e.kind),
+		["large-called", "large-lootable"],
+	);
+	assert.equal(feed.pendingLoot.length, 0, "fires once, then it's spent");
+});
+
+test("re-calling the same rig restarts its clock instead of queueing a second line", () => {
+	let markers = [];
+	const monuments = [{ token: "large_oil_rig", x: 1000, y: 1000 }];
+	const a = fakeBot("A", () => markers, monuments);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	feed.tick(); // seed
+	markers = [ch47(70, 1200, 1000)];
+	feed.tick();
+	// Still pending (a minute out) when a second CH47 calls the rig again.
+	due(feed, "large-lootable").due = Date.now() + 60 * 1000;
+	markers = [ch47(70, 1200, 1000), ch47(71, 1100, 1000)];
+	feed.tick();
+
+	assert.equal(feed.pendingLoot.length, 1, "one pending announcement, not two");
+	assert.ok(
+		due(feed, "large-lootable").due > Date.now() + 60 * 1000,
+		"the newer call pushed the deadline out",
+	);
+	assert.deepEqual(
+		a.events.map((e) => e.kind),
+		["large-called", "large-called"],
+		"no unlock line yet",
+	);
+});
+
+test("heli SHOT DOWN arms the crate-fire follow-up; an off-map despawn does not", () => {
+	let markers = [heliAt(9, 500, 500)];
+	const a = fakeBot("A", () => markers); // serverInfo.mapSize = 3000
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	feed.tick(); // seed (heli excluded)
+	feed.tick(); // spawn
+	markers = [];
+	feed.tick(); // vanished inside the playable square = killed
+
+	assert.ok(due(feed, "heli-lootable"), "crates armed for a downed heli");
+	expire(feed, "heli-lootable");
+	feed.tick();
+	assert.deepEqual(
+		a.events.map((e) => e.kind),
+		["heli", "heli-down", "heli-lootable"],
+	);
+
+	// Second heli times out and leaves over the ocean: no crates, no follow-up.
+	a.events.length = 0;
+	markers = [heliAt(10, 4200, 500)];
+	feed.tick(); // spawn
+	markers = [];
+	feed.tick(); // vanished off-map = despawned whole
+	assert.equal(due(feed, "heli-lootable"), undefined, "nothing to loot");
+	assert.deepEqual(a.events.map((e) => e.kind), ["heli", "heli-down"]);
+});
+
+test("a deadline missed by more than the grace window is dropped, not announced late", () => {
+	let markers = [heliAt(9, 500, 500)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	feed.tick(); // seed
+	feed.tick(); // spawn
+	markers = [];
+	feed.tick(); // down -> armed
+	a.events.length = 0;
+
+	// The bot was dark far past the deadline (server restart / long outage).
+	expire(feed, "heli-lootable", MarkerFeed.LOOT_GRACE_MS + 1000);
+	feed.tick();
+	assert.deepEqual(a.events, [], "stale news stays unsaid");
+	assert.equal(feed.pendingLoot.length, 0, "and is cleared");
+});
+
+test("wipe and last-unsubscribe drop pending loot timers", () => {
+	let markers = [heliAt(9, 500, 500)];
+	const a = fakeBot("A", () => markers);
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.tick();
+	feed.tick();
+	markers = [];
+	feed.tick();
+	assert.equal(feed.pendingLoot.length, 1);
+	feed.resetForWipe();
+	assert.deepEqual(feed.pendingLoot, [], "the crate wiped with the map");
+
+	const b = fakeBot("B", () => [heliAt(9, 500, 500)]);
+	const feed2 = new MarkerFeed("k2");
+	feed2.subscribe(b);
+	feed2.tick();
+	feed2.tick();
+	b.rustplus.getMapMarkers = (cb) => cb({ response: { mapMarkers: { markers: [] } } });
+	feed2.tick();
+	assert.equal(feed2.pendingLoot.length, 1);
+	feed2.unsubscribe(b);
+	assert.deepEqual(feed2.pendingLoot, [], "nobody left to announce to");
+});

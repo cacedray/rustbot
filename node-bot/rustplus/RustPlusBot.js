@@ -1383,6 +1383,18 @@ class RustPlusBot {
 		if (kind === "small-called") {
 			this.sendTeamMessage("Small rig getting called.");
 		}
+		// Timed follow-ups from the feed (no Rust event exists for either — see
+		// MarkerFeed.scheduleLoot): the rig's locked crate finished its unlock
+		// timer, or the heli crash fire burned out.
+		if (kind === "large-lootable") {
+			this.sendTeamMessage("Large Oil crate is now lootable.");
+		}
+		if (kind === "small-lootable") {
+			this.sendTeamMessage("Small Oil crate is now lootable.");
+		}
+		if (kind === "heli-lootable") {
+			this.sendTeamMessage("Heli crates are now lootable.");
+		}
 		if (kind === "heli-down") {
 			// There is no real "shot down" event — we only see the marker vanish.
 			// An untaken heli times out by flying off the map edge before

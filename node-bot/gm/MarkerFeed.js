@@ -40,6 +40,17 @@ class MarkerFeed {
 	// filter half-swallowed anyway).
 	static OFFMAP_VENDY_WINDOW_TICKS = 2;
 	static DEEPSEA_MIN_VENDYS = 2;
+	// Delayed "the loot is open now" announcements. Rust gives no event for
+	// either — both are fixed timers off something we DO see:
+	//   * an oil rig's locked crate unlocks ~15 min after the rig is called
+	//     (clock starts at the CH47 marker, which is when we announce the call);
+	//   * a downed heli's crates sit in the crash fire for ~5 min.
+	static OIL_CRATE_UNLOCK_MS = 15 * 60 * 1000;
+	static HELI_CRATE_BURN_MS = 5 * 60 * 1000;
+	// A deadline only fires while a subscriber is connected. If we were dark
+	// past it (bot offline, game server restarting) the news is stale — better
+	// silent than "crate is now lootable" 20 minutes after it opened.
+	static LOOT_GRACE_MS = 2 * 60 * 1000;
 
 	constructor(serverKey) {
 		this.serverKey = serverKey;
@@ -69,6 +80,8 @@ class MarkerFeed {
 		// close can name the same sector. Their collective despawn = the close.
 		this.deepseaIds = null;
 		this.deepseaMarker = null;
+		// Scheduled loot announcements: [{ kind, due }] (see scheduleLoot).
+		this.pendingLoot = [];
 	}
 
 	get size() {
@@ -93,6 +106,7 @@ class MarkerFeed {
 			clearInterval(this.interval);
 			this.interval = null;
 		}
+		this.pendingLoot = []; // nobody left to announce to
 	}
 
 	// Map wipe: the map and every marker id are new, so all event history is
@@ -119,6 +133,31 @@ class MarkerFeed {
 		this.offMapVendyFlushIn = 0;
 		this.deepseaIds = null; // wipe kills the event with the map — no close line
 		this.deepseaMarker = null;
+		this.pendingLoot = []; // the crate/heli those timers belonged to is gone
+	}
+
+	// Arm a delayed announcement. One per kind: calling a rig again (or a second
+	// heli going down) restarts that clock rather than queueing a second line.
+	scheduleLoot(kind, delayMs) {
+		this.pendingLoot = this.pendingLoot.filter((p) => p.kind !== kind);
+		this.pendingLoot.push({ kind, due: Date.now() + delayMs });
+	}
+
+	// Fire every due announcement, dropping the ones we're too late for. Called
+	// from tick(), so a game-server restart (or any stretch with no connected
+	// bot) that outlasts the grace window silently swallows the timer instead of
+	// announcing loot for a crate that restarted with the map.
+	firePendingLoot(now) {
+		if (this.pendingLoot.length === 0) return;
+		const still = [];
+		for (const pending of this.pendingLoot) {
+			if (now < pending.due) {
+				still.push(pending);
+			} else if (now <= pending.due + MarkerFeed.LOOT_GRACE_MS) {
+				this.emit({ kind: pending.kind });
+			}
+		}
+		this.pendingLoot = still;
 	}
 
 	// Any subscriber with a live socket can read the server-global markers.
@@ -135,6 +174,7 @@ class MarkerFeed {
 		const bot = this.pickDelegate();
 		if (!bot) return; // nobody connected — resume when a socket is back
 		this.delegateId = bot.botId;
+		this.firePendingLoot(Date.now());
 		// World size is server-global; any subscriber's serverInfo will do.
 		if (bot.serverInfo && bot.serverInfo.mapSize) {
 			this.mapSize = bot.serverInfo.mapSize;
@@ -245,10 +285,12 @@ class MarkerFeed {
 				if (calls.large) {
 					this.lastLarge = Date.now();
 					this.emit({ kind: "large-called", marker });
+					this.scheduleLoot("large-lootable", MarkerFeed.OIL_CRATE_UNLOCK_MS);
 				}
 				if (calls.small) {
 					this.lastSmall = Date.now();
 					this.emit({ kind: "small-called", marker });
+					this.scheduleLoot("small-lootable", MarkerFeed.OIL_CRATE_UNLOCK_MS);
 				}
 			}
 		}
@@ -272,6 +314,13 @@ class MarkerFeed {
 			this.heliMarker = null;
 			this.heliLeft = Date.now();
 			this.emit({ kind: "heli-down", marker: gone });
+			// Crates only exist if it was SHOT DOWN. A heli that timed out flies
+			// off the map edge and despawns whole — nothing to loot. Same test
+			// (and same unknown-mapSize default: "it was killed") the subscribers
+			// use to word the down message, so the two lines can't contradict.
+			if (!(this.mapSize && isOffMap(gone, this.mapSize))) {
+				this.scheduleLoot("heli-lootable", MarkerFeed.HELI_CRATE_BURN_MS);
+			}
 		}
 		if (this.cargoMarker && !this.markerIds.has(this.cargoMarker.id)) {
 			this.cargoMarker = null;
