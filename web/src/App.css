@@ -1481,9 +1481,14 @@
   gap: 12px;
 }
 
+/* The row owns its height so the rail can NEVER stretch it: with an auto row,
+   ten switches grew the panel, which grew the row, which pushed the map down
+   the page. Now the rail gets exactly the map's height and its panels scroll
+   inside their share. Stays a variable so the ≤1100 stacked layout can opt out. */
 .lv-row-main {
   display: grid;
   grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, var(--lv-main-h, 600px));
   gap: 12px;
   align-items: stretch;
 }
@@ -1493,9 +1498,15 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+  min-height: 0; /* let the panels shrink instead of overflowing the row */
 }
 
-.lv-rail > .lv-panel { flex: 1; }
+/* min-height:0 all the way down, or a flex child refuses to shrink below its
+   content and the scroll container never actually scrolls. */
+.lv-rail > .lv-panel {
+  flex: 1;
+  min-height: 0;
+}
 
 /* ---- panel shell ---- */
 
@@ -1652,7 +1663,7 @@
 .lv-map-canvas {
   position: relative;
   flex: 1;
-  min-height: 560px;
+  min-height: 0; /* the row's fixed height owns this now (--lv-main-h) */
   overflow: hidden;
   background: #0d3040; /* ocean */
 }
@@ -2155,7 +2166,17 @@
 
 /* ---- smart switches panel (UI wired later) ---- */
 
-.lv-sw-rows { padding: 6px 14px 10px; flex: 1; }
+/* Scroll region, no visible scrollbar (same idiom as the map's shop stack):
+   the panel keeps its size and the list moves inside it. */
+.lv-sw-rows {
+  padding: 6px 14px 10px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.lv-sw-rows::-webkit-scrollbar { display: none; }
 
 .lv-sw-row {
   display: flex;
@@ -2201,7 +2222,13 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
+
+.lv-tc-rows::-webkit-scrollbar { display: none; }
 
 .lv-tc-head {
   display: flex;
@@ -2329,7 +2356,11 @@
 
 @media (max-width: 1100px) {
   .lv-row-top, .lv-row-main { grid-template-columns: 1fr; }
+  /* Stacked: the map is its own row again, so it needs its height back and the
+     rail panels cap themselves instead of inheriting the row. */
+  .lv-row-main { grid-template-rows: auto; }
   .lv-map-canvas { min-height: 420px; }
+  .lv-rail > .lv-panel { max-height: 360px; }
   .lv-pop { display: none; }
 }
 
