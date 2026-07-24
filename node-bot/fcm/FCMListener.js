@@ -43,6 +43,15 @@ class FCMListener {
 			);
 		});
 
+		// The one subscription this listener exists for. The 2026-07-22 logging
+		// refactor replaced the handler block instead of adding to it and dropped
+		// this line — every push was then delivered, consumed, and discarded with
+		// zero log output for two days while the connect/disconnect lines made the
+		// listener LOOK healthy.
+		client.on("ON_DATA_RECEIVED", (data) => {
+			this.handleFCMEvents(data, userId);
+		});
+
 		await client.connect();
 		log.info(`listening for user ${userId}`);
 		return client;
