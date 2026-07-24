@@ -1422,11 +1422,13 @@
 /* Fixed-height row, same reasoning as .lv-row-main below: with an auto row,
    whichever panel had the most content set the height for all three, and the
    Tracked panel's ALL/ONLINE filter made the whole row jump on every toggle.
-   The panels get exactly this height; their bodies scroll inside it. */
+   The panels get exactly this height; their bodies scroll inside it.
+   205px = the events panel closing right below its 3rd row (deepsea) —
+   measured, not eyeballed; the events list is the row's natural yardstick. */
 .lv-row-top {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, var(--top-row-h, 320px));
+  grid-template-rows: minmax(0, var(--top-row-h, 205px));
   gap: 12px;
   align-items: stretch;
 }
