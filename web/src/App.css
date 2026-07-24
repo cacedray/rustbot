@@ -1419,10 +1419,16 @@
 
 /* Three up: Events keeps the extra width (five rows of title+detail), Team and
    Tracked Teams split the rest — both were running wider than their content. */
+/* Fixed-height row, same reasoning as .lv-row-main below: with an auto row,
+   whichever panel had the most content set the height for all three, and the
+   Tracked panel's ALL/ONLINE filter made the whole row jump on every toggle.
+   The panels get exactly this height; their bodies scroll inside it. */
 .lv-row-top {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, var(--top-row-h, 320px));
   gap: 12px;
+  align-items: stretch;
 }
 
 /* The row owns its height so the rail can NEVER stretch it: with an auto row,
@@ -1459,7 +1465,15 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   column-gap: 24px;
+  /* Fill the fixed row height, overflow into an invisible scroll. */
+  flex: 1;
+  min-height: 0;
+  align-content: start;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
+
+.lv-ev-grid::-webkit-scrollbar { display: none; }
 
 .lv-ev-row {
   display: flex;
@@ -1512,7 +1526,15 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   column-gap: 24px;
+  /* Fill the fixed row height, overflow into an invisible scroll. */
+  flex: 1;
+  min-height: 0;
+  align-content: start;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
+
+.lv-team-grid::-webkit-scrollbar { display: none; }
 
 .lv-team-row {
   display: flex;
@@ -2353,15 +2375,16 @@
   color: var(--text-primary);
 }
 
-/* Scroll region: tracked lists are user-created and unbounded, so this caps
-   instead of growing the whole top row — everything fits the panel's space
-   and overflows into an invisible scroll (same idiom as the switches panel). */
+/* Scroll region: fills the panel's share of the FIXED top row (never sizes
+   it — toggling ALL/ONLINE must not move the layout) and overflows into an
+   invisible scroll (same idiom as the switches panel). */
 .lv-tt-rows {
   padding: 8px 14px 12px;
   display: flex;
   flex-direction: column;
   gap: 9px;
-  max-height: 260px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -2616,8 +2639,11 @@
 @media (max-width: 1100px) {
   .lv-row-top, .lv-row-main { grid-template-columns: 1fr; }
   /* Stacked: the map is its own row again, so it needs its height back and the
-     rail panels cap themselves instead of inheriting the row. */
+     rail panels cap themselves instead of inheriting the row. Same opt-out for
+     the top row — stacked panels size to content up to a cap, bodies scroll. */
   .lv-row-main { grid-template-rows: auto; }
+  .lv-row-top { grid-template-rows: auto; }
+  .lv-row-top > .panel { max-height: 360px; }
   .lv-map-canvas { min-height: 420px; }
   .lv-rail > .panel { max-height: 360px; }
   .hdr-pop { display: none; }
