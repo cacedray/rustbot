@@ -394,18 +394,6 @@ const ServerDashboard = () => {
     : "—";
   const trackedGroups = snapshot?.groups ?? [];
   const trackedPlayers = snapshot?.trackedPlayers ?? [];
-  // "2 teams · 3 players", either half omitted at zero (em dash when both are).
-  const trackedMeta =
-    [
-      trackedGroups.length
-        ? `${trackedGroups.length} ${trackedGroups.length === 1 ? "team" : "teams"}`
-        : null,
-      trackedPlayers.length
-        ? `${trackedPlayers.length} ${trackedPlayers.length === 1 ? "player" : "players"}`
-        : null,
-    ]
-      .filter(Boolean)
-      .join(" · ") || "—";
   // "10 devices · 2 groups" (handoff). Em dash until the first device scan.
   const switchCount = snapshot?.switches?.length ?? null;
   const groupCount = snapshot?.deviceGroups?.length ?? 0;
@@ -520,17 +508,12 @@ const ServerDashboard = () => {
             <TeamRoster team={team} mapSize={mapSize} now={now} />
           </section>
 
+          {/* TrackedTeams owns its whole panel (head + ALL/ONLINE filter) —
+              the design handoff puts the filter in the head, so the shell
+              stays out here and the head lives in the component. Group
+              member editing is on the map (marker click opens GroupPanel). */}
           <section className="panel">
-            <div className="panel-head">
-              <span className="panel-title">Tracked</span>
-              <span className="panel-meta">{trackedMeta}</span>
-            </div>
-            <TrackedTeams
-              groups={trackedGroups}
-              players={trackedPlayers}
-              now={now}
-              onSelect={(name) => setMapPanel({ kind: "group", name })}
-            />
+            <TrackedTeams groups={trackedGroups} players={trackedPlayers} now={now} />
           </section>
         </div>
 

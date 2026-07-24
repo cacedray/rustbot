@@ -1,94 +1,148 @@
-import React from "react";
+import React, { useState } from "react";
 import { DashboardGroup, DashboardTrackedPlayer } from "../../services/dashboardService";
 import { fmtDuration } from "../../utils/mapMath";
 
-// Tracked panel ("Top Row 3col" handoff): everything being tracked on this
-// server — the map-placed groups AND the individually !track'd players —
-// sharing one panel the way Smart Switches shares groups and devices.
+// Tracked panel, built to the TrackedPanel.jsx design handoff (2026-07-24):
+// group CARDS + a two-column player grid in one module, with an ALL/ONLINE
+// filter in the head. The component owns its whole panel (head included) so
+// the filter lives where the handoff puts it; the page only provides the
+// <section className="panel"> shell.
 //
-// Group rows: grid tag, members as a running name list (online names bright,
-// the rest dim), online/total count on the right. Player rows below: an
-// online dot, the name, and online/"seen Xm ago" on the right.
-//
-// "seen 5m ago" only appears when the group/player is NOT online: with
-// someone on, the status already says it, and the timestamp is noise. It's
-// also omitted when we've never caught them online (lastSeen null —
-// in-memory on the bot, so it starts empty after a restart and fills in
-// from the polls).
+// Behavior from the handoff:
+//  - Collapsed group cards list only ONLINE members, "+N" for the rest
+//    (fully-offline collapsed cards preview the first 2). Clicking the card
+//    head expands the full roster; fully-offline groups show "seen Xm ago".
+//  - ONLINE trims everything to online members/players; cards stay visible
+//    (their "+N" and last-seen still tell the story).
+//  - Player rows: dot, name, and a last-seen duration only when offline.
+// The body scrolls inside the panel's fixed space — scrollbar hidden
+// (.lv-tt-rows), same invisible-scroll idiom as the switches panel.
+// Group member editing stays on the map (click the group's marker).
 
 interface TrackedTeamsProps {
   groups: DashboardGroup[];
   players: DashboardTrackedPlayer[];
   now: number;
-  onSelect?: (name: string) => void;
 }
 
-const TrackedTeams: React.FC<TrackedTeamsProps> = ({ groups, players, now, onSelect }) => {
-  if (groups.length === 0 && players.length === 0) {
-    return (
-      <p className="empty-note">
-        Nobody tracked. Drop a team with <code>+ Group</code> on the map (or{" "}
-        <code>!tgnew</code> in game), track players with <code>!track</code>.
-      </p>
-    );
-  }
+const TrackedTeams: React.FC<TrackedTeamsProps> = ({ groups, players, now }) => {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [onlyOnline, setOnlyOnline] = useState(false);
+
+  const totalPlayers = groups.reduce((a, g) => a + g.members.length, 0) + players.length;
+  const totalOnline =
+    groups.reduce((a, g) => a + g.members.filter((m) => m.online).length, 0) +
+    players.filter((p) => p.online).length;
+
+  const visiblePlayers = players.filter((p) => !onlyOnline || p.online);
+  const playersOnline = players.filter((p) => p.online).length;
 
   return (
-    <div className="lv-tt-rows">
-      {groups.map((g) => {
-        const online = g.members.filter((m) => m.online).length;
-        const lastSeen = g.lastSeen ?? null;
-        return (
-          <div
-            key={g.name}
-            className={`lv-tt-row${onSelect ? " clickable" : ""}`}
-            onClick={onSelect ? () => onSelect(g.name) : undefined}
+    <>
+      <div className="panel-head lv-tt-head">
+        <span className="panel-title">Tracked</span>
+        <span className={`lv-tt-online${totalOnline ? " on" : ""}`}>{totalOnline} online</span>
+        <span className="lv-tt-headmeta">
+          · {groups.length} {groups.length === 1 ? "group" : "groups"} / {totalPlayers}{" "}
+          {totalPlayers === 1 ? "player" : "players"}
+        </span>
+        <div className="lv-tt-filter">
+          <button
+            type="button"
+            className={onlyOnline ? undefined : "active"}
+            onClick={() => setOnlyOnline(false)}
           >
-            <span className={`lv-tt-tag${online ? " on" : ""}`}>{g.name}</span>
-            <div className="lv-tt-names">
-              {g.members.length === 0 ? (
-                <span className="lv-tt-empty">no members yet</span>
-              ) : (
-                g.members.map((m, i) => (
-                  <span key={m.bmId} className={m.online ? "on" : undefined}>
-                    {m.name}
-                    {i < g.members.length - 1 ? ", " : ""}
+            ALL
+          </button>
+          <button
+            type="button"
+            className={onlyOnline ? "active" : undefined}
+            onClick={() => setOnlyOnline(true)}
+          >
+            ONLINE
+          </button>
+        </div>
+      </div>
+
+      {groups.length === 0 && players.length === 0 ? (
+        <p className="empty-note">
+          Nobody tracked. Drop a team with <code>+ Group</code> on the map (or{" "}
+          <code>!tgnew</code> in game), track players with <code>!track</code>.
+        </p>
+      ) : (
+        <div className="lv-tt-rows">
+          {groups.map((g) => {
+            const online = g.members.filter((m) => m.online).length;
+            const open = !!expanded[g.name];
+            let list = g.members.filter((m) => (onlyOnline || !open ? m.online : true));
+            if (!open && !onlyOnline && list.length === 0) list = g.members.slice(0, 2);
+            const hidden = g.members.length - list.length;
+            const seen =
+              online === 0 && g.lastSeen !== null
+                ? `seen ${fmtDuration(now - g.lastSeen)} ago`
+                : null;
+
+            return (
+              <div key={g.name} className={`lv-tt-card${online ? " on" : ""}`}>
+                <button
+                  type="button"
+                  className="lv-tt-card-head"
+                  onClick={() => setExpanded((s) => ({ ...s, [g.name]: !s[g.name] }))}
+                >
+                  <span className={`lv-tt-tag${online ? " on" : ""}`}>{g.name}</span>
+                  <span className="lv-tt-spacer" />
+                  <span className={`lv-tt-count${online ? " on" : ""}`}>
+                    {online}/{g.members.length}
                   </span>
-                ))
-              )}
+                  <span className="lv-tt-caret">{open ? "▾" : "▸"}</span>
+                </button>
+                <div className="lv-tt-members">
+                  {list.map((m) => (
+                    <span key={m.bmId} className={`lv-tt-member${m.online ? " on" : ""}`}>
+                      {m.name}
+                    </span>
+                  ))}
+                  {hidden > 0 && <span className="lv-tt-hidden">+{hidden}</span>}
+                  {seen && <span className="lv-tt-seen">{seen}</span>}
+                </div>
+              </div>
+            );
+          })}
+
+          {visiblePlayers.length > 0 && (
+            <div className="lv-tt-psec">
+              <div className="lv-tt-phead">
+                <span className="lv-tt-plabel">PLAYERS</span>
+                <span className="lv-tt-pline" />
+                <span className="lv-tt-pcount">
+                  {playersOnline}/{players.length} online
+                </span>
+              </div>
+              <div className="lv-tt-pgrid">
+                {visiblePlayers.map((p) => (
+                  <div key={p.bmId} className={`lv-tt-player${p.online ? " on" : ""}`}>
+                    <span className={`lv-tt-dot${p.online ? " on" : ""}`} />
+                    <span
+                      className={`lv-tt-pname${p.online ? " on" : ""}`}
+                      title={
+                        p.trackedName && p.trackedName !== p.name
+                          ? `tracked as ${p.trackedName}`
+                          : undefined
+                      }
+                    >
+                      {p.name}
+                    </span>
+                    {!p.online && p.lastSeen !== null && (
+                      <span className="lv-tt-plast">{fmtDuration(now - p.lastSeen)}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="lv-tt-right">
-              <span className={`lv-tt-count${online ? " on" : ""}`}>
-                {online}/{g.members.length}
-              </span>
-              {online === 0 && lastSeen !== null && (
-                <span className="lv-tt-seen">seen {fmtDuration(now - lastSeen)} ago</span>
-              )}
-            </div>
-          </div>
-        );
-      })}
-      {players.length > 0 && (
-        <div className="lv-tt-players">
-          {players.map((p) => (
-            <div key={p.bmId} className="lv-tt-player">
-              <span className={`lv-tt-dot${p.online ? " on" : ""}`} />
-              <span className={`lv-tt-pname${p.online ? " on" : ""}`}>
-                {p.name}
-                {p.trackedName && p.trackedName !== p.name ? ` (${p.trackedName})` : ""}
-              </span>
-              <span className={`lv-tt-pstatus${p.online ? " on" : ""}`}>
-                {p.online
-                  ? "online"
-                  : p.lastSeen !== null
-                    ? `seen ${fmtDuration(now - p.lastSeen)} ago`
-                    : "offline"}
-              </span>
-            </div>
-          ))}
+          )}
         </div>
       )}
-    </div>
+    </>
   );
 };
 

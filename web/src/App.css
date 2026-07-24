@@ -2297,14 +2297,70 @@
   color: var(--text-secondary);
 }
 
-/* ---- tracked teams panel (map-placed groups) ---- */
+/* ---- tracked panel (group cards + player grid, TrackedPanel.jsx handoff) ---- */
 
+/* The component owns its head so the ALL/ONLINE filter sits in it; the head
+   flows left-to-right (title, online count, meta) with the filter pushed
+   right — not the default space-between pair. */
+.lv-tt-head { justify-content: flex-start; }
+
+.lv-tt-online {
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex: none;
+}
+
+/* Someone being on the server is the panel's one red. */
+.lv-tt-online.on { color: var(--danger-bright); }
+
+.lv-tt-headmeta {
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* ALL / ONLINE segmented filter. */
+.lv-tt-filter {
+  display: flex;
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+  flex: none;
+  margin-left: auto;
+}
+
+.lv-tt-filter button {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  font-family: inherit;
+  padding: 3px 7px;
+  border: 0;
+  cursor: pointer;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.lv-tt-filter button + button { border-left: 1px solid var(--border-strong); }
+
+.lv-tt-filter button.active {
+  background: var(--bg-row);
+  color: var(--text-primary);
+}
+
+/* Scroll region: tracked lists are user-created and unbounded, so this caps
+   instead of growing the whole top row — everything fits the panel's space
+   and overflows into an invisible scroll (same idiom as the switches panel). */
 .lv-tt-rows {
-  padding: 4px 14px 10px;
+  padding: 8px 14px 12px;
   display: flex;
   flex-direction: column;
-  /* Groups are user-created and unbounded, so this caps instead of growing the
-     whole top row. Same invisible scroll as the switches panel. */
+  gap: 9px;
   max-height: 260px;
   overflow-y: auto;
   scrollbar-width: none;
@@ -2312,119 +2368,178 @@
 
 .lv-tt-rows::-webkit-scrollbar { display: none; }
 
-.lv-tt-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border-soft);
+/* One group = one card; the 2px left edge and the count are the only red. */
+.lv-tt-card {
+  border: 1px solid var(--border-soft);
+  border-left: 2px solid var(--border-strong);
+  flex: none;
 }
 
-.lv-tt-row:last-child { border-bottom: none; }
-.lv-tt-row.clickable { cursor: pointer; }
-.lv-tt-row.clickable:hover .lv-tt-tag { border-color: var(--border-strong); }
+.lv-tt-card.on {
+  border-color: var(--border-strong);
+  border-left-color: var(--danger-bright);
+  background: var(--bg-inset);
+}
 
-/* Grid cell the group sits in — dim until someone in it is online. */
+/* Whole card head is the expand/collapse hit target. */
+.lv-tt-card-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+
 .lv-tt-tag {
-  flex: none;
-  min-width: 34px;
-  text-align: center;
-  padding: 3px 6px;
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
+  color: var(--text-secondary);
 }
 
-.lv-tt-tag.on { color: var(--text-primary); border-color: var(--border-strong); }
+.lv-tt-tag.on { color: var(--text-primary); }
 
-/* Members as running text: online names bright, the rest recede. Wraps rather
-   than truncating — who is on matters more than a tidy single line. */
-.lv-tt-names {
-  flex: 1;
-  min-width: 0;
-  padding-top: 2px;
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--text-muted);
-}
-
-.lv-tt-names .on { color: var(--text-secondary); }
-.lv-tt-empty { font-style: italic; }
-
-.lv-tt-right {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  padding-top: 2px;
-}
+.lv-tt-spacer { flex: 1; }
 
 .lv-tt-count {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
 }
 
-/* Anyone online is the thing to notice — this is the only red on the row. */
 .lv-tt-count.on { color: var(--danger-bright); }
+
+.lv-tt-caret {
+  font-size: 9px;
+  color: var(--text-muted);
+  width: 9px;
+  text-align: center;
+  flex: none;
+}
+
+/* Members as wrapping text: collapsed cards show only who's ON (+N hidden). */
+.lv-tt-members {
+  padding: 0 9px 7px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 5px;
+  align-items: baseline;
+}
+
+.lv-tt-member {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Underline = --danger-bright at reduced alpha (rgba of #e05a42). */
+.lv-tt-member.on {
+  color: var(--text-primary);
+  border-bottom: 1px solid rgba(224, 90, 66, 0.55);
+}
+
+.lv-tt-hidden {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  opacity: 0.75;
+}
 
 .lv-tt-seen {
   font-size: 10px;
   color: var(--text-muted);
+  opacity: 0.75;
+  margin-left: auto;
   white-space: nowrap;
 }
 
-/* Individually !track'd players, below the teams — slimmer rows: a dot for
-   the tag (players have no grid cell), name, status on the right. The top
-   border only draws when group rows sit above (else it doubles the head). */
-.lv-tt-players:not(:first-child) {
-  border-top: 1px solid var(--border-soft);
+/* Individually !track'd players: PLAYERS divider, then a 2-col grid. */
+.lv-tt-psec {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: none;
+}
+
+.lv-tt-phead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lv-tt-plabel {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
+.lv-tt-pline {
+  flex: 1;
+  height: 1px;
+  background: var(--border-soft);
+}
+
+.lv-tt-pcount {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
+.lv-tt-pgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 6px;
 }
 
 .lv-tt-player {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--border-soft);
+  gap: 6px;
+  padding: 3px 6px;
+  min-width: 0;
 }
 
-.lv-tt-player:last-child { border-bottom: none; }
+.lv-tt-player.on { background: var(--bg-inset); }
 
 .lv-tt-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: var(--text-muted);
-  opacity: 0.45;
+  background: var(--border-strong);
+  flex: none;
 }
 
-/* Same rule as the group count: online is the thing to notice. */
-.lv-tt-dot.on { background: var(--danger-bright); opacity: 1; }
+.lv-tt-dot.on { background: var(--danger-bright); }
 
 .lv-tt-pname {
-  flex: 1;
-  min-width: 0;
   font-size: 11px;
   color: var(--text-muted);
-}
-
-.lv-tt-pname.on { color: var(--text-secondary); }
-
-.lv-tt-pstatus {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-muted);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.lv-tt-pstatus.on { color: var(--danger-bright); }
+.lv-tt-pname.on { color: var(--text-primary); }
+
+/* Only shown while offline: how long since the roster last had them. */
+.lv-tt-plast {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  opacity: 0.75;
+  flex: none;
+  white-space: nowrap;
+}
 
 /* ---- command log panel (feed wired later) ---- */
 
