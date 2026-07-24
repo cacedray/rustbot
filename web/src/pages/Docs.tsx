@@ -32,6 +32,7 @@ const CmdTable = ({ rows }: { rows: CmdRow[] }) => (
 const NAV = [
   ["start", "Getting started"],
   ["commands", "Commands"],
+  ["dashboard", "Live dashboard"],
   ["alerts", "Automatic alerts"],
   ["discord", "Discord"],
   ["notes", "Good to know"],
@@ -131,7 +132,10 @@ const Docs = () => {
           <h3>Device groups</h3>
           <p className="docs-note">
             Toggling a group sets every member to the same state, so mixed
-            switches converge.
+            switches converge. If a device and a group share a name,{" "}
+            <code className="docs-cmd">!t</code> flips the device —{" "}
+            <code className="docs-cmd">!togglegroup &lt;group&gt;</code> is the
+            explicit group form.
           </p>
           <CmdTable
             rows={[
@@ -166,6 +170,42 @@ const Docs = () => {
               { cmd: "!track <name>", desc: "Track an online player by name; joins and leaves are announced in team chat." },
               { cmd: "!tracki <id>", desc: "Track by BattleMetrics id — also works while the player is offline." },
               { cmd: "!untrack <name>", alt: "!tracklist", desc: "Stop tracking / list who's tracked." },
+              {
+                cmd: "!online <name>",
+                desc: "Is a tracked player on the server right now? Answers with last-seen when they're off. Bare !online lists everyone tracked who's currently on.",
+              },
+            ]}
+          />
+
+          <h3>Track groups</h3>
+          <p className="docs-note">
+            Pin an enemy team to a spot on the live map — the same groups you
+            place with <em>+ Group</em> on the dashboard. Members' online
+            status refreshes every couple of minutes and shows in the map
+            page's Tracked panel; <code className="docs-cmd">!online</code>{" "}
+            covers group members too.
+          </p>
+          <CmdTable
+            rows={[
+              {
+                cmd: "!tgnew",
+                alt: "!tgnew <grid>",
+                desc: (
+                  <>
+                    Drop a track group where you're standing — stand at their
+                    base and type it. Or name a grid cell:{" "}
+                    <code className="docs-cmd">!tgnew F5</code>. Groups are
+                    named after their grid cell.
+                  </>
+                ),
+              },
+              {
+                cmd: "!tgadd <group> <name>",
+                desc: "Add a player: online players by name, offline players by their BattleMetrics id.",
+              },
+              { cmd: "!tgremove <group> <name>", desc: "Take a player out of the group." },
+              { cmd: "!tgdelete <group>", desc: "Delete the group and its member list." },
+              { cmd: "!tgroups", desc: "List every track group with who's online right now." },
             ]}
           />
 
@@ -177,6 +217,45 @@ const Docs = () => {
               { cmd: "!help", desc: "List every command in chat." },
             ]}
           />
+        </section>
+
+        <section id="dashboard" className="docs-section">
+          <h2>Live dashboard</h2>
+          <p className="docs-note">
+            Every running server has a live map page — open it by clicking the
+            server's name on the dashboard. It updates itself every couple of
+            seconds.
+          </p>
+          <ul className="docs-alerts">
+            <li>
+              <strong>Live map</strong> — teammates (with grid positions),
+              patrol heli, cargo, heli crash sites, oil rig calls, monuments
+              and shops. Click a shop dot for its current sell orders; stacked
+              shops open as a list.
+            </li>
+            <li>
+              <strong>Tracked panel</strong> — every track group and tracked
+              player in one place, alphabetical, with an ALL / ONLINE filter.
+              Group cards show who's on (click to expand the full roster);
+              offline entries show when they were last seen.
+            </li>
+            <li>
+              <strong>+ Group</strong> — click the chip, then a spot on the
+              map, to place a track group there. Clicking a group's map marker
+              opens its member editor — the same list the{" "}
+              <code className="docs-cmd">!tg</code> commands manage.
+            </li>
+            <li>
+              <strong>Smart switches &amp; TC upkeep</strong> — flip saved
+              switches and whole device groups from the browser; monitored
+              TCs show their remaining upkeep and material stock.
+            </li>
+            <li>
+              <strong>Command log</strong> — live team chat in the browser.
+              Type into it to talk in team chat, or run any{" "}
+              <code className="docs-cmd">!command</code> from there.
+            </li>
+          </ul>
         </section>
 
         <section id="alerts" className="docs-section">

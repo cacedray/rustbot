@@ -25,16 +25,24 @@ interface TrackedTeamsProps {
   now: number;
 }
 
+// Alphabetical everywhere (user call): group cards, members inside a card,
+// and the player grid. numeric:true keeps grid names sane (F5 before F12).
+const byName = (a: { name: string }, b: { name: string }) =>
+  a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
+
 const TrackedTeams: React.FC<TrackedTeamsProps> = ({ groups, players, now }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [onlyOnline, setOnlyOnline] = useState(false);
+
+  const sortedGroups = [...groups].sort(byName);
+  const sortedPlayers = [...players].sort(byName);
 
   const totalPlayers = groups.reduce((a, g) => a + g.members.length, 0) + players.length;
   const totalOnline =
     groups.reduce((a, g) => a + g.members.filter((m) => m.online).length, 0) +
     players.filter((p) => p.online).length;
 
-  const visiblePlayers = players.filter((p) => !onlyOnline || p.online);
+  const visiblePlayers = sortedPlayers.filter((p) => !onlyOnline || p.online);
   const playersOnline = players.filter((p) => p.online).length;
 
   return (
@@ -71,12 +79,13 @@ const TrackedTeams: React.FC<TrackedTeamsProps> = ({ groups, players, now }) => 
         </p>
       ) : (
         <div className="lv-tt-rows">
-          {groups.map((g) => {
-            const online = g.members.filter((m) => m.online).length;
+          {sortedGroups.map((g) => {
+            const members = [...g.members].sort(byName);
+            const online = members.filter((m) => m.online).length;
             const open = !!expanded[g.name];
-            let list = g.members.filter((m) => (onlyOnline || !open ? m.online : true));
-            if (!open && !onlyOnline && list.length === 0) list = g.members.slice(0, 2);
-            const hidden = g.members.length - list.length;
+            let list = members.filter((m) => (onlyOnline || !open ? m.online : true));
+            if (!open && !onlyOnline && list.length === 0) list = members.slice(0, 2);
+            const hidden = members.length - list.length;
             const seen =
               online === 0 && g.lastSeen !== null
                 ? `seen ${fmtDuration(now - g.lastSeen)} ago`
