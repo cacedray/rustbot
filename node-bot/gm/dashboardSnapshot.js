@@ -204,6 +204,25 @@ function groupsOf(groupTracker) {
 	return out;
 }
 
+// Individually tracked players (!track) for the tracked panel — the flat list
+// has no map position, only who and whether they're on. Same online/lastSeen
+// semantics as groupsOf: flags ride the tracker's roster poll, lastSeen is
+// in-memory (null until a poll catches them online after a restart).
+function trackedOf(playerTracker) {
+	if (!playerTracker || !playerTracker.tracked) return [];
+	const out = [];
+	playerTracker.tracked.forEach((info, bmId) => {
+		out.push({
+			bmId: String(bmId),
+			name: info.lastName || info.trackedName || String(bmId),
+			trackedName: info.trackedName || "",
+			online: !!info.online,
+			lastSeen: msOrNull(info.lastSeenAt),
+		});
+	});
+	return out;
+}
+
 // The 2s push payload. null only when the bot itself is gone; missing
 // sub-state (first team poll pending, feed not seeded) yields null fields the
 // client renders as "waiting".
@@ -228,6 +247,7 @@ function buildDashboardSnapshot(bot, now) {
 		events: eventsOf(feed),
 		vendys: vendysOf(feed),
 		groups: groupsOf(bot.groupTracker),
+		trackedPlayers: trackedOf(bot.playerTracker),
 		// In-game clock (lazy 60s getTime while watched). The client extrapolates
 		// between pushes from dayLengthMinutes + fetchedAt.
 		time: bot.gameTime || null,

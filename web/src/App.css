@@ -2379,6 +2379,53 @@
   white-space: nowrap;
 }
 
+/* Individually !track'd players, below the teams — slimmer rows: a dot for
+   the tag (players have no grid cell), name, status on the right. The top
+   border only draws when group rows sit above (else it doubles the head). */
+.lv-tt-players:not(:first-child) {
+  border-top: 1px solid var(--border-soft);
+}
+
+.lv-tt-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.lv-tt-player:last-child { border-bottom: none; }
+
+.lv-tt-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  opacity: 0.45;
+}
+
+/* Same rule as the group count: online is the thing to notice. */
+.lv-tt-dot.on { background: var(--danger-bright); opacity: 1; }
+
+.lv-tt-pname {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.lv-tt-pname.on { color: var(--text-secondary); }
+
+.lv-tt-pstatus {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.lv-tt-pstatus.on { color: var(--danger-bright); }
+
 /* ---- command log panel (feed wired later) ---- */
 
 .lv-chat-rows {

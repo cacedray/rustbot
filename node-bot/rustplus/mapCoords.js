@@ -21,6 +21,31 @@ function gridRef(x, y, mapSize) {
 	return (letter += grds - 1 - row);
 }
 
+// Inverse of gridRef: a ref like "G12" -> the world-coord CENTER of that cell,
+// or null when the ref doesn't name a cell on this map. Accepts exactly the
+// lettering gridRef emits: A..Z, then AA..AZ (col 26..51) — a two-letter ref
+// not starting with "A" can never come out of gridRef, so it's rejected.
+function parseGridRef(ref, mapSize) {
+	const m = /^([A-Za-z]{1,2})(\d{1,2})$/.exec(String(ref == null ? "" : ref).trim());
+	const size = parseInt(mapSize);
+	if (!m || !Number.isFinite(size) || size <= 0) return null;
+	const letters = m[1].toUpperCase();
+	let col;
+	if (letters.length === 2) {
+		if (letters[0] !== "A") return null;
+		col = 26 + (letters.charCodeAt(1) - 65);
+	} else {
+		col = letters.charCodeAt(0) - 65;
+	}
+	const grds = Math.floor(size / CELL_SIZE);
+	const row = grds - 1 - parseInt(m[2], 10);
+	if (row < 0 || row >= grds) return null;
+	const x = col * CELL_SIZE + CELL_SIZE / 2;
+	const y = row * CELL_SIZE + CELL_SIZE / 2;
+	if (x >= size) return null; // letter past the map's last column
+	return { x, y };
+}
+
 // Rough position for markers outside the playable map (cargo on the ocean etc.).
 function offMapPosition(x, y, mapSize) {
 	let pos;
@@ -70,4 +95,11 @@ function isOffMap(marker, mapSize) {
 	return !(0 < y && y < size && 0 < x && x < size);
 }
 
-module.exports = { gridRef, offMapPosition, markerPosition, isOffMap, CELL_SIZE };
+module.exports = {
+	gridRef,
+	parseGridRef,
+	offMapPosition,
+	markerPosition,
+	isOffMap,
+	CELL_SIZE,
+};

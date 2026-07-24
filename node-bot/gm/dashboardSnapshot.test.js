@@ -452,6 +452,23 @@ test("a device claimed by two groups is drawn under the first only", () => {
 	]);
 });
 
+test("tracked players ride the snapshot; empty without a tracker", () => {
+	const playerTracker = {
+		tracked: new Map([
+			// Renamed since !track time; seen a second ago.
+			["42", { trackedName: "peter", lastName: "PeterNew", online: true, lastSeenAt: NOW - 1000 }],
+			// Never caught online since the bot started -> lastSeen null.
+			["77", { trackedName: "ghost", lastName: "ghost", online: false }],
+		]),
+	};
+	const snap = buildDashboardSnapshot({ playerTracker }, NOW);
+	assert.deepEqual(snap.trackedPlayers, [
+		{ bmId: "42", name: "PeterNew", trackedName: "peter", online: true, lastSeen: NOW - 1000 },
+		{ bmId: "77", name: "ghost", trackedName: "ghost", online: false, lastSeen: null },
+	]);
+	assert.deepEqual(buildDashboardSnapshot({ botId: "b1" }, NOW).trackedPlayers, []);
+});
+
 test("a group nobody has ever been seen in reports lastSeen null", () => {
 	const groupTracker = {
 		groups: new Map([

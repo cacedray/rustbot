@@ -8,9 +8,10 @@ const {
 
 // Map-placed player groups for the live dashboard: a world position (named
 // after its grid cell, e.g. "F5") plus BattleMetrics members whose online
-// state rides the tracker's roster poll. One GroupTracker per bot, driven
-// entirely from the web (no chat commands, no chat output — the dashboard
-// panel is the surface).
+// state rides the tracker's roster poll. One GroupTracker per bot. Driven
+// from the web panel AND the !tg* chat commands (RustPlusBot wraps these
+// methods and renders the status objects into chat) — this class itself
+// never chats, and the roster poll never announces group transitions.
 //
 // BM budget rules (the whole reason this class leans on PlayerTracker):
 //  - NO poll of its own. PlayerTracker.poll() calls applyRoster() after its

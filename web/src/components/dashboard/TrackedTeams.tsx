@@ -1,30 +1,34 @@
 import React from "react";
-import { DashboardGroup } from "../../services/dashboardService";
+import { DashboardGroup, DashboardTrackedPlayer } from "../../services/dashboardService";
 import { fmtDuration } from "../../utils/mapMath";
 
-// Tracked Teams panel ("Top Row 3col" handoff): one row per map-placed group —
-// its grid tag, the members as a running name list (online names bright, the
-// rest dim), and an online/total count on the right.
+// Tracked panel ("Top Row 3col" handoff): everything being tracked on this
+// server — the map-placed groups AND the individually !track'd players —
+// sharing one panel the way Smart Switches shares groups and devices.
 //
-// "seen 5m ago" only appears when NOBODY in the group is online: with someone
-// on, the count already says where they are, and the timestamp is noise. It's
-// also omitted when we've never caught anyone online (lastSeen null — in-memory
-// on the bot, so it starts empty after a restart and fills in from the polls).
+// Group rows: grid tag, members as a running name list (online names bright,
+// the rest dim), online/total count on the right. Player rows below: an
+// online dot, the name, and online/"seen Xm ago" on the right.
 //
-// The handoff also had a description under each tag ("main base"); groups carry
-// no such field — the name IS the grid cell — so the tag stands alone.
+// "seen 5m ago" only appears when the group/player is NOT online: with
+// someone on, the status already says it, and the timestamp is noise. It's
+// also omitted when we've never caught them online (lastSeen null —
+// in-memory on the bot, so it starts empty after a restart and fills in
+// from the polls).
 
 interface TrackedTeamsProps {
   groups: DashboardGroup[];
+  players: DashboardTrackedPlayer[];
   now: number;
   onSelect?: (name: string) => void;
 }
 
-const TrackedTeams: React.FC<TrackedTeamsProps> = ({ groups, now, onSelect }) => {
-  if (groups.length === 0) {
+const TrackedTeams: React.FC<TrackedTeamsProps> = ({ groups, players, now, onSelect }) => {
+  if (groups.length === 0 && players.length === 0) {
     return (
       <p className="empty-note">
-        No teams tracked. Drop one with <code>+ Group</code> on the map.
+        Nobody tracked. Drop a team with <code>+ Group</code> on the map (or{" "}
+        <code>!tgnew</code> in game), track players with <code>!track</code>.
       </p>
     );
   }
@@ -64,6 +68,26 @@ const TrackedTeams: React.FC<TrackedTeamsProps> = ({ groups, now, onSelect }) =>
           </div>
         );
       })}
+      {players.length > 0 && (
+        <div className="lv-tt-players">
+          {players.map((p) => (
+            <div key={p.bmId} className="lv-tt-player">
+              <span className={`lv-tt-dot${p.online ? " on" : ""}`} />
+              <span className={`lv-tt-pname${p.online ? " on" : ""}`}>
+                {p.name}
+                {p.trackedName && p.trackedName !== p.name ? ` (${p.trackedName})` : ""}
+              </span>
+              <span className={`lv-tt-pstatus${p.online ? " on" : ""}`}>
+                {p.online
+                  ? "online"
+                  : p.lastSeen !== null
+                    ? `seen ${fmtDuration(now - p.lastSeen)} ago`
+                    : "offline"}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

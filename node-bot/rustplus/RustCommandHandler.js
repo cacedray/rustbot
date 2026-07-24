@@ -139,6 +139,27 @@ class RustCommandHandler {
 			"!tracklist": (args) => {
 				this.rustBot.listTracked();
 			},
+			// Is a tracked player (flat list or track-group member) on right now?
+			"!online": (args) => {
+				this.rustBot.trackedOnline(args);
+			},
+			// Track groups — the dashboard's "tracked teams", managed from chat.
+			// !tgnew places at the SENDER's position (or a named grid cell).
+			"!tgnew": (args) => {
+				this.rustBot.createTrackGroup(args, sender);
+			},
+			"!tgadd": (args) => {
+				this.rustBot.addTrackGroupMember(args);
+			},
+			"!tgremove": (args) => {
+				this.rustBot.removeTrackGroupMember(args);
+			},
+			"!tgdelete": (args) => {
+				this.rustBot.deleteTrackGroup(args);
+			},
+			"!tgroups": (args) => {
+				this.rustBot.listTrackGroups();
+			},
 			// !t / !toggle flip a device OR a group — whatever the name matches
 			// (device wins a tie; !togglegroup stays as the explicit group form).
 			"!t": (args) => {

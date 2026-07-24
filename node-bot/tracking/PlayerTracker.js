@@ -1,4 +1,4 @@
-const { wipeMessage } = require("../rustplus/timeFormat.js");
+const { wipeMessage, formatDuration } = require("../rustplus/timeFormat.js");
 const {
 	serializeTracked,
 	deserializeTracked,
@@ -195,11 +195,16 @@ class PlayerTracker {
 				const key = String(id);
 				const online = onlineMap ? onlineMap.has(key) : false;
 				const fresh = online ? onlineMap.get(key) : "";
-				this.tracked.set(key, {
+				const entry = {
 					trackedName: name,
 					lastName: fresh || name,
 					online,
-				});
+				};
+				// "seen Xm ago" (dashboard + !online). In-memory only, same
+				// trade-off as the group flags: unknown after a restart until a
+				// roster read catches them online.
+				if (online) entry.lastSeenAt = Date.now();
+				this.tracked.set(key, entry);
 			}
 			this.stateSeeded = onlineMap !== null;
 			this.log.info(
@@ -357,7 +362,9 @@ class PlayerTracker {
 	bind(id, name, online) {
 		const key = String(id);
 		const label = String(name == null || name === "" ? key : name);
-		this.tracked.set(key, { trackedName: label, lastName: label, online: !!online });
+		const entry = { trackedName: label, lastName: label, online: !!online };
+		if (entry.online) entry.lastSeenAt = Date.now();
+		this.tracked.set(key, entry);
 		this.persist();
 		this.reply(`Now tracking ${label} (${key}), currently ${online ? "online" : "offline"}.`);
 	}
@@ -552,14 +559,134 @@ class PlayerTracker {
 				const key = String(id);
 				info.online = onlineMap.has(key);
 				if (info.online && onlineMap.get(key)) info.lastName = onlineMap.get(key);
+				if (info.online) info.lastSeenAt = Date.now();
 			}
 			this.stateSeeded = true;
 			return;
 		}
 
-		for (const t of diffOnlineNamed(this.tracked, onlineMap)) {
+		const transitions = diffOnlineNamed(this.tracked, onlineMap);
+		// Anyone in the roster right now was seen right now — the "seen Xm ago"
+		// source for the dashboard row and !online (in-memory, like the groups').
+		const now = Date.now();
+		for (const info of this.tracked.values()) {
+			if (info.online) info.lastSeenAt = now;
+		}
+		for (const t of transitions) {
 			this.reply(this.formatTransition(t));
 		}
+	}
+
+	// Union of the flat !track list and every map-group member, deduped by BM
+	// id — the whole "tracked on this server" set the dashboard panel shows.
+	// [{ id, name, trackedName, online, lastSeenAt, groups: [groupName] }]
+	allTrackedStatuses() {
+		const byId = new Map();
+		for (const [id, info] of this.tracked) {
+			const key = String(id);
+			byId.set(key, {
+				id: key,
+				name: info.lastName || info.trackedName || key,
+				trackedName: info.trackedName || "",
+				online: !!info.online,
+				lastSeenAt: info.lastSeenAt || null,
+				groups: [],
+			});
+		}
+		const gt = this.rustbot.groupTracker;
+		if (gt && gt.groups) {
+			gt.groups.forEach((g, groupName) => {
+				g.members.forEach((m, id) => {
+					const key = String(id);
+					const known = byId.get(key);
+					if (known) {
+						known.groups.push(groupName);
+						if (!known.lastSeenAt && m.lastSeenAt) known.lastSeenAt = m.lastSeenAt;
+					} else {
+						byId.set(key, {
+							id: key,
+							name: m.name || key,
+							trackedName: m.name || key,
+							online: !!m.online,
+							lastSeenAt: m.lastSeenAt || null,
+							groups: [groupName],
+						});
+					}
+				});
+			});
+		}
+		return [...byId.values()];
+	}
+
+	// Same tiers as matchRosterName, but over tracked entries (both the fresh
+	// roster name and the label from track time count): exact id, then
+	// case-SENSITIVE exact, case-insensitive exact, substring.
+	_matchTracked(entries, query) {
+		const raw = String(query == null ? "" : query).trim();
+		const q = raw.toLowerCase();
+		if (!q) return [];
+		const byId = entries.filter((e) => e.id === raw);
+		if (byId.length) return byId;
+		const names = (e) => [e.name, e.trackedName].filter(Boolean);
+		const exactCase = entries.filter((e) => names(e).some((n) => n === raw));
+		if (exactCase.length) return exactCase;
+		const exact = entries.filter((e) => names(e).some((n) => n.toLowerCase() === q));
+		if (exact.length) return exact;
+		return entries.filter((e) => names(e).some((n) => n.toLowerCase().includes(q)));
+	}
+
+	// !online [name] — is a tracked player on the server right now? Covers the
+	// flat !track list AND every map-group member. Freshens through poll()
+	// first (one cache-first roster read; poll() itself announces any
+	// join/leave it discovers, so nothing gets swallowed here), then answers
+	// from state — a blocked gateway just means the answer is the last poll's.
+	async onlineStatus(arg) {
+		try {
+			await this.poll();
+		} catch (err) {
+			this.log.info("!online refresh failed:", err.message);
+		}
+		const entries = this.allTrackedStatuses();
+		if (entries.length === 0) {
+			this.reply("Not tracking anyone. !track [name] or !tgadd puts someone on the list.");
+			return;
+		}
+		const q = (arg || "").trim();
+		if (!q) {
+			const on = entries.filter((e) => e.online);
+			if (on.length === 0) {
+				this.reply(`Nobody tracked is online right now (${entries.length} tracked).`);
+				return;
+			}
+			const line = (e) => (e.groups.length ? `${e.name} (${e.groups.join(",")})` : e.name);
+			this.reply(
+				`Online now: ${on.map(line).join(", ")} - ${on.length} of ${entries.length} tracked.`,
+			);
+			return;
+		}
+		const matches = this._matchTracked(entries, q);
+		if (matches.length === 0) {
+			this.reply(`"${arg}" isn't tracked. !track [name] adds them, !tracklist and !tgroups show who is.`);
+			return;
+		}
+		if (matches.length === 1) {
+			const e = matches[0];
+			const where = e.groups.length ? ` (${e.groups.join(", ")})` : "";
+			if (e.online) {
+				this.reply(`${e.name}${where} is ONLINE right now.`);
+			} else {
+				const seen = e.lastSeenAt
+					? `last seen ${formatDuration(Date.now() - e.lastSeenAt)} ago`
+					: "not seen online yet";
+				this.reply(`${e.name}${where} is offline - ${seen}.`);
+			}
+			return;
+		}
+		const line = (e) => `${e.name} [${e.online ? "on" : "off"}]`;
+		this.reply(
+			`${matches.length} tracked players match: ${matches.slice(0, 6).map(line).join(", ")}`,
+			`${matches.length} tracked players match:\n${matches.map(line).join("\n")}`,
+		);
 	}
 }
 

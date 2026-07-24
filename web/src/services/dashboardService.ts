@@ -124,6 +124,17 @@ export interface DashboardGroup {
   lastSeen: number | null; // newest sighting across members; null = never caught online
 }
 
+// Individually !track'd players — no map position, just who and whether
+// they're on. Rendered beneath the teams in the tracked panel; online/lastSeen
+// ride the same roster poll as the groups'.
+export interface DashboardTrackedPlayer {
+  bmId: string;
+  name: string; // freshest roster name
+  trackedName: string; // the label typed at !track time ("" when unknown)
+  online: boolean;
+  lastSeen: number | null; // null = not caught online since the bot started
+}
+
 // The answer of an add-member attempt. Name adds are ONLINE-only (exact
 // roster hit); offline players are added by BM id. added/exists carry the
 // member; candidates is a pick list of same-named ONLINE players (picking
@@ -198,6 +209,8 @@ export interface DashboardSnapshot {
   events: DashboardEvents | null;
   vendys: DashboardVendy[];
   groups: DashboardGroup[];
+  // Optional: a node-bot from before this field simply doesn't send it.
+  trackedPlayers?: DashboardTrackedPlayer[];
   time: GameTimeInfo | null;
   switches: DashboardSwitch[] | null; // null = no device scan yet
   deviceGroups: DashboardDeviceGroup[] | null; // null = group cache not filled yet
