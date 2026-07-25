@@ -2,6 +2,8 @@
 // but !help only advertises the short ones. !togglegroup also lives here: it's
 // the explicit escape hatch when a device and a group share a name (!t/!toggle
 // prefer the device).
+const { timeLine } = require("./gameClock.js");
+
 const HIDDEN_FROM_HELP = new Set(["!adddevice", "!groupadd", "!togglegroup"]);
 
 // Join items into "<prefix> a, b, c" lines that stay under Rust's ~128-char chat
@@ -113,7 +115,8 @@ class RustCommandHandler {
 			"!time": (args) => {
 				this.rustplus.getTime((message) => {
 					this.rustBot.sendTeamMessage(
-						"The current Time is: " + this.convertTime(message.response),
+						"The current Time is: " +
+							timeLine(message && message.response && message.response.time),
 					);
 				});
 			},
@@ -263,32 +266,9 @@ class RustCommandHandler {
 		commands[baseCommand]?.(args.join(" "));
 	}
 
-	convertTime(timeData) {
-		const { time, sunrise, sunset } = timeData.time;
-		const ingameHour = Math.floor(time);
-		const ingameMinutes = Math.round((time - ingameHour) * 60);
-		const formattedTime = `${ingameHour.toString().padStart(2, "0")}:${ingameMinutes.toString().padStart(2, "0")}`;
-
-		if (time >= sunrise && time < sunset) {
-			return (
-				formattedTime +
-				" Minutes till sunset: " +
-				Math.round(((sunset - time) / 24) * 60)
-			);
-		} else {
-			let timeUntilSunrise;
-			if (time < sunrise) {
-				timeUntilSunrise = sunrise - time;
-			} else {
-				timeUntilSunrise = 24 - time + sunrise;
-			}
-			return (
-				formattedTime +
-				" Minutes till sunrise: " +
-				Math.round((timeUntilSunrise / 24) * 45)
-			);
-		}
-	}
+	// convertTime lived here and hardcoded "24 in-game hours = 60 real minutes"
+	// (45 at night), ignoring both dayLengthMinutes and timeScale. The real math
+	// is in rustplus/gameClock.js now, tested and shared with the dashboard.
 }
 
 module.exports = RustCommandHandler;

@@ -2342,6 +2342,11 @@ class RustPlusBot {
 						sunrise: t.sunrise,
 						sunset: t.sunset,
 						dayLengthMinutes: t.dayLengthMinutes,
+						// The rate the clock is ACTUALLY running at right now.
+						// Without it the page extrapolated ~2x too fast through
+						// the day and snapped back on every refresh — see
+						// rustplus/gameClock.js.
+						timeScale: t.timeScale,
 						fetchedAt: Date.now(),
 					};
 				}

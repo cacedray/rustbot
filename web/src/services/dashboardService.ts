@@ -162,7 +162,12 @@ export interface GameTimeInfo {
   time: number; // in-game hour [0, 24)
   sunrise: number;
   sunset: number;
-  dayLengthMinutes: number; // real minutes per in-game day
+  dayLengthMinutes: number; // NOMINAL real minutes per in-game day
+  /** Rust's current time multiplier — the clock does NOT run at
+   *  dayLengthMinutes/24 (measured ~0.5 through the day, so daylight takes
+   *  about twice its nominal share). Optional: a bot that predates the capture
+   *  sends nothing and the math falls back to the uniform rate. */
+  timeScale?: number;
   fetchedAt: number;
 }
 

@@ -62,13 +62,27 @@ export const positionLabel = (x: number, y: number, mapSize: number): string => 
 };
 
 // --- in-game clock (AppTime cache from the snapshot) --------------------
+// Mirror of node-bot/rustplus/gameClock.js — keep the two in step.
+//
+// Rust warps the clock with `timeScale` instead of running a uniform cycle, so
+// dayLengthMinutes/24 is NOT the real minutes per in-game hour. Measured on
+// prod: dayLengthMinutes 80 with timeScale ~0.5 through the day, i.e. the
+// daylight stretch alone takes ~82 real minutes. Ignoring it made this page
+// run the clock about twice too fast between refreshes (and snap back on each
+// one) and under-report dusk by the same factor.
+export const realMinutesPerGameHour = (t: GameTimeInfo): number => {
+  const dayLen = t.dayLengthMinutes > 0 ? t.dayLengthMinutes : 60;
+  const scale = t.timeScale && t.timeScale > 0 ? t.timeScale : 1;
+  return dayLen / 24 / scale;
+};
+
 // Extrapolate the in-game hour between 60s cache refreshes: elapsed real time
-// is snapshot.now - fetchedAt (both node-side clocks), and dayLengthMinutes is
-// real minutes per full in-game day. Night speed differences are ignored —
-// the 60s refresh corrects the drift before it's visible.
+// is snapshot.now - fetchedAt (both node-side clocks). timeScale is a snapshot
+// of the CURRENT rate, so this drifts across a sunrise/sunset boundary — the
+// refresh corrects it well before that's visible.
 export const gameHourNow = (t: GameTimeInfo, serverNowMs: number): number => {
   const realElapsedMin = Math.max(0, serverNowMs - t.fetchedAt) / 60000;
-  const advanced = (realElapsedMin / t.dayLengthMinutes) * 24;
+  const advanced = realElapsedMin / realMinutesPerGameHour(t);
   return (t.time + advanced) % 24;
 };
 
@@ -78,13 +92,14 @@ export const fmtGameClock = (hour: number): string => {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 };
 
-// "dusk in 21m" / "dawn in 8m" — REAL minutes until sunset/sunrise.
+// "dusk in 21m" / "dawn in 8m" — REAL minutes until sunset/sunrise. Both
+// targets sit inside the current day/night stretch, which is what makes the
+// instantaneous timeScale the right rate to use.
 export const duskNote = (t: GameTimeInfo, hour: number): string => {
-  const realMinPerGameHour = t.dayLengthMinutes / 24;
   const isDay = hour >= t.sunrise && hour < t.sunset;
   const target = isDay ? t.sunset : t.sunrise;
   const gameHoursLeft = (target - hour + 24) % 24;
-  const realMin = Math.max(1, Math.round(gameHoursLeft * realMinPerGameHour));
+  const realMin = Math.max(1, Math.round(gameHoursLeft * realMinutesPerGameHour(t)));
   return `${isDay ? "dusk" : "dawn"} in ${realMin}m`;
 };
 
