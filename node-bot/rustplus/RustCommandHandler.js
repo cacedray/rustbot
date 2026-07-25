@@ -134,7 +134,7 @@ class RustCommandHandler {
 			"!find": (args) => {
 				this.rustBot.findItem(args);
 			},
-			// Selling side of !find: what the market charges, what to undercut at.
+			// Selling side of !find: the price to beat, per main currency.
 			"!compete": (args) => {
 				this.rustBot.competePrices(args);
 			},

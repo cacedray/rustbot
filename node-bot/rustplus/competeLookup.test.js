@@ -3,7 +3,6 @@ const assert = require("node:assert/strict");
 const {
 	mainCurrencies,
 	unitPrice,
-	undercutPrice,
 	competeMarket,
 	competeLines,
 } = require("./competeLookup.js");
@@ -65,20 +64,6 @@ test("unitPrice divides a bulk listing out to the per-item price", () => {
 	assert.equal(unitPrice({ quantity: 0, costPerItem: 40 }), 40);
 });
 
-test("undercutPrice goes 5% under, always in whole units and always cheaper", () => {
-	assert.equal(undercutPrice(100), 95);
-	assert.equal(undercutPrice(500), 475);
-	// 5% of 10 rounds down to 9 — never back up to the price it beats.
-	assert.equal(undercutPrice(10), 9);
-	assert.equal(undercutPrice(2), 1);
-	// Fractional (bulk-derived) prices still land strictly below.
-	assert.equal(undercutPrice(33.5), 31);
-	assert.equal(undercutPrice(1.5), 1);
-	// Nothing left to undercut.
-	assert.equal(undercutPrice(1), null);
-	assert.equal(undercutPrice(0), null);
-});
-
 test("competeMarket takes the cheapest per currency and counts the listings", () => {
 	const markers = [
 		vendy([order({ costPerItem: 120 })]),
@@ -88,10 +73,10 @@ test("competeMarket takes the cheapest per currency and counts the listings", ()
 	const m = competeMarket(markers, MP5, CUR);
 	assert.equal(m.shops, 3);
 	assert.deepEqual(
-		m.rows.map((r) => [r.name, r.unit, r.listings, r.undercut]),
+		m.rows.map((r) => [r.name, r.unit, r.listings]),
 		[
-			["scrap", 100, 2, 95],
-			["sulfur", 500, 1, 475],
+			["scrap", 100, 2],
+			["sulfur", 500, 1],
 		],
 	);
 	// Cheapest listing's shop is the one reported, not the first seen.
@@ -106,7 +91,7 @@ test("a bulk listing competes at its per-item price", () => {
 	];
 	const m = competeMarket(markers, MP5, CUR);
 	assert.equal(m.rows[0].unit, 75);
-	assert.equal(m.rows[0].undercut, 71);
+	assert.equal(m.rows[0].listings, 2);
 });
 
 test("out of stock, other items, and blueprints are not the market", () => {
@@ -149,7 +134,7 @@ test("rows lead with the busiest currency, ties by market order", () => {
 	);
 });
 
-test("competeLines renders cheapest + undercut, one line each", () => {
+test("competeLines is one line: the price to beat per currency, and where", () => {
 	const markers = [
 		vendy([order({ costPerItem: 118 })], 12),
 		vendy([order({ currencyId: SULFUR, costPerItem: 450 })], 9),
@@ -157,7 +142,6 @@ test("competeLines renders cheapest + undercut, one line each", () => {
 	const lines = competeLines("MP5A4", competeMarket(markers, MP5, CUR), grid);
 	assert.deepEqual(lines, [
 		"MP5A4 - 2 shops selling. Cheapest each: 118 scrap (G12), 450 sulfur (G9)",
-		"Undercut at: 112 scrap, 427 sulfur (5% under, per item)",
 	]);
 });
 
@@ -172,11 +156,10 @@ test("competeLines: nothing listed, and listed only in odd currencies", () => {
 	]);
 });
 
-test("competeLines says so when the market is already at 1", () => {
+test("a single shop reads as one shop, not '1 shops'", () => {
 	const m = competeMarket([vendy([order({ costPerItem: 1 })], 4)], MP5, CUR);
 	assert.deepEqual(competeLines("Wood", m, grid), [
 		"Wood - 1 shop selling. Cheapest each: 1 scrap (G4)",
-		"Already at rock bottom - can't undercut Wood.",
 	]);
 });
 
@@ -204,7 +187,5 @@ test("every rendered line stays inside Rust's ~128 char chat limit", () => {
 
 test("fractional per-item prices keep one decimal instead of rounding away", () => {
 	const m = competeMarket([vendy([order({ quantity: 2, costPerItem: 67 })], 7)], MP5, CUR);
-	const lines = competeLines("MP5A4", m, grid);
-	assert.match(lines[0], /33\.5 scrap \(G7\)/);
-	assert.match(lines[1], /Undercut at: 31 scrap/);
+	assert.match(competeLines("MP5A4", m, grid)[0], /33\.5 scrap \(G7\)/);
 });

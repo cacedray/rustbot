@@ -2082,10 +2082,10 @@ class RustPlusBot {
 		});
 	}
 
-	// !compete <item> — the SELLING side of !find: what the item already goes
-	// for in each main currency (cheapest, and where), plus what to list it at
-	// to undercut that. Reads the same shared marker snapshot, so it costs no
-	// extra Rust+ call. Market/undercut logic is pure — see competeLookup.js.
+	// !compete <item> — the SELLING side of !find: the price to beat in each
+	// main currency (cheapest listing, and which grid it's in). What to actually
+	// list at is the seller's call. Reads the same shared marker snapshot, so it
+	// costs no extra Rust+ call. Market logic is pure — see competeLookup.js.
 	competePrices(args) {
 		const itemName = stripQuotes((args || "").trim());
 		if (!itemName) {

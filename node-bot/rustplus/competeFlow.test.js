@@ -53,9 +53,11 @@ test("!compete answers under the market's item name, not the typed shorthand", (
 		vendy([order({ costPerItem: 120 }), order({ currencyId: SULFUR, costPerItem: 480 })], 2),
 	]);
 	dispatch(bot, "!compete mp5"); // fuzzy: resolves to MP5A4
-	assert.equal(bot.sent.length, 2);
-	assert.match(bot.sent[0], /^MP5A4 - 2 shops selling\. Cheapest each: 120 scrap \([A-Z]+\d+\), 480 sulfur \([A-Z]+\d+\)$/);
-	assert.equal(bot.sent[1], "Undercut at: 114 scrap, 456 sulfur (5% under, per item)");
+	assert.equal(bot.sent.length, 1);
+	assert.match(
+		bot.sent[0],
+		/^MP5A4 - 2 shops selling\. Cheapest each: 120 scrap \([A-Z]+\d+\), 480 sulfur \([A-Z]+\d+\)$/,
+	);
 });
 
 test("!compete on an item nobody lists says the price is yours to set", () => {

@@ -36,7 +36,7 @@ const SLASH_COMMANDS = [
 	},
 	{
 		name: "compete",
-		description: "What to sell an item for to undercut the market",
+		description: "Cheapest price an item is already selling for, per currency",
 		arg: { name: "item", description: "Item name (e.g. mp5a4)", required: true },
 	},
 	{
