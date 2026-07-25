@@ -4,6 +4,28 @@
 // prefer the device).
 const HIDDEN_FROM_HELP = new Set(["!adddevice", "!groupadd", "!togglegroup"]);
 
+// Join items into "<prefix> a, b, c" lines that stay under Rust's ~128-char chat
+// truncation, continuing on further lines instead of being cut off. Only the
+// first line carries the prefix — the rest are plain continuations, so a long
+// list costs as few messages as possible (every send is 2 API tokens).
+function chunkList(prefix, items, maxLen = 120) {
+	const lines = [];
+	let line = prefix;
+	let filled = false; // has anything been appended to `line` yet?
+	for (const item of items) {
+		const glue = filled ? ", " : line ? " " : "";
+		if (line.length + glue.length + item.length <= maxLen) {
+			line += glue + item;
+		} else {
+			lines.push(line);
+			line = item;
+		}
+		filled = true;
+	}
+	if (filled) lines.push(line);
+	return lines;
+}
+
 class RustCommandHandler {
 	constructor(rustplus, rustBot, botManager) {
 		this.rustBot = rustBot;
@@ -96,18 +118,25 @@ class RustCommandHandler {
 				});
 			},
 			"!help": (args) => {
-				this.rustBot.sendTeamMessage(
-					"Available commands: " +
-						Object.keys(commands)
-							.filter((c) => !HIDDEN_FROM_HELP.has(c))
-							.join(", "),
-				);
+				// One line was 363 chars and Rust cuts chat around 128 — everything
+				// from !toggle onwards (devices, groups, track groups) was invisible
+				// in game. Same split rule as !upkeep's overview.
+				for (const line of chunkList(
+					"Available commands:",
+					Object.keys(commands).filter((c) => !HIDDEN_FROM_HELP.has(c)),
+				)) {
+					this.rustBot.sendTeamMessage(line);
+				}
 			},
 			"!price": (args) => {
 				this.rustBot.calculatePrices(args);
 			},
 			"!find": (args) => {
 				this.rustBot.findItem(args);
+			},
+			// Selling side of !find: what the market charges, what to undercut at.
+			"!compete": (args) => {
+				this.rustBot.competePrices(args);
 			},
 			"!wipe": (args) => {
 				this.rustBot.wipeInfo(args);

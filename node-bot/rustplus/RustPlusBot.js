@@ -43,6 +43,11 @@ const { diffTeamPresence } = require("./teamPresence.js");
 const { stepTeamTimes, renderTeamTimesEvent } = require("./teamTimes.js");
 const { initHibernation, stepHibernation } = require("./hibernation.js");
 const { specificOrders, direktOrders, findOptions } = require("./shopLookup.js");
+const {
+	mainCurrencies,
+	competeMarket,
+	competeLines,
+} = require("./competeLookup.js");
 const { makeLog } = require("../util/log.js");
 const { clearInterval } = require("timers");
 const itemPath = "./rustItems.json";
@@ -147,7 +152,9 @@ class RustPlusBot {
 	deviceStates = null; // scanDevices() result: [{id,name,payload,type,notFound}]
 	deviceStatesFetchedAt = 0;
 	deviceGroupsCache = null; // backend groups map, for the dashboard's sync snapshot
+	deviceGroupsFetchedAt = 0;
 	deviceScanInflight = false;
+	deviceGroupsInflight = false;
 
 	constructor(
 		botId,
@@ -619,6 +626,7 @@ class RustPlusBot {
 			this.sendTeamMessage("Couldn't save the device right now, try again.");
 			return;
 		}
+		this.noteDevicesChanged(); // new row on the web panel within a push
 		this.sendTeamMessage(
 			verdict.kind === "rename"
 				? 'Renamed device ' + id + ': "' + verdict.oldName + '" is now "' + name + '".'
@@ -656,6 +664,10 @@ class RustPlusBot {
 			return;
 		}
 		this.upkeepAlerted.delete(String(found.id));
+		// The backend prunes this id out of whatever group held it, so the groups
+		// map changed too — re-read it rather than publishing a stale membership.
+		this.noteDevicesChanged();
+		this.noteDeviceGroupsChanged();
 		this.sendTeamMessage('Removed "' + found.name + '" (id ' + found.id + ").");
 	}
 
@@ -705,6 +717,7 @@ class RustPlusBot {
 			this.sendTeamMessage("Couldn't save the group right now, try again.");
 			return;
 		}
+		this.noteDeviceGroupsChanged(verdict.groups);
 		this.sendTeamMessage(
 			'Created group "' + name + '". Add switches: !gadd ' + name + " [devicename]",
 		);
@@ -754,6 +767,7 @@ class RustPlusBot {
 			this.sendTeamMessage("Couldn't save the group right now, try again.");
 			return;
 		}
+		this.noteDeviceGroupsChanged(verdict.groups);
 		// A device lives in exactly one group, so say so when this took it out
 		// of another — otherwise the old group silently loses a member.
 		this.sendTeamMessage(
@@ -811,6 +825,7 @@ class RustPlusBot {
 			this.sendTeamMessage("Couldn't save the group right now, try again.");
 			return;
 		}
+		this.noteDeviceGroupsChanged(verdict.groups);
 		this.sendTeamMessage(
 			'Removed "' +
 				verdict.device.name +
@@ -844,6 +859,7 @@ class RustPlusBot {
 			this.sendTeamMessage("Couldn't save the change right now, try again.");
 			return;
 		}
+		this.noteDeviceGroupsChanged(verdict.groups);
 		this.sendTeamMessage(
 			'Deleted group "' +
 				verdict.groupName +
@@ -915,13 +931,18 @@ class RustPlusBot {
 			this.sendTeamMessage("Couldn't save the group state right now, try again.");
 			return;
 		}
+		// The group's own switch flipped: publish it (and the members' new value)
+		// so the web panel doesn't sit a minute behind an in-game !t.
+		this.noteDeviceGroupsChanged(verdict.groups);
 		const results = await Promise.all(
 			verdict.members.map(async (id) => {
 				const resp = await this.rpRequest((cb) =>
 					this.rustplus.setEntityValue(id, verdict.newState, cb),
 				);
 				const err = resp && resp.response && resp.response.error;
-				return !!resp && !err;
+				const ok = !!resp && !err;
+				if (ok) this.noteDeviceValue(id, verdict.newState);
+				return ok;
 			}),
 		);
 		const okCount = results.filter(Boolean).length;
@@ -1045,6 +1066,7 @@ class RustPlusBot {
 							);
 							return;
 						}
+						this.noteDeviceValue(found.id, !isOn);
 						this.sendTeamMessage(
 							found.name + " is now turned " + (isOn ? "off" : "on"),
 						);
@@ -2060,6 +2082,36 @@ class RustPlusBot {
 		});
 	}
 
+	// !compete <item> — the SELLING side of !find: what the item already goes
+	// for in each main currency (cheapest, and where), plus what to list it at
+	// to undercut that. Reads the same shared marker snapshot, so it costs no
+	// extra Rust+ call. Market/undercut logic is pure — see competeLookup.js.
+	competePrices(args) {
+		const itemName = stripQuotes((args || "").trim());
+		if (!itemName) {
+			this.sendTeamMessage("Wrong syntax! Try: !compete mp5a4");
+			return;
+		}
+		const itemId = this.getItemIdbyName(itemName);
+		if (!itemId) {
+			this.sendTeamMessage('No item found! Try: !compete "item"');
+			return;
+		}
+		// The matcher is fuzzy ("mp5" -> MP5A4), so answer under the name the
+		// market actually uses, not the abbreviation that was typed.
+		const label = this.getItemNameById(itemId);
+		this.withMarkers((markers) => {
+			const market = competeMarket(
+				markers,
+				itemId,
+				mainCurrencies(this.paymentItems),
+			);
+			for (const line of competeLines(label, market, (m) => this.mapCoords(m))) {
+				this.sendTeamMessage(line);
+			}
+		});
+	}
+
 	// !watch "<item>" — alert team chat when the item gets newly listed / restocked in
 	// any vending machine. Seeds current listings as already-seen so only future ones
 	// alert. !unwatch / !watchlist manage it.
@@ -2255,6 +2307,7 @@ class RustPlusBot {
 	// --- Live-dashboard lazy refresh + web actions ---
 	static DASHBOARD_TIME_MS = 60 * 1000; // getTime while watched: 1 token/min
 	static DASHBOARD_DEVICES_MS = 60 * 1000; // device scan while watched: N tokens/min
+	static DASHBOARD_GROUPS_MS = 10 * 1000; // groups re-read: backend only, 0 Rust+ cost
 	// getInfo while watched: 2 tokens/min. Faster than the others because this
 	// is the population counter in the page header — a minute-old pop on a 350-
 	// slot server reads as broken.
@@ -2326,13 +2379,57 @@ class RustPlusBot {
 					this.deviceScanInflight = false;
 					this.deviceStatesFetchedAt = Date.now();
 				});
-			// Groups ride the same interval. This is a BACKEND read, not a Rust+
-			// call — it costs nothing against the game's token bucket, and the
-			// dashboard needs them in memory because the snapshot is sync.
+		}
+		// Groups used to ride the device-scan interval, which meant a !gadd could
+		// sit invisible for a minute AND was skipped entirely whenever the scan
+		// was in flight or not yet due. This is a BACKEND read, not a Rust+ call —
+		// it costs nothing against the game's token bucket — so it gets its own,
+		// much shorter clock. Mutations write straight through (see
+		// noteDeviceGroupsChanged); this loop is the safety net that catches
+		// changes made outside this instance, e.g. the backend pruning group
+		// membership when a device is removed.
+		if (
+			!this.deviceGroupsInflight &&
+			now - this.deviceGroupsFetchedAt > RustPlusBot.DASHBOARD_GROUPS_MS
+		) {
+			this.deviceGroupsInflight = true;
 			this.fetchDeviceGroups().then((groups) => {
+				this.deviceGroupsInflight = false;
+				this.deviceGroupsFetchedAt = Date.now();
 				if (groups !== undefined) this.deviceGroupsCache = groups;
 			});
 		}
+	}
+
+	// --- Dashboard cache invalidation ---
+	// Anything that changes the device registry or the groups map has to reach
+	// the web panel on the NEXT 2s push, not whenever the lazy interval next
+	// comes round — a !gadd that takes a minute (or a page reload) to show up
+	// reads as broken. Groups arrive with the new map already in hand, so they
+	// are written through and the fetch clock reset; device rows need a real
+	// entity scan, so they can only be marked stale.
+
+	// Registry changed (!add / !remove / destroyed device / wipe purge): the next
+	// snapshot read rescans instead of waiting out DASHBOARD_DEVICES_MS.
+	noteDevicesChanged() {
+		this.deviceStatesFetchedAt = 0;
+	}
+
+	// Groups changed. Pass the new map to publish it immediately; pass nothing
+	// when the change happened backend-side (device removal prunes membership)
+	// and only the re-read is due.
+	noteDeviceGroupsChanged(groups) {
+		if (groups) this.deviceGroupsCache = groups;
+		this.deviceGroupsFetchedAt = 0;
+	}
+
+	// One switch's live value changed (chat !toggle / !toggleh). Patching the
+	// cached payload keeps the web row in step without spending a scan — same
+	// trick setDeviceValueFromWeb uses for the web's own flips.
+	noteDeviceValue(deviceId, value) {
+		if (!this.deviceStates) return;
+		const dev = this.deviceStates.find((d) => String(d.id) === String(deviceId));
+		if (dev && dev.payload) dev.payload.value = !!value;
 	}
 
 	// Web dashboard group toggle — silent, same contract as the switch one
@@ -2350,7 +2447,7 @@ class RustPlusBot {
 		if (verdict.kind !== "ok") return false;
 		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
 		if (!saved) return false;
-		this.deviceGroupsCache = verdict.groups; // next push confirms without a refetch
+		this.noteDeviceGroupsChanged(verdict.groups); // next push confirms, no refetch
 		await Promise.all(
 			verdict.members.map((id) =>
 				this.rpRequest((cb) =>
@@ -2360,12 +2457,7 @@ class RustPlusBot {
 		);
 		// Member switches now read the new state; keep the switch rows in step
 		// instead of showing stale values until the next 60s scan.
-		if (this.deviceStates) {
-			for (const id of verdict.members) {
-				const dev = this.deviceStates.find((d) => String(d.id) === String(id));
-				if (dev && dev.payload) dev.payload.value = verdict.newState;
-			}
-		}
+		for (const id of verdict.members) this.noteDeviceValue(id, verdict.newState);
 		return true;
 	}
 
@@ -2381,10 +2473,7 @@ class RustPlusBot {
 		);
 		const err = resp && resp.response && resp.response.error;
 		const ok = !!resp && !err;
-		if (ok && this.deviceStates) {
-			const dev = this.deviceStates.find((d) => String(d.id) === String(deviceId));
-			if (dev && dev.payload) dev.payload.value = !!value;
-		}
+		if (ok) this.noteDeviceValue(deviceId, value);
 		return ok;
 	}
 
@@ -2424,6 +2513,8 @@ class RustPlusBot {
 			const removed = await this.botManager.removeDevice(this.botId, scan.id);
 			if (!removed) continue; // backend blip — keep it, retry next pass
 			this.upkeepAlerted.delete(String(scan.id));
+			this.noteDevicesChanged();
+			this.noteDeviceGroupsChanged(); // backend pruned it out of its group
 			this.sendTeamMessage(
 				'Removed "' +
 					scan.name +
@@ -2513,6 +2604,11 @@ class RustPlusBot {
 			this.upkeepAlerted = new Set();
 			this.watchSeen = new Set();
 			this.lastPairedId = null;
+			// clearDevices() emptied both the registry and every group — the web
+			// panel must empty with it, not keep drawing dead switches.
+			this.deviceStates = [];
+			this.noteDevicesChanged();
+			this.noteDeviceGroupsChanged({});
 			// The map itself is new: fresh mapSize/seed for grid math right away.
 			if (info) this.serverInfo = info;
 			// Shared per-server event history (heli/cargo/oil timestamps, marker ids,
@@ -2602,6 +2698,7 @@ class RustPlusBot {
 				return;
 			}
 			const saved = await this.botManager.addDevice(this.botId, name, id);
+			if (saved) this.noteDevicesChanged();
 			this.sendTeamMessage(
 				saved
 					? "Smart Alarm paired and saved (id " +

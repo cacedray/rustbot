@@ -35,6 +35,11 @@ const SLASH_COMMANDS = [
 		arg: { name: "item", description: "Item name (e.g. sulfur, ak)", required: true },
 	},
 	{
+		name: "compete",
+		description: "What to sell an item for to undercut the market",
+		arg: { name: "item", description: "Item name (e.g. mp5a4)", required: true },
+	},
+	{
 		name: "track",
 		description: "Track a player by name / Steam ID / BM id",
 		arg: { name: "player", description: "Name, Steam ID, or BattleMetrics id", required: true },
