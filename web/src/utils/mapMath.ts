@@ -62,24 +62,26 @@ export const positionLabel = (x: number, y: number, mapSize: number): string => 
 };
 
 // --- in-game clock (AppTime cache from the snapshot) --------------------
-// Mirror of node-bot/rustplus/gameClock.js — keep the two in step.
-//
-// Rust warps the clock with `timeScale` instead of running a uniform cycle, so
-// dayLengthMinutes/24 is NOT the real minutes per in-game hour. Measured on
-// prod: dayLengthMinutes 80 with timeScale ~0.5 through the day, i.e. the
-// daylight stretch alone takes ~82 real minutes. Ignoring it made this page
-// run the clock about twice too fast between refreshes (and snap back on each
-// one) and under-report dusk by the same factor.
+// The clock math lives in node-bot/rustplus/gameClock.js, where the bot learns
+// the server's real day/night curve; this file only renders what the snapshot
+// carries. dayLengthMinutes/24 — what this used to assume — is not the rate at
+// any point of the cycle.
+
+// Real minutes per in-game hour right now. The learned rate when the bot sent
+// one, otherwise the daylight average (dayLengthMinutes is the DAYLIGHT
+// stretch, so spreading it over 24h was itself part of the old bug).
 export const realMinutesPerGameHour = (t: GameTimeInfo): number => {
+  if (t.minPerGameHour && t.minPerGameHour > 0) return t.minPerGameHour;
   const dayLen = t.dayLengthMinutes > 0 ? t.dayLengthMinutes : 60;
+  const daySpan = (t.sunset - t.sunrise + 24) % 24;
   const scale = t.timeScale && t.timeScale > 0 ? t.timeScale : 1;
-  return dayLen / 24 / scale;
+  return (daySpan > 0 ? dayLen / daySpan : dayLen / 24) / scale;
 };
 
 // Extrapolate the in-game hour between 60s cache refreshes: elapsed real time
-// is snapshot.now - fetchedAt (both node-side clocks). timeScale is a snapshot
-// of the CURRENT rate, so this drifts across a sunrise/sunset boundary — the
-// refresh corrects it well before that's visible.
+// is snapshot.now - fetchedAt (both node-side clocks). The rate is the one at
+// the last refresh, so this drifts where the curve is steep (dusk/dawn) — the
+// next refresh corrects it, and it's no longer the 2x error it was.
 export const gameHourNow = (t: GameTimeInfo, serverNowMs: number): number => {
   const realElapsedMin = Math.max(0, serverNowMs - t.fetchedAt) / 60000;
   const advanced = realElapsedMin / realMinutesPerGameHour(t);
@@ -92,10 +94,16 @@ export const fmtGameClock = (hour: number): string => {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 };
 
-// "dusk in 21m" / "dawn in 8m" — REAL minutes until sunset/sunrise. Both
-// targets sit inside the current day/night stretch, which is what makes the
-// instantaneous timeScale the right rate to use.
-export const duskNote = (t: GameTimeInfo, hour: number): string => {
+// "dusk in 21m" / "dawn in 8m" — REAL minutes until sunset/sunrise. The node
+// side integrates its learned curve for this; all that's left here is ageing
+// the answer by however long ago the snapshot fetched it.
+export const duskNote = (t: GameTimeInfo, hour: number, serverNowMs?: number): string => {
+  if (t.nextEvent) {
+    const elapsedMin = Math.max(0, (serverNowMs ?? t.fetchedAt) - t.fetchedAt) / 60000;
+    const left = Math.max(1, Math.round(t.nextEvent.minutes - elapsedMin));
+    return `${t.nextEvent.kind === "sunset" ? "dusk" : "dawn"} in ${left}m`;
+  }
+  // Bot too old to send it: the flat-rate guess, which is what this always was.
   const isDay = hour >= t.sunrise && hour < t.sunset;
   const target = isDay ? t.sunset : t.sunrise;
   const gameHoursLeft = (target - hour + 24) % 24;

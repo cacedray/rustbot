@@ -114,9 +114,13 @@ class RustCommandHandler {
 			},
 			"!time": (args) => {
 				this.rustplus.getTime((message) => {
+					const t = message && message.response && message.response.time;
+					// This sample is as good as any other — teach the curve too.
+					if (t && this.rustBot.noteGameTime) {
+						this.rustBot.gameTime = this.rustBot.noteGameTime(t);
+					}
 					this.rustBot.sendTeamMessage(
-						"The current Time is: " +
-							timeLine(message && message.response && message.response.time),
+						"The current Time is: " + timeLine(t, this.rustBot.clockCurve),
 					);
 				});
 			},

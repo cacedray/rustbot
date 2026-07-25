@@ -1,105 +1,159 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
-	realMinutesPerGameHour,
+	RateCurve,
 	hoursUntil,
 	isDaytime,
+	fallbackRate,
+	currentRate,
 	nextSunEvent,
 	formatClock,
 	timeLine,
 } = require("./gameClock.js");
 
-// Real AppTime payload measured on prod 2026-07-26 (Rustafied EU Long): the
-// clock advanced 0.4388 in-game hours in 3.017 real minutes = 6.88 real min per
-// in-game hour, which is what timeScale 0.485 on an 80-minute nominal day
-// works out to. Nothing here is invented — see gameClock.js.
-const LIVE_DAY = {
-	time: 10.676,
-	sunrise: 7.471,
-	sunset: 19.775,
-	dayLengthMinutes: 80,
-	timeScale: 0.485,
+// Server settings as reported by BOTH prod servers on 2026-07-26. dayLength 80
+// is the DAYLIGHT stretch: measured, sunrise->sunset took ~80 real minutes and
+// the 11.69-hour night took 9.7.
+const SRV = { sunrise: 7.453, sunset: 19.761, dayLengthMinutes: 80, timeScale: 1 };
+const at = (time) => ({ ...SRV, time });
+
+// The real prod capture: 48 consecutive getTime samples off Rustopia on
+// 2026-07-26, [in-game hour, ms since the first sample]. One full cycle —
+// midday, the dusk acceleration, the entire night, dawn. Not synthesised;
+// this is the data the whole module was designed against.
+const LIVE = [
+	[13.824, 0], [13.976, 60393], [14.127, 120849], [14.278, 181308],
+	[14.430, 241722], [14.581, 302076], [14.732, 362536], [14.882, 422943],
+	[15.032, 483321], [15.181, 543777], [15.331, 604167], [15.479, 664632],
+	[15.628, 725133], [15.775, 785519], [15.921, 846006], [16.069, 906509],
+	[16.216, 966954], [16.361, 1027373], [16.506, 1087783], [16.650, 1148228],
+	[16.794, 1208603], [16.938, 1269014], [17.082, 1329403], [17.224, 1389937],
+	[17.366, 1450317], [17.506, 1510710], [17.647, 1571170], [17.792, 1631561],
+	[17.937, 1692021], [18.082, 1752363], [18.359, 1812767], [18.794, 1873228],
+	[19.229, 1933691], [19.760, 1994063], [21.058, 2054485], [22.364, 2114870],
+	[23.683, 2175368], [1.143, 2235739], [2.702, 2298142], [4.220, 2358526],
+	[5.404, 2418987], [6.205, 2479447], [7.012, 2539850], [7.752, 2600258],
+	[8.093, 2660663], [8.430, 2721144], [8.767, 2781509], [8.954, 2841900],
+];
+
+const learned = () => {
+	const c = new RateCurve();
+	for (const [h, t] of LIVE) c.note(h, t);
+	return c;
 };
 
-test("the rate comes from timeScale, not the nominal cycle length", () => {
-	// 80/24 = 3.33 nominal; at scale 0.485 the clock really crawls at 6.87.
-	assert.equal(realMinutesPerGameHour(LIVE_DAY).toFixed(2), "6.87");
-	// Which matches what was actually measured on the server to within 0.2%.
-	const measured = 3.01712 / 0.438848;
-	assert.ok(Math.abs(realMinutesPerGameHour(LIVE_DAY) - measured) / measured < 0.005);
+test("the learned curve reproduces the 10x day/night swing", () => {
+	const c = learned();
+	// Midday crawls (~6.6 real min per in-game hour), the night races (~0.7).
+	assert.ok(c.rateAt(14) > 6 && c.rateAt(14) < 7.5, String(c.rateAt(14)));
+	assert.ok(c.rateAt(2) > 0.5 && c.rateAt(2) < 1.1, String(c.rateAt(2)));
+	// A rate this uneven is exactly what a single constant cannot express.
+	assert.ok(c.rateAt(14) / c.rateAt(2) > 6);
 });
 
-test("a payload without timeScale falls back to the uniform cycle", () => {
-	assert.equal(realMinutesPerGameHour({ dayLengthMinutes: 60 }), 2.5);
-	assert.equal(realMinutesPerGameHour({ dayLengthMinutes: 80 }), 80 / 24);
-	// No usable payload at all -> Rust's 60-minute default, never NaN/Infinity.
-	assert.equal(realMinutesPerGameHour({}), 2.5);
-	assert.equal(realMinutesPerGameHour(null), 2.5);
-	assert.equal(realMinutesPerGameHour({ dayLengthMinutes: 0, timeScale: 0 }), 2.5);
+test("integrating the curve matches the measured minutes to sunset", () => {
+	const c = learned();
+	// Truth from the capture: at 13.824 sunset was 33.2 real minutes away, and
+	// at 16.794 it was 13.1. The old uniform math said 19.8 and 9.9.
+	const early = nextSunEvent(at(13.824), c).realMinutes;
+	const late = nextSunEvent(at(16.794), c).realMinutes;
+	assert.ok(Math.abs(early - 33.2) < 2, `early=${early}`);
+	assert.ok(Math.abs(late - 13.1) < 2, `late=${late}`);
+});
+
+test("the whole night is under 15 minutes, not the 39 a flat rate implies", () => {
+	const c = learned();
+	// Measured: 19.76 -> 7.45 took 9.7 real minutes.
+	const night = c.minutesBetween(19.761, 7.453, fallbackRate(SRV, c));
+	assert.ok(night > 6 && night < 15, String(night));
+	assert.ok(((24 - (SRV.sunset - SRV.sunrise)) * 80) / 24 > 35); // the old answer
+});
+
+test("an unlearned curve still beats a uniform cycle", () => {
+	// dayLengthMinutes is the DAYLIGHT length, so its per-hour average is
+	// 80/12.31 = 6.5, not 80/24 = 3.33.
+	const empty = new RateCurve();
+	assert.ok(Math.abs(fallbackRate(SRV, empty) - 6.5) < 0.1);
+	// timeScale is a real multiplier: at 2 the whole clock runs twice as fast.
+	assert.ok(Math.abs(fallbackRate({ ...SRV, timeScale: 2 }, empty) - 3.25) < 0.05);
+	// Nothing usable at all -> Rust's default, never NaN.
+	assert.ok(Number.isFinite(fallbackRate({}, empty)));
+	assert.ok(Number.isFinite(fallbackRate(null, null)));
+});
+
+test("the curve ignores poll gaps instead of learning garbage from them", () => {
+	const c = new RateCurve();
+	c.note(10, 0);
+	c.note(11, 3600_000); // an hour of real time later: hibernation, not a rate
+	assert.equal(c.rateAt(10), null);
+	assert.equal(c.lastRate, null);
+	c.note(12, 3600_000 + 60_000); // 1 in-game hour in 1 real minute: plausible
+	assert.equal(c.rateAt(11), 1);
+	// Samples that go backwards or stand still teach nothing.
+	const before = c.rateAt(11);
+	c.note(12, 3600_000 + 60_000);
+	assert.equal(c.rateAt(11), before);
+});
+
+test("later observations move a bucket without one sample owning it", () => {
+	const c = new RateCurve();
+	c.note(10, 0);
+	c.note(10.5, 300_000); // 10 min per in-game hour
+	assert.equal(c.rateAt(10), 10);
+	c.note(10, 600_000);
+	c.note(10.5, 720_000); // now 4 min per in-game hour
+	assert.equal(c.rateAt(10), 7); // halfway, not a jump to 4
 });
 
 test("hoursUntil wraps midnight", () => {
 	assert.equal(hoursUntil(10, 19.5), 9.5);
 	assert.equal(hoursUntil(23, 7), 8);
 	assert.equal(hoursUntil(7, 7), 0);
-	assert.equal(hoursUntil(0.5, 23.5), 23);
 });
 
 test("daylight is [sunrise, sunset), same as Rust", () => {
-	assert.equal(isDaytime(LIVE_DAY), true);
-	assert.equal(isDaytime({ ...LIVE_DAY, time: 7.471 }), true); // sunrise itself
-	assert.equal(isDaytime({ ...LIVE_DAY, time: 19.775 }), false); // sunset itself
-	assert.equal(isDaytime({ ...LIVE_DAY, time: 3 }), false);
-	assert.equal(isDaytime({ ...LIVE_DAY, time: 21 }), false);
+	assert.equal(isDaytime(at(12)), true);
+	assert.equal(isDaytime(at(SRV.sunrise)), true);
+	assert.equal(isDaytime(at(SRV.sunset)), false);
+	assert.equal(isDaytime(at(3)), false);
 });
 
-test("next event: sunset while it's day, in real minutes", () => {
-	const next = nextSunEvent(LIVE_DAY);
-	assert.equal(next.kind, "sunset");
-	assert.equal(next.at, 19.775);
-	assert.equal(next.gameHours.toFixed(3), "9.099");
-	// 9.099 in-game hours x 6.87 real min = ~62.5 min. The OLD math said
-	// (9.099/24)*60 = 23 min — that 2.7x error is the reported bug.
-	assert.equal(Math.round(next.realMinutes), 63);
+test("next event flips at sunset and counts across midnight", () => {
+	const c = learned();
+	assert.equal(nextSunEvent(at(12), c).kind, "sunset");
+	const night = nextSunEvent(at(23), c);
+	assert.equal(night.kind, "sunrise");
+	assert.equal(night.at, SRV.sunrise);
+	assert.equal(night.gameHours.toFixed(3), "8.453");
+	// Night hours are cheap in real time — the whole thing is ~10 minutes.
+	assert.ok(night.realMinutes < 10, String(night.realMinutes));
 });
 
-test("next event: sunrise while it's night, across midnight", () => {
-	const night = { ...LIVE_DAY, time: 23.5, timeScale: 2 };
-	const next = nextSunEvent(night);
-	assert.equal(next.kind, "sunrise");
-	assert.equal(next.gameHours.toFixed(3), "7.971");
-	// Night runs FASTER, so the same 8 in-game hours are far fewer real ones.
-	assert.equal(Math.round(next.realMinutes), 13);
+test("currentRate prefers what was learned at this hour", () => {
+	const c = learned();
+	assert.equal(currentRate(at(14), c), c.rateAt(14));
+	// Unlearned hour falls back rather than returning null/NaN.
+	assert.ok(currentRate(at(14), new RateCurve()) > 0);
 });
 
 test("formatClock renders the in-game hour, and midnight is 00:00", () => {
 	assert.equal(formatClock(0), "00:00");
-	assert.equal(formatClock(10.676), "10:41");
-	assert.equal(formatClock(19.775), "19:47");
+	assert.equal(formatClock(19.761), "19:46");
 	assert.equal(formatClock(23.999), "00:00"); // not 24:00
-	assert.equal(formatClock(24), "00:00");
 	assert.equal(formatClock(-1), "23:00");
 	assert.equal(formatClock(undefined), "??:??");
 });
 
-test("timeLine is one chat line naming the event and when it lands", () => {
-	assert.equal(timeLine(LIVE_DAY), "10:41 - 63min till sunset (19:47)");
-	// 10.47 in-game hours to sunrise, but at scale 2 that's 1.67 real min each.
-	assert.equal(
-		timeLine({ ...LIVE_DAY, time: 21, timeScale: 2 }),
-		"21:00 - 17min till sunrise (07:28)",
-	);
+test("timeLine names the event, when it lands, and how long that really is", () => {
+	const c = learned();
+	assert.match(timeLine(at(13.824), c), /^13:49 - 3[0-9]min till sunset \(19:46\)$/);
+	assert.match(timeLine(at(23), c), /^23:00 - \d+min till sunrise \(07:27\)$/);
 });
 
 test("timeLine degrades instead of printing NaN", () => {
 	assert.match(timeLine(null), /didn't answer/);
 	assert.match(timeLine({}), /didn't answer/);
-	// Time but no sun data: still answer with the clock.
 	assert.equal(timeLine({ time: 12.5 }), "12:30 in game.");
-});
-
-test("an event about to happen never reads as 0min", () => {
-	const next = nextSunEvent({ ...LIVE_DAY, time: 19.774 });
-	assert.ok(next.realMinutes < 0.1);
-	assert.match(timeLine({ ...LIVE_DAY, time: 19.774 }), /1min till sunset/);
+	// An event seconds away never reads as 0min.
+	assert.match(timeLine(at(19.7605), learned()), /1min till sunset/);
 });

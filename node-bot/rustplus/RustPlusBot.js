@@ -14,6 +14,7 @@ const {
 	missingUpkeepText,
 } = require("./upkeep.js");
 const { buildStatusEmbed, formatRustTime } = require("./statusPanel.js");
+const { RateCurve, currentRate, nextSunEvent } = require("./gameClock.js");
 const {
 	wipeStateFromInfo,
 	isCompleteWipeState,
@@ -149,6 +150,11 @@ class RustPlusBot {
 	// header pop used to read whatever the count was when the bot dialled in.
 	serverInfoFetchedAt = 0;
 	serverInfoInflight = false;
+	// Learned in-game-clock rate curve (see rustplus/gameClock.js). Fed by EVERY
+	// getTime this bot makes — the status panel's 60s refresh, the dashboard's
+	// lazy poll, !time itself — so it costs no extra Rust+ calls and fills in
+	// within one in-game cycle.
+	clockCurve = new RateCurve();
 	deviceStates = null; // scanDevices() result: [{id,name,payload,type,notFound}]
 	deviceStatesFetchedAt = 0;
 	deviceGroupsCache = null; // backend groups map, for the dashboard's sync snapshot
@@ -2336,20 +2342,7 @@ class RustPlusBot {
 				this.gameTimeInflight = false;
 				this.gameTimeFetchedAt = Date.now();
 				const t = msg && msg.response && msg.response.time;
-				if (t) {
-					this.gameTime = {
-						time: t.time,
-						sunrise: t.sunrise,
-						sunset: t.sunset,
-						dayLengthMinutes: t.dayLengthMinutes,
-						// The rate the clock is ACTUALLY running at right now.
-						// Without it the page extrapolated ~2x too fast through
-						// the day and snapped back on every refresh — see
-						// rustplus/gameClock.js.
-						timeScale: t.timeScale,
-						fetchedAt: Date.now(),
-					};
-				}
+				if (t) this.gameTime = this.noteGameTime(t);
 			});
 		}
 		// Live pop/queue for the header. Replaces serverInfo wholesale, which also
@@ -2404,6 +2397,35 @@ class RustPlusBot {
 				if (groups !== undefined) this.deviceGroupsCache = groups;
 			});
 		}
+	}
+
+	// Every getTime answer, wherever it came from, teaches the rate curve — the
+	// clock's speed varies ~10x over a day and no AppTime field describes that
+	// shape, so it has to be observed (see gameClock.js). Returns the cache
+	// entry the dashboard ships: the raw payload plus the two answers the web
+	// would otherwise have to recompute (and get wrong).
+	noteGameTime(t) {
+		if (!t) return this.gameTime;
+		const fetchedAt = Date.now();
+		this.clockCurve.note(t.time, fetchedAt);
+		const next = nextSunEvent(t, this.clockCurve);
+		return {
+			time: t.time,
+			sunrise: t.sunrise,
+			sunset: t.sunset,
+			dayLengthMinutes: t.dayLengthMinutes,
+			// Server's manual time multiplier (1 on both prod servers) — NOT the
+			// day/night curve, which is what minPerGameHour carries.
+			timeScale: t.timeScale,
+			minPerGameHour: currentRate(t, this.clockCurve),
+			nextEvent: {
+				kind: next.kind,
+				at: next.at,
+				minutes: next.realMinutes,
+				learned: next.learned,
+			},
+			fetchedAt,
+		};
 	}
 
 	// --- Dashboard cache invalidation ---
@@ -2784,6 +2806,9 @@ class RustPlusBot {
 			]);
 			const info = (infoMsg && infoMsg.response && infoMsg.response.info) || {};
 			const timeObj = timeMsg && timeMsg.response && timeMsg.response.time;
+			// A bound bot refreshes this panel every 60s whether or not anyone is
+			// watching the web — the cheapest source of clock samples there is.
+			if (timeObj) this.gameTime = this.noteGameTime(timeObj);
 			const team = teamMsg && teamMsg.response && teamMsg.response.teamInfo;
 			const onlineNames = ((team && team.members) || [])
 				.filter((m) => m.isOnline)

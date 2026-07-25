@@ -414,7 +414,7 @@ const ServerDashboard = () => {
   const gameTime = snapshot?.time ?? null;
   const mapHeadMeta =
     gameTime && liveState === "live"
-      ? `${fmtGameClock(gameHourNow(gameTime, now))} · ${duskNote(gameTime, gameHourNow(gameTime, now))}`
+      ? `${fmtGameClock(gameHourNow(gameTime, now))} · ${duskNote(gameTime, gameHourNow(gameTime, now), now)}`
       : `${mapSize ?? "—"} · ${liveState}`;
 
   const actionsDisabled = !push || !!push.error || stale;

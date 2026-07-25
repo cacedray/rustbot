@@ -158,16 +158,25 @@ export interface AddMemberResult {
 // In-game clock cache (node-bot refreshes it every ~60s while watched). The
 // client extrapolates between pushes: elapsed = snapshot.now - fetchedAt
 // (both node-side clocks — immune to client skew).
+// The clock's speed swings ~10x over an in-game day (measured: ~6.6 real
+// minutes per in-game hour at midday, ~0.67 at night), and nothing in Rust's
+// AppTime describes that shape — the bot learns it from its own getTime
+// samples. So the node side ships the ANSWERS and this page just renders them;
+// minPerGameHour / nextEvent are absent only on a bot that predates the
+// learning, where the old (uniform, wrong) math is the fallback.
 export interface GameTimeInfo {
   time: number; // in-game hour [0, 24)
   sunrise: number;
   sunset: number;
-  dayLengthMinutes: number; // NOMINAL real minutes per in-game day
-  /** Rust's current time multiplier — the clock does NOT run at
-   *  dayLengthMinutes/24 (measured ~0.5 through the day, so daylight takes
-   *  about twice its nominal share). Optional: a bot that predates the capture
-   *  sends nothing and the math falls back to the uniform rate. */
-  timeScale?: number;
+  dayLengthMinutes: number; // real minutes of DAYLIGHT (not of the 24h cycle)
+  timeScale?: number; // server's manual time multiplier; 1 in practice
+  minPerGameHour?: number; // learned rate at `time` — runs the clock between refreshes
+  nextEvent?: {
+    kind: "sunrise" | "sunset";
+    at: number; // in-game hour it lands on
+    minutes: number; // REAL minutes away, as of fetchedAt
+    learned: number; // 0..1 — how much of the span the curve actually knows
+  };
   fetchedAt: number;
 }
 
