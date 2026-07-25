@@ -5,6 +5,7 @@ const {
 	hoursUntil,
 	isDaytime,
 	fallbackRate,
+	fallbackRateAt,
 	currentRate,
 	nextSunEvent,
 	formatClock,
@@ -69,16 +70,30 @@ test("the whole night is under 15 minutes, not the 39 a flat rate implies", () =
 	assert.ok(((24 - (SRV.sunset - SRV.sunrise)) * 80) / 24 > 35); // the old answer
 });
 
-test("an unlearned curve still beats a uniform cycle", () => {
+test("the cold-start guess knows day from night", () => {
 	// dayLengthMinutes is the DAYLIGHT length, so its per-hour average is
-	// 80/12.31 = 6.5, not 80/24 = 3.33.
-	const empty = new RateCurve();
-	assert.ok(Math.abs(fallbackRate(SRV, empty) - 6.5) < 0.1);
+	// 80/12.31 = 6.5, not 80/24 = 3.33...
+	assert.ok(Math.abs(fallbackRateAt(SRV, 12) - 6.5) < 0.1);
+	// ...and the night runs ~8x faster than that.
+	assert.ok(Math.abs(fallbackRateAt(SRV, 2) - 10 / 11.692) < 0.02);
 	// timeScale is a real multiplier: at 2 the whole clock runs twice as fast.
-	assert.ok(Math.abs(fallbackRate({ ...SRV, timeScale: 2 }, empty) - 3.25) < 0.05);
+	assert.ok(Math.abs(fallbackRateAt({ ...SRV, timeScale: 2 }, 12) - 3.25) < 0.05);
 	// Nothing usable at all -> Rust's default, never NaN.
-	assert.ok(Number.isFinite(fallbackRate({}, empty)));
+	assert.ok(Number.isFinite(fallbackRateAt({}, 12)));
 	assert.ok(Number.isFinite(fallbackRate(null, null)));
+});
+
+test("a bot that just started still answers roughly right", () => {
+	// This is the state right after a deploy: no samples yet. At dawn the whole
+	// daylight span is ahead, and the answer has to be ~80 minutes — using one
+	// blended (or the instantaneous dawn) rate gave 34.
+	const cold = nextSunEvent(at(7.6), new RateCurve());
+	assert.equal(cold.kind, "sunset");
+	assert.ok(cold.realMinutes > 70 && cold.realMinutes < 85, String(cold.realMinutes));
+	assert.equal(cold.learned, 0);
+	// And a cold night is minutes, not the ~39 a flat cycle implies.
+	const night = nextSunEvent(at(20), new RateCurve());
+	assert.ok(night.realMinutes < 15, String(night.realMinutes));
 });
 
 test("the curve ignores poll gaps instead of learning garbage from them", () => {

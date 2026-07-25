@@ -46,8 +46,8 @@ function hoursUntil(from, target) {
 	return wrapHour(num(target, 0) - num(from, 0));
 }
 
-// Walk `span` in-game hours forward from `from`, calling fn(bucketIndex, hours)
-// for each bucket the span touches.
+// Walk `span` in-game hours forward from `from`, calling
+// fn(bucketIndex, hours, hourAtStart) for each bucket the span touches.
 function walkSpan(from, span, fn) {
 	let h = wrapHour(from);
 	let left = span;
@@ -56,7 +56,7 @@ function walkSpan(from, span, fn) {
 		const i = Math.floor(h / BUCKET_HOURS) % BUCKETS;
 		const toEdge = (i + 1) * BUCKET_HOURS - h;
 		const step = Math.min(left, toEdge > 1e-9 ? toEdge : BUCKET_HOURS);
-		fn(i, step);
+		fn(i, step, h);
 		left -= step;
 		h = wrapHour(h + step);
 	}
@@ -101,12 +101,16 @@ class RateCurve {
 		return this.buckets[Math.floor(wrapHour(hour) / BUCKET_HOURS) % BUCKETS];
 	}
 
-	// Integrate: real minutes to get from one in-game hour to another.
-	// Unlearned stretches fall back to `fallback`.
-	minutesBetween(from, to, fallback) {
+	// Integrate: real minutes to get from one in-game hour to another. Stretches
+	// the curve hasn't learned yet fall back PER BUCKET — day and night run at
+	// wildly different speeds, so one constant across the span would be wrong at
+	// one end or the other (see fallbackRateAt).
+	minutesBetween(from, to, fallbackAt) {
+		const rateFor =
+			typeof fallbackAt === "function" ? fallbackAt : () => fallbackAt;
 		let total = 0;
-		walkSpan(from, hoursUntil(from, to), (i, hours) => {
-			const r = this.buckets[i] === null ? fallback : this.buckets[i];
+		walkSpan(from, hoursUntil(from, to), (i, hours, hour) => {
+			const r = this.buckets[i] === null ? rateFor(hour) : this.buckets[i];
 			total += hours * r;
 		});
 		return total;
@@ -131,24 +135,48 @@ function isDaytime(t) {
 	return time >= num(t && t.sunrise, NaN) && time < num(t && t.sunset, NaN);
 }
 
-// Best guess for a stretch the curve hasn't learned. dayLengthMinutes is the
-// DAYLIGHT length (measured, see the header), so its average per-hour rate is
-// a far better default than spreading it over 24 hours — and the most recent
-// observed rate beats both when we have one. timeScale is the server's manual
-// multiplier: at 2 the whole clock runs twice as fast.
+// AppTime says how long DAYLIGHT lasts but nothing about the night, so a cold
+// curve needs a number for it. Measured 9.7 real minutes on both prod servers
+// (dayLengthMinutes 80). Only used until the curve has actually watched a
+// night, which takes one cycle.
+const DEFAULT_NIGHT_MINUTES = 10;
+
+// Best guess for an in-game hour the curve hasn't learned yet. Day and night
+// differ by ~10x, so the guess has to know which one it lands in — assuming one
+// rate for a whole span made a cold bot answer "34min till sunset" at dawn
+// (the dawn rate applied to the entire day) where the truth was ~80.
+// dayLengthMinutes is the DAYLIGHT length, so its per-hour average is the right
+// daytime default; timeScale is the server's manual multiplier (at 2 the whole
+// clock runs twice as fast).
+function fallbackRateAt(t, hour) {
+	const scale = num(t && t.timeScale, 1) > 0 ? num(t.timeScale, 1) : 1;
+	const sunrise = num(t && t.sunrise, NaN);
+	const sunset = num(t && t.sunset, NaN);
+	const dayLen = num(t && t.dayLengthMinutes, 60);
+	if (!Number.isFinite(sunrise) || !Number.isFinite(sunset)) {
+		return dayLen / 24 / scale; // no sun data at all: the old flat reading
+	}
+	const daySpan = hoursUntil(sunrise, sunset);
+	const nightSpan = 24 - daySpan;
+	const inDay = daySpan <= 0 || hoursUntil(sunrise, wrapHour(num(hour, sunrise))) < daySpan;
+	if (inDay) return (daySpan > 0 ? dayLen / daySpan : dayLen / 24) / scale;
+	return (nightSpan > 0 ? DEFAULT_NIGHT_MINUTES / nightSpan : dayLen / 24) / scale;
+}
+
+// The single rate to assume for a whole span when nothing better exists.
 function fallbackRate(t, curve) {
 	if (curve && curve.lastRate > 0) return curve.lastRate;
-	const dayLen = num(t && t.dayLengthMinutes, 60);
-	const daySpan = hoursUntil(num(t && t.sunrise, 0), num(t && t.sunset, 0));
-	const scale = num(t && t.timeScale, 1) > 0 ? num(t.timeScale, 1) : 1;
-	return (daySpan > 0 ? dayLen / daySpan : dayLen / 24) / scale;
+	return fallbackRateAt(t, t && t.time);
 }
 
 // Real minutes per in-game hour right now — what the web needs to run the clock
-// between snapshot refreshes.
+// between snapshot refreshes. Here the latest observation IS the best answer:
+// it describes exactly the stretch being extrapolated.
 function currentRate(t, curve) {
 	const learned = curve && curve.rateAt(num(t && t.time, 0));
-	return learned || fallbackRate(t, curve);
+	if (learned) return learned;
+	if (curve && curve.lastRate > 0) return curve.lastRate;
+	return fallbackRateAt(t, t && t.time);
 }
 
 // What's next and how far off, in both clocks.
@@ -156,14 +184,16 @@ function nextSunEvent(t, curve) {
 	const day = isDaytime(t);
 	const at = day ? num(t.sunset, 0) : num(t.sunrise, 0);
 	const gameHours = hoursUntil(t.time, at);
-	const fb = fallbackRate(t, curve);
+	// Per-hour fallback: a span the curve hasn't seen is priced by whether each
+	// piece of it is day or night, not by one blended rate.
+	const fb = (hour) => fallbackRateAt(t, hour);
 	return {
 		kind: day ? "sunset" : "sunrise",
 		at,
 		gameHours,
 		realMinutes: curve
 			? curve.minutesBetween(num(t.time, 0), at, fb)
-			: gameHours * fb,
+			: new RateCurve().minutesBetween(num(t.time, 0), at, fb),
 		learned: curve ? curve.learnedFraction(num(t.time, 0), at) : 0,
 	};
 }
@@ -206,9 +236,11 @@ function timeLine(t, curve) {
 module.exports = {
 	RateCurve,
 	BUCKETS,
+	DEFAULT_NIGHT_MINUTES,
 	hoursUntil,
 	isDaytime,
 	fallbackRate,
+	fallbackRateAt,
 	currentRate,
 	nextSunEvent,
 	formatClock,
