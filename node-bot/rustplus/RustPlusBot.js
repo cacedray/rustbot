@@ -139,6 +139,11 @@ class RustPlusBot {
 	gameTime = null; // { time, sunrise, sunset, dayLengthMinutes, fetchedAt }
 	gameTimeFetchedAt = 0;
 	gameTimeInflight = false;
+	// serverInfo itself is seeded once at connect (setServerInfo) — fine for
+	// mapSize/seed, but players/queued go stale within minutes, which is why the
+	// header pop used to read whatever the count was when the bot dialled in.
+	serverInfoFetchedAt = 0;
+	serverInfoInflight = false;
 	deviceStates = null; // scanDevices() result: [{id,name,payload,type,notFound}]
 	deviceStatesFetchedAt = 0;
 	deviceGroupsCache = null; // backend groups map, for the dashboard's sync snapshot
@@ -2250,6 +2255,10 @@ class RustPlusBot {
 	// --- Live-dashboard lazy refresh + web actions ---
 	static DASHBOARD_TIME_MS = 60 * 1000; // getTime while watched: 1 token/min
 	static DASHBOARD_DEVICES_MS = 60 * 1000; // device scan while watched: N tokens/min
+	// getInfo while watched: 2 tokens/min. Faster than the others because this
+	// is the population counter in the page header — a minute-old pop on a 350-
+	// slot server reads as broken.
+	static DASHBOARD_INFO_MS = 30 * 1000;
 
 	// Fire-and-forget: called from every getDashboardSnapshot read. The read
 	// itself stays synchronous and zero-cost — fresh data lands in the caches
@@ -2283,6 +2292,23 @@ class RustPlusBot {
 						fetchedAt: Date.now(),
 					};
 				}
+			});
+		}
+		// Live pop/queue for the header. Replaces serverInfo wholesale, which also
+		// keeps mapSize/seed/wipeTime current for grid math and the client's
+		// mapVersion — the wipe BASELINE is the persisted one (see checkWipe), so
+		// refreshing this can't disturb wipe detection. A partial/failed answer is
+		// dropped rather than clobbering a good one.
+		if (
+			!this.serverInfoInflight &&
+			now - this.serverInfoFetchedAt > RustPlusBot.DASHBOARD_INFO_MS
+		) {
+			this.serverInfoInflight = true;
+			this.rpRequest((cb) => this.rustplus.getInfo(cb)).then((msg) => {
+				this.serverInfoInflight = false;
+				this.serverInfoFetchedAt = Date.now();
+				const info = msg && msg.response && msg.response.info;
+				if (info && info.mapSize) this.serverInfo = info;
 			});
 		}
 		if (

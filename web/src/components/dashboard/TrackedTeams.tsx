@@ -30,12 +30,19 @@ interface TrackedTeamsProps {
 const byName = (a: { name: string }, b: { name: string }) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
 
+// The flat player grid puts ONLINE first, alphabetical within each half — under
+// ALL the online ones would otherwise scatter through a long offline list, and
+// they're the only rows that need reading at a glance. Group cards keep the
+// plain alphabetical order: they already surface their online members.
+const byOnlineThenName = (a: DashboardTrackedPlayer, b: DashboardTrackedPlayer) =>
+  Number(b.online) - Number(a.online) || byName(a, b);
+
 const TrackedTeams: React.FC<TrackedTeamsProps> = ({ groups, players, now }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [onlyOnline, setOnlyOnline] = useState(false);
 
   const sortedGroups = [...groups].sort(byName);
-  const sortedPlayers = [...players].sort(byName);
+  const sortedPlayers = [...players].sort(byOnlineThenName);
 
   const totalPlayers = groups.reduce((a, g) => a + g.members.length, 0) + players.length;
   const totalOnline =
