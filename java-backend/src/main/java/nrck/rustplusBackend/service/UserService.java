@@ -45,7 +45,7 @@ public class UserService {
     }
 
     public String generateRegistrationToken(Authentication authentication) {
-        if (AuthUtils.hasAuth(authentication, "generateRegistrationToken")) {
+        if (AuthUtils.hasAuthOrAdmin(authentication, "generateRegistrationToken")) {
             try {
                 return registerTokenService.generateToken();
             } catch (Exception e) {

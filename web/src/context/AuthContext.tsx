@@ -119,8 +119,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   }, []);
 
-  const isAdmin = permissions.includes(ADMIN_PERMISSION);
   const isSystemAdmin = permissions.includes(SYSTEM_ADMIN_PERMISSION);
+  // The system admin implicitly holds the onboarding permission — matches
+  // AuthUtils.hasAuthOrAdmin on the backend. Keeping these two grants separate
+  // is what hid auth-code creation from the admin panel: the only account with
+  // "admin" never had the older "generateRegistrationToken" grant.
+  const isAdmin = isSystemAdmin || permissions.includes(ADMIN_PERMISSION);
 
   return (
     <AuthContext.Provider value={{ isAuthenticated, restoring, token, user, permissions, isAdmin, isSystemAdmin, getBotsFromLogin, login, register, logout }}>

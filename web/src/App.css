@@ -598,6 +598,19 @@
   gap: 6px;
 }
 
+/* A chip holding a value worth copying (admin auth code). Reads as a chip,
+   behaves like a button — the whole thing is the copy target. */
+.code-chip {
+  cursor: pointer;
+  color: var(--text-primary);
+  letter-spacing: 0.02em;
+}
+
+.code-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* ---------- Inputs ---------- */
 
 .field,

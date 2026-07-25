@@ -11,4 +11,15 @@ public class AuthUtils {
                 .anyMatch(grantedAuthority -> grantedAuthority.getAuthority().equals(perm));
     }
 
+    /**
+     * The system admin ({@link StartupBootstrap#ADMIN_AUTHORITY}, granted via
+     * ADMIN_USERS) implicitly holds every operator permission. Without this the
+     * two grants drifted apart in prod: the panel admin could see /admin but not
+     * mint registration tokens, while the legacy "admin" account could mint them
+     * but never reach the panel.
+     */
+    public static boolean hasAuthOrAdmin(Authentication auth, String perm) {
+        return hasAuth(auth, StartupBootstrap.ADMIN_AUTHORITY) || hasAuth(auth, perm);
+    }
+
 }

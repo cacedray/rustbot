@@ -12,6 +12,7 @@ import {
   getAdminRuntime,
 } from "../services/adminService";
 import RateChip from "../components/RateChip";
+import { generateRegistrationToken } from "../services/botservices";
 
 const POLL_MS = 10000;
 
@@ -64,6 +65,10 @@ const Admin = () => {
   const [busyBot, setBusyBot] = useState<string | null>(null);
   // Bot whose Rust+ API per-type breakdown row is expanded (rate chip click).
   const [apiBot, setApiBot] = useState<string | null>(null);
+  // Registration ("auth") code for onboarding a new account.
+  const [authCode, setAuthCode] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [minting, setMinting] = useState(false);
 
   const refresh = async () => {
     const [o, r, b] = await Promise.all([
@@ -99,6 +104,19 @@ const Admin = () => {
     await refresh();
     setBusyBot(null);
   };
+
+  // Mint a one-time registration code. Each click is a NEW code — the old one
+  // stays valid until it's used or expires, so handing out two is fine.
+  const mintAuthCode = async () => {
+    setMinting(true);
+    setCodeError(null);
+    const code = await generateRegistrationToken(token);
+    if (code) setAuthCode(code);
+    else setCodeError("could not mint a code — check the backend");
+    setMinting(false);
+  };
+
+  const codeCopyHint = "click the code to copy · one use, expires in 24h";
 
   const counters = bm ? Object.entries(bm.counters) : [];
 
@@ -399,6 +417,29 @@ const Admin = () => {
           <div className="panel-head">
             <h2 className="panel-title">Users</h2>
             {overview && <span className="panel-meta">{overview.users.length} total</span>}
+          </div>
+          {/* Onboarding lives where the user list is: registration is closed,
+              so a new account only exists if an admin hands over a code. */}
+          <div className="admin-body">
+            <div className="chip-row">
+              <button className="ghost-btn" onClick={mintAuthCode} disabled={minting}>
+                {minting ? "Minting…" : "New auth code"}
+              </button>
+              {authCode && (
+                <button
+                  className="chip code-chip"
+                  title="Click to copy"
+                  onClick={() => navigator.clipboard?.writeText(authCode)}
+                >
+                  {authCode}
+                </button>
+              )}
+              <span className="panel-meta">
+                {authCode
+                  ? codeCopyHint
+                  : codeError || "for Create account on the login page — invite only"}
+              </span>
+            </div>
           </div>
           {!overview ? (
             <p className="empty-note">—</p>
