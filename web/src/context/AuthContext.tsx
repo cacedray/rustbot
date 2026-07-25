@@ -64,11 +64,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const register = async (userName: string, password: string, authCode: string) => {
     const regResult = await registerApi(userName, password, authCode);
-    if (regResult) {
-      return { success: true, error: "" };
-    } else {
-      return { success: false, error: "Registration Error" };
-    }
+    // Say WHY it failed — "Registration Error" for a spent code sent people
+    // round the loop again, spending another code each time.
+    return regResult.ok
+      ? { success: true, error: "" }
+      : { success: false, error: regResult.error };
   };
 
   const logout = () => {

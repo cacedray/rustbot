@@ -72,7 +72,8 @@ public class UserService {
 
     public String testToken(String token) {
         try {
-            return registerTokenService.validateToken(token) + "";
+            // Read-only check: testing a code must not spend it.
+            return registerTokenService.isValid(token) + "";
         } catch (Exception e)  {
             throw new RuntimeException(e);
         }

@@ -40,7 +40,7 @@ public class AuthController {
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@RequestBody RegisterRequest request) throws Exception {
-        if (!registerTokenService.validateToken(request.getOneTimeToken())) {
+        if (!registerTokenService.isValid(request.getOneTimeToken())) {
             return new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
         }
         if (userRepository.existsByUsername(request.getUsername())) {
@@ -53,6 +53,8 @@ public class AuthController {
         user.setGrantedAuthorities(new ArrayList<>());
 
         userRepository.save(user);
+        // Spend the code only now that the account exists — see isValid.
+        registerTokenService.markUsed(request.getOneTimeToken());
         return ResponseEntity.ok("User registered successfully");
     }
 
