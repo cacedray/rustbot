@@ -1021,6 +1021,15 @@
   text-align: center;
 }
 
+/* Sign-up rules, shown before the user picks a password rather than after the
+   backend rejects one. Muted: it's a hint, not an error. */
+.login-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
 .login-register-switch {
   display: flex;
   align-items: center;

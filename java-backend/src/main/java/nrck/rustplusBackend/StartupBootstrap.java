@@ -28,7 +28,9 @@ import java.util.ArrayList;
 public class StartupBootstrap implements ApplicationRunner {
 
     public static final String ADMIN_AUTHORITY = "admin";
-    private static final String SERVICE_ACCOUNT_USERNAME = "server";
+    // Public because it is a reserved name (see ReservedUsernames) — this account
+    // bypasses every per-bot access check, so nobody else may ever hold it.
+    public static final String SERVICE_ACCOUNT_USERNAME = "server";
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;

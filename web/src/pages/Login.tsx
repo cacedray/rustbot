@@ -30,12 +30,35 @@ const Login: React.FC = () => {
     }
   }, [isAuthenticated, navigate]);
 
+  // Mirrors the constraints on the backend's RegisterRequest. Kept in sync by
+  // hand — the backend is the one that enforces them; this only saves a round
+  // trip and tells the user the rule before they pick a password.
+  const registerProblem = (): string | null => {
+    if (userName.length < 3 || userName.length > 32) {
+      return "Username must be between 3 and 32 characters.";
+    }
+    if (!/^[A-Za-z0-9_-]+$/.test(userName)) {
+      return "Username may only contain letters, digits, underscores and hyphens.";
+    }
+    if (password.length < 12) {
+      return "Password must be at least 12 characters.";
+    }
+    if (password.length > 72) {
+      return "Password must be 72 characters or fewer.";
+    }
+    if (verifyPassword !== password) {
+      return "Passwords dont match";
+    }
+    return null;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     if (isRegister) {
-      if (verifyPassword !== password) {
-        setError("Passwords dont match")
+      const problem = registerProblem();
+      if (problem) {
+        setError(problem);
         setLoading(false);
         return
       }
@@ -107,6 +130,9 @@ const Login: React.FC = () => {
                 placeholder="Auth Code"
                 required
               />
+              <p className='login-hint'>
+                At least 12 characters. Username: 3–32 letters, digits, underscores or hyphens.
+              </p>
             </>
           )}
           <button className='btn accent block' type="submit" disabled={loading}>

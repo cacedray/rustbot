@@ -1,6 +1,8 @@
 package nrck.rustplusBackend.controller;
 
+import jakarta.validation.Valid;
 import nrck.rustplusBackend.JwtService;
+import nrck.rustplusBackend.ReservedUsernames;
 import nrck.rustplusBackend.model.LoginRequest;
 import nrck.rustplusBackend.model.LoginResponse;
 import nrck.rustplusBackend.model.RegisterRequest;
@@ -42,9 +44,14 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody RegisterRequest request) throws Exception {
+    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) throws Exception {
         if (!registerTokenService.isValid(request.getOneTimeToken())) {
             return new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
+        }
+        // Checked before the taken-username check so a reserved name reads as
+        // reserved rather than as "someone got there first".
+        if (ReservedUsernames.isReserved(request.getUsername())) {
+            return ResponseEntity.badRequest().body("That username is reserved. Please pick another.");
         }
         if (userRepository.existsByUsername(request.getUsername())) {
             return ResponseEntity.badRequest().body("Username already in use");
@@ -62,7 +69,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest request) {
+    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         // Per-account lockout, checked before we look at the password at all.
         // The IP limiter in front of this can be diluted by an attacker with many
         // source addresses; a counter on the account under attack cannot.
