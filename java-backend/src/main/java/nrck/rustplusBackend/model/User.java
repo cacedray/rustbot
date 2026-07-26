@@ -19,13 +19,25 @@ public class User {
     public String id;
     @JsonIgnore
     public String credId;
-    // Looked up on EVERY authenticated request (JWT subject -> user). Non-unique
-    // index on purpose: uniqueness is enforced at registration (existsByUsername),
-    // and a unique index would brick startup if legacy data ever held a duplicate.
-    @Indexed
+    // Looked up on EVERY authenticated request (JWT subject -> user), and now
+    // UNIQUE. It was deliberately non-unique before, on the reasoning that
+    // registration's existsByUsername check was enough and a unique index would
+    // brick startup on legacy duplicate data. But check-then-act is a race: two
+    // simultaneous registrations of the same name both pass the check, and the
+    // duplicate then makes findByUsername throw on every request — permanently
+    // bricking BOTH accounts, deliberately triggerable by anyone.
+    //
+    // The startup concern is real but one-time: verify zero duplicates before
+    // deploying this. Registration also catches DuplicateKeyException
+    // now, so the losing side of the race gets a clean "username taken".
+    @Indexed(unique = true)
     public String username;
     public String password;
     public String steamId;
+    // Resolved on every Discord interaction (findByDiscordId) and was unindexed.
+    // Sparse because it is null for everyone who has not paired Discord, and a
+    // non-sparse index on a mostly-null field is mostly wasted.
+    @Indexed(sparse = true)
     public String discordId;
 
     // Bumped to invalidate every token already issued for this account. A JWT

@@ -42,7 +42,12 @@ public class RustPlusBot {
     // not as epoch 0 (which would boot every legacy bot into hibernation).
     Long lastTeamOnlineAt;
 
+    // findByAllowedUsersContaining ran as a full collection scan on every
+    // dashboard load, every login, every status fan-out and every FCM route —
+    // the hottest read in the system, unindexed. Mongo indexes array fields
+    // element-wise, so this one query shape is covered by a plain @Indexed.
     @JsonIgnore
+    @Indexed
     List<String> allowedUsers;
     // Every dashboard load and pairing resolves bots by owner — indexed.
     @JsonIgnore

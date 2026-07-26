@@ -12,6 +12,7 @@ import nrck.rustplusBackend.service.LoginAttemptService;
 import nrck.rustplusBackend.service.RegisterTokenService;
 import nrck.rustplusBackend.service.RustPlusService;
 import nrck.rustplusBackend.service.SessionService;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -66,7 +67,15 @@ public class AuthController {
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setGrantedAuthorities(new ArrayList<>());
 
-        userRepository.save(user);
+        try {
+            userRepository.save(user);
+        } catch (DuplicateKeyException e) {
+            // The unique index on username caught what the existsByUsername check
+            // above cannot: two simultaneous registrations of the same name. The
+            // loser gets the same answer as if it had simply been taken first —
+            // and crucially the invite code is NOT spent, so they can retry.
+            return ResponseEntity.badRequest().body("Username already in use");
+        }
         // Spend the code only now that the account exists — see isValid.
         registerTokenService.markUsed(request.getOneTimeToken());
         return ResponseEntity.ok("User registered successfully");
