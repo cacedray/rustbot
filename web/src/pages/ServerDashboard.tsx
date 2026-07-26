@@ -355,6 +355,9 @@ const ServerDashboard = () => {
 
   const bot = bots.find((b) => b.botId === botId);
   const serverName = snapshot?.server?.name || bot?.serverName || "Server";
+  // The bot list is the fastest truth (flips with the power switch); the push
+  // error covers a deep link that lands before the list arrives.
+  const botOff = bot ? !bot.running : push?.error === "bot-offline";
 
   // Power lives here too, so a stopped server can be brought up without a trip
   // back to the list. Same call the list's switch makes: toggleBot flips the
@@ -377,16 +380,8 @@ const ServerDashboard = () => {
       : push.error === "node-unreachable"
         ? "bot service unreachable"
         : push.error === "bot-offline"
-          ? "bot is not running — hit Start bot up top"
+          ? "bot is not running — hit Start bot on the left"
           : null;
-
-  const socket = !push
-    ? { cls: "idle", label: "CONNECTING" }
-    : stale || push.error === "node-unreachable"
-      ? { cls: "down", label: "SOCKET DOWN" }
-      : push.error === "bot-offline"
-        ? { cls: "warn", label: "BOT OFFLINE" }
-        : { cls: "ok", label: "SOCKET LIVE" };
 
   const team = snapshot?.team ?? null;
   const teamMeta = team
@@ -446,7 +441,10 @@ const ServerDashboard = () => {
       <AppHeader
         identName={serverName}
         // Pop meter first, then the wipe/map/seed line — one mono subline
-        // under the server name (the header's old center slot is gone).
+        // under the server name. A stopped bot says SO, right here: it is not
+        // "waiting for server info", it is waiting to be turned on. The
+        // status caption stays the shared SERVICE pill (AppHeader default) —
+        // socket/bot degradation shows in the map banner and the MAP meta.
         identSub={
           <>
             {players !== null && maxPlayers !== null && (
@@ -462,16 +460,16 @@ const ServerDashboard = () => {
             )}
             <span className="hdr-sub-text">
               {(players !== null && maxPlayers !== null ? "· " : "") +
-                (identSub(snapshot?.server?.wipeTime, mapSize, snapshot?.mapVersion ?? null, now) ||
-                  "waiting for server info…")}
+                (botOff
+                  ? "bot is off — hit Start bot to bring it up"
+                  : identSub(
+                      snapshot?.server?.wipeTime,
+                      mapSize,
+                      snapshot?.mapVersion ?? null,
+                      now,
+                    ) || "waiting for server info…")}
             </span>
           </>
-        }
-        status={
-          <div className={`status-pill ${socket.cls}`}>
-            <span className="status-pill-dot" />
-            {socket.label}
-          </div>
         }
         actions={
           <button
