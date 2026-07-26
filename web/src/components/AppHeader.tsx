@@ -6,11 +6,11 @@ import { useBots } from "../context/BotsContext";
 import { getSystemStatus } from "../services/botservices";
 
 // The one top bar. Every page renders THIS — the differences between pages are
-// slots, not separate headers: full-height cells for brand | identity | status
-// | nav | user | gear, and the shared nav links highlight whichever page is
-// open. Page-specific controls don't live in the bar anymore: they render in
-// the left rail below it, and Log out always sits in the right rail (the
-// "App Header" design handoff moved both out of the header).
+// slots, not separate headers: brand | identity | status | nav | user | gear,
+// split by slim centered dividers, and the shared nav links highlight
+// whichever page is open. Page-specific controls don't live in the bar
+// anymore: they render in the left rail below it, and Log out always sits in
+// the right rail (the "App Header" design handoff moved both out of the bar).
 //
 // Self-contained on purpose: auth, the bot list and the node-bot runtime poll
 // all come from here, so any page gets the identical bar by rendering it.
@@ -79,6 +79,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
                     <span className="brand-word">RUSTBOT</span>
                 </button>
                 {badge && <span className="hdr-badge">{badge}</span>}
+                <div className="hdr-divider" />
                 <div className="hdr-ident">
                     {identName && (
                         <div className="hdr-ident-name" title={identName}>{identName}</div>
@@ -88,12 +89,17 @@ const AppHeader: React.FC<AppHeaderProps> = ({
                 {status ?? (
                     <div
                         className={`status-pill ${systemStatus ? "ok" : "down"}`}
-                        title={systemStatus ? "Bot runtime is connected" : "Bot runtime is offline"}
+                        title={
+                            systemStatus
+                                ? "Bot service is up and reachable"
+                                : "Bot service is down — bots can't run right now"
+                        }
                     >
                         <span className="status-pill-dot" />
-                        {systemStatus ? "BOT ONLINE" : "BOT OFFLINE"}
+                        {systemStatus ? "SERVICE LIVE" : "SERVICE DOWN"}
                     </div>
                 )}
+                <div className="hdr-divider" />
                 <nav className="hdr-nav">
                     <button
                         className={`hdr-link${onDashboard ? " active" : ""}`}
@@ -123,6 +129,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
                         </button>
                     )}
                 </nav>
+                <div className="hdr-divider" />
                 {user && (
                     <div className="hdr-user">
                         <span className="hdr-user-name">{user}</span>
