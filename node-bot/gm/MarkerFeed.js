@@ -7,6 +7,11 @@ const {
 const { isOffMap } = require("../rustplus/mapCoords.js");
 const { makeLog } = require("../util/log.js");
 
+// Rust marker type 1 is a PLAYER — a team's live positions. This feed is SHARED
+// by every bot on the game server, so a type-1 marker that reaches latestMarkers
+// shows one team exactly where another team's members are standing.
+const PLAYER_MARKER_TYPE = 1;
+
 // ONE map-marker poller per GAME SERVER (key ip:port), shared by every bot on
 // it. Before this, N bots on the same server each ran their own 1/s
 // getMapMarkers loop and diffed the same server-global data N times.
@@ -90,6 +95,19 @@ class MarkerFeed {
 
 	get size() {
 		return this.subscribers.size;
+	}
+
+	// The ONE place latestMarkers is written.
+	//
+	// The type-1 strip was hand-written at three separate call sites (seed pass,
+	// id-reshuffle path, normal path). Every one of them had to remember it, and
+	// a single missed copy leaks one team's live player positions to every other
+	// team on the same game server — this snapshot is what !price/!find/!watch
+	// and the live dashboard read. One copy is one place to get right.
+	setLatestMarkers(markers) {
+		this.latestMarkers = (markers || []).filter(
+			(m) => m && m.type !== PLAYER_MARKER_TYPE,
+		);
 	}
 
 	subscribe(bot) {
@@ -218,7 +236,7 @@ class MarkerFeed {
 			// still announce) without emitting anything.
 			for (const id of seedIds(markers)) this.markerIds.add(id);
 			this.initialized = true;
-			this.latestMarkers = markers.filter((m) => m.type !== 1);
+			this.setLatestMarkers(markers);
 			return;
 		}
 
@@ -239,7 +257,7 @@ class MarkerFeed {
 			this.markerIds = nextIds;
 			this.heliMarker = heliMarker;
 			this.cargoMarker = cargoMarker;
-			this.latestMarkers = markers.filter((m) => m.type !== 1);
+			this.setLatestMarkers(markers);
 			this.pendingOffMapVendys = [];
 			this.offMapVendyFlushIn = 0;
 			// An open deep-sea event got re-keyed with everything else. Its
@@ -309,7 +327,7 @@ class MarkerFeed {
 		if (heliMarker) this.heliMarker = heliMarker;
 		if (cargoMarker) this.cargoMarker = cargoMarker;
 		this.markerIds = nextIds;
-		this.latestMarkers = markers.filter((m) => m.type !== 1);
+		this.setLatestMarkers(markers);
 
 		// Per-bot watch checks before down/left announcements (original chat order).
 		for (const sub of [...this.subscribers]) {

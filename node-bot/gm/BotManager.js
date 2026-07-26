@@ -232,7 +232,12 @@ class BotManager {
 	stopServer(botId) {
 		if (this.runningServers[botId]) {
 			this.runningServers[botId].stop();
-			this.runningServers[botId] = null;
+			// delete, not = null. A nulled entry keeps its key forever, so the map
+			// only ever grew: every health pass, status list and runtime snapshot
+			// walks the full key set, and with public churn that set is unbounded
+			// tombstones. Every consumer already guards with a truthiness check or
+			// .filter(Boolean), so an absent key reads exactly like a null one.
+			delete this.runningServers[botId];
 			this.sendStatusUpdate();
 		} else {
 			log.warn("tried stopping unknown bot:", botId);
@@ -273,10 +278,11 @@ class BotManager {
 	}
 
 	getStatus() {
-		const botIds = Object.keys(this.runningServers).filter(
-			(id) => this.runningServers[id] !== null,
+		// The null-filter is kept: stopServer deletes now, but a bot torn down by
+		// an older code path (or mid-rebuild in startServer) can still leave one.
+		return Object.keys(this.runningServers).filter(
+			(id) => this.runningServers[id],
 		);
-		return botIds;
 	}
 
 	// Runtime snapshot for the admin panel (backend proxies GET /stats here).
