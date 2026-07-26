@@ -118,7 +118,12 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, token: string | null)
 
   // A deliberate new connection cancels any previous deliberate teardown.
   intentionalClose = false;
-  socket = new WebSocket(`${wsURL}?token=${token}`);
+  // The token rides the Sec-WebSocket-Protocol header ("bearer" + the JWT) —
+  // the browser WebSocket API's only header-shaped carrier. It used to be a
+  // ?token= query parameter, which landed in nginx/Cloudflare access logs.
+  // The server answers "bearer" as the selected subprotocol (JWT chars are
+  // all legal RFC 6455 token chars, dots included).
+  socket = new WebSocket(wsURL, ["bearer", token]);
 
   socket.addEventListener("open", () => {
     if (reconnectInterval) {

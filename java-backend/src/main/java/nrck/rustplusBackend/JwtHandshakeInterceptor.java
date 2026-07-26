@@ -1,9 +1,9 @@
 package nrck.rustplusBackend;
 
 import jakarta.servlet.http.HttpServletRequest;
+import nrck.rustplusBackend.service.SteamAuthService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.http.server.ServletServerHttpRequest;
@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 
+import java.util.List;
 import java.util.Map;
 
 @Component
@@ -20,22 +21,60 @@ public class JwtHandshakeInterceptor implements HandshakeInterceptor {
 
     private static final Logger log = LoggerFactory.getLogger(JwtHandshakeInterceptor.class);
 
+    // Sec-WebSocket-Protocol carrier for the JWT: the browser WebSocket API
+    // cannot set an Authorization header, and a ?token= query string lands in
+    // nginx/Cloudflare access logs. The SPA offers ["bearer", "<jwt>"] as
+    // subprotocols; we read the token from the header here and the handshake
+    // handler answers "bearer" (see WebSocketConfig), which satisfies the
+    // browser's "server picked one of mine" rule.
+    public static final String TOKEN_SUBPROTOCOL_PREFIX = "bearer";
+
     private final JwtService jwtService;
+    private final UserDetailsService userDetailsService;
+    private final SteamAuthService steamAuthService;
 
-    @Autowired
-    private UserDetailsService userDetailsService;
-
-    public JwtHandshakeInterceptor(JwtService jwtService) {
+    public JwtHandshakeInterceptor(JwtService jwtService, UserDetailsService userDetailsService,
+                                   SteamAuthService steamAuthService) {
         this.jwtService = jwtService;
+        this.userDetailsService = userDetailsService;
+        this.steamAuthService = steamAuthService;
     }
 
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response, WebSocketHandler wsHandler, Map<String, Object> attributes) throws Exception {
+        // Browsers always send Origin on websocket upgrades; refuse any page
+        // origin outside the deployment's allowlist (same env-tunable policy as
+        // the Steam login flow). This used to be setAllowedOrigins("*") — any
+        // website could open an authenticated socket if it obtained a token.
+        // A missing Origin means a non-browser client, which the token gates.
+        String origin = request.getHeaders().getOrigin();
+        if (origin != null && !steamAuthService.isAllowedOrigin(origin)) {
+            log.debug("websocket handshake rejected: origin {} not allowed", origin);
+            return false;
+        }
+
         String jwt = null;
 
         if (request instanceof ServletServerHttpRequest servletRequest) {
             HttpServletRequest req = servletRequest.getServletRequest();
             jwt = req.getParameter("token");
+        }
+        // Preferred carrier: Sec-WebSocket-Protocol "bearer, <jwt>". The query
+        // parameter above stays as a fallback for clients not yet updated.
+        // Header values may arrive as one comma-joined line or repeated lines.
+        if (jwt == null) {
+            List<String> headerValues = request.getHeaders()
+                    .getOrDefault("Sec-WebSocket-Protocol", List.of());
+            for (String value : headerValues) {
+                for (String protocol : value.split(",")) {
+                    String candidate = protocol.trim();
+                    if (!candidate.isEmpty() && !TOKEN_SUBPROTOCOL_PREFIX.equals(candidate)) {
+                        jwt = candidate;
+                        break;
+                    }
+                }
+                if (jwt != null) break;
+            }
         }
 
         if (jwt == null) return false;
@@ -46,12 +85,18 @@ public class JwtHandshakeInterceptor implements HandshakeInterceptor {
         // clean refusal. Refusing the upgrade is the correct answer for all of
         // them; the client reconnects or re-authenticates.
         try {
-            String username = jwtService.extractUsername(jwt);
-            if (username == null) return false;
+            String principal = jwtService.extractUsername(jwt);
+            if (principal == null) return false;
 
-            UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+            UserDetails userDetails = userDetailsService.loadUserByUsername(principal);
             if (jwtService.isTokenValid(jwt, userDetails)) {
-                attributes.put("user", username); // attach to session
+                // Attach the HUMAN username, never the raw JWT subject: for
+                // Steam-linked accounts the subject is the steamId, and every
+                // consumer of this attribute (the event handler's session map,
+                // webSocketUpdate's findByUsername, the dashboard access check)
+                // speaks usernames. Keying the session by steamId meant a Steam
+                // user never received a single bot-list push.
+                attributes.put("user", userDetails.getUsername());
                 return true;
             }
         } catch (Exception e) {
