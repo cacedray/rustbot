@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { loginApi, registerApi } from "../services/authService";
+import { loginApi, logoutApi, registerApi } from "../services/authService";
 import { closeWebSocket } from "../backendConnection/websocket";
 import { BotData, TOKEN } from "../types";
 
@@ -71,7 +71,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       : { success: false, error: regResult.error };
   };
 
-  const logout = () => {
+  // Drop everything this browser holds. Split out from logout() because session
+  // restore also needs it — and a restore that finds an already-expired token
+  // must not fire a revoke call that can only ever 401.
+  const clearLocalSession = () => {
     setToken(null);
     setAuthenticated(false);
     setPermissions([]);
@@ -79,6 +82,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem("userName")
     localStorage.removeItem("permissions");
     closeWebSocket();
+  };
+
+  // Local state goes first and unconditionally: pressing "log out" must log you
+  // out even with no network. The revoke is then best-effort, and is what makes
+  // the token dead everywhere rather than just forgotten here.
+  const logout = () => {
+    const revoked = localStorage.getItem("authToken");
+    clearLocalSession();
+    void logoutApi(revoked);
   };
 
   const getBotsFromLogin = (): BotData[] => {
@@ -102,7 +114,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const savedToken = localStorage.getItem("authToken");
     const savedUsername = localStorage.getItem("userName");
     if (!savedUsername || !savedToken || isTokenExpired(savedToken)) {
-      logout()
+      clearLocalSession()
       setRestoring(false);
       return;
     }

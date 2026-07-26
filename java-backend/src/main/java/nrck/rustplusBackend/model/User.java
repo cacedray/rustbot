@@ -27,6 +27,27 @@ public class User {
     public String password;
     public String steamId;
     public String discordId;
+
+    // Bumped to invalidate every token already issued for this account. A JWT
+    // carries the version it was minted at, so a mismatch is rejected on the next
+    // request — which is the whole mechanism for "log out everywhere", "this token
+    // was stolen" and "ban this account". Before it, a 24h token could not be
+    // taken back by any means. null on documents that predate the field = 0.
+    @JsonIgnore
+    public Integer tokenVersion;
+
+    // false disables the account: login is refused and every existing session
+    // stops authenticating. null (the default for existing documents) = enabled.
+    @JsonIgnore
+    public Boolean enabled;
+
+    public int tokenVersionOrZero() {
+        return tokenVersion == null ? 0 : tokenVersion;
+    }
+
+    public boolean isEnabled() {
+        return !Boolean.FALSE.equals(enabled);
+    }
     // Desired FCM-listener state, persisted so listeners survive app/backend
     // restarts. null = never touched = ON as soon as credentials exist (the
     // listener is always-on unless the user turns it off in settings).

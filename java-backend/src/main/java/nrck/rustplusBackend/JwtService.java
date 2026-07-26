@@ -49,9 +49,20 @@ public class JwtService {
                 .getBody();
     }
 
+    /**
+     * Claim carrying the account's token version at minting time. Comparing it
+     * against the account's current version on every request is what makes a
+     * stateless JWT revocable — see {@link #isTokenValid}.
+     */
+    public static final String TOKEN_VERSION_CLAIM = "tv";
+
     // 3. Generate token
     public String generateToken(UserDetails userDetails) {
-        return generateToken(new HashMap<>(), userDetails);
+        Map<String, Object> claims = new HashMap<>();
+        if (userDetails instanceof UsrDetails details) {
+            claims.put(TOKEN_VERSION_CLAIM, details.tokenVersion());
+        }
+        return generateToken(claims, userDetails);
     }
 
     public String generateToken(Map<String, Object> extraClaims, UserDetails userDetails) {
@@ -64,22 +75,37 @@ public class JwtService {
                 .compact();
     }
 
-    // 4. Validate token
+    /**
+     * 4. Validate token — signature, subject, expiry, account state and token
+     * version, in one parse.
+     *
+     * <p>The version check is the revocation mechanism: bumping
+     * {@code User.tokenVersion} makes every token already in the wild stale on its
+     * next use, without any server-side session store. Absent claim means the
+     * token predates the mechanism, and is rejected — this is what logs everyone
+     * out exactly once when this ships.
+     */
     public boolean isTokenValid(String token, UserDetails userDetails) {
         try {
-            final String username = extractUsername(token);
-            return (username.equals(userDetails.getUsername())) && !isTokenExpired(token);
+            final Claims claims = extractAllClaims(token);
+
+            if (!userDetails.getUsername().equals(claims.getSubject())) return false;
+
+            Date expiration = claims.getExpiration();
+            if (expiration == null || expiration.before(new Date())) return false;
+
+            // A disabled account's existing tokens stop working immediately, so a
+            // ban does not wait out the token's remaining lifetime.
+            if (!userDetails.isEnabled()) return false;
+
+            if (userDetails instanceof UsrDetails details) {
+                Integer version = claims.get(TOKEN_VERSION_CLAIM, Integer.class);
+                return version != null && version == details.tokenVersion();
+            }
+            return true;
         } catch (JwtException | IllegalArgumentException ex) {
             return false;
         }
-    }
-
-    private boolean isTokenExpired(String token) {
-        return extractExpiration(token).before(new Date());
-    }
-
-    private Date extractExpiration(String token) {
-        return extractClaim(token, Claims::getExpiration);
     }
 
 }

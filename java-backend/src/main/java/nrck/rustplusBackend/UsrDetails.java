@@ -16,12 +16,17 @@ public class UsrDetails implements UserDetails {
     private final String username;
     private final String password;
     private final Collection<? extends GrantedAuthority> authorities;
+    private final int tokenVersion;
+    private final boolean enabled;
 
-    public UsrDetails(String id, String username, String password, Collection<? extends GrantedAuthority> authorities) {
+    public UsrDetails(String id, String username, String password, Collection<? extends GrantedAuthority> authorities,
+                      int tokenVersion, boolean enabled) {
         this.id = id;
         this.username = username;
         this.password = password;
         this.authorities = authorities;
+        this.tokenVersion = tokenVersion;
+        this.enabled = enabled;
     }
 
     public static UsrDetails fromUser(User user) {
@@ -29,8 +34,20 @@ public class UsrDetails implements UserDetails {
                 user.getId(),
                 user.getUsername(),
                 user.getPassword(),
-                user.getGrantedAuthorities()
+                user.getGrantedAuthorities(),
+                user.tokenVersionOrZero(),
+                user.isEnabled()
         );
+    }
+
+    /** The account's current token version — a JWT minted at any other value is stale. */
+    public int tokenVersion() {
+        return this.tokenVersion;
+    }
+
+    @Override
+    public boolean isEnabled() {
+        return this.enabled;
     }
 
     @Override

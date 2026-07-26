@@ -4,6 +4,7 @@ import nrck.rustplusBackend.model.ChatLog;
 import nrck.rustplusBackend.service.AdminService;
 import nrck.rustplusBackend.service.ChatLogService;
 import nrck.rustplusBackend.service.RustPlusService;
+import nrck.rustplusBackend.service.SessionService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -22,11 +23,14 @@ public class AdminController {
     private final AdminService adminService;
     private final RustPlusService rustPlusService;
     private final ChatLogService chatLogService;
+    private final SessionService sessionService;
 
-    public AdminController(AdminService adminService, RustPlusService rustPlusService, ChatLogService chatLogService) {
+    public AdminController(AdminService adminService, RustPlusService rustPlusService, ChatLogService chatLogService,
+                           SessionService sessionService) {
         this.adminService = adminService;
         this.rustPlusService = rustPlusService;
         this.chatLogService = chatLogService;
+        this.sessionService = sessionService;
     }
 
     @GetMapping("/overview")
@@ -69,5 +73,19 @@ public class AdminController {
     @PostMapping("/bots/{botId}/stop")
     public ResponseEntity<?> stopBot(Authentication authentication, @PathVariable String botId) {
         return rustPlusService.stopBot(authentication, botId);
+    }
+
+    // Incident response for a stolen or leaked token: bumps the account's token
+    // version, so every JWT already issued for it stops working on next use.
+    @PostMapping("/users/{username}/revokeSessions")
+    public ResponseEntity<String> revokeSessions(@PathVariable String username) {
+        return sessionService.revokeSessions(username);
+    }
+
+    // Ban / unban. Disabling also revokes, so it bites immediately rather than
+    // when the user's current token happens to expire.
+    @PostMapping("/users/{username}/enabled")
+    public ResponseEntity<String> setEnabled(@PathVariable String username, @RequestParam boolean value) {
+        return sessionService.setEnabled(username, value);
     }
 }

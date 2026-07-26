@@ -11,8 +11,10 @@ import nrck.rustplusBackend.repo.UserRepository;
 import nrck.rustplusBackend.service.LoginAttemptService;
 import nrck.rustplusBackend.service.RegisterTokenService;
 import nrck.rustplusBackend.service.RustPlusService;
+import nrck.rustplusBackend.service.SessionService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -32,8 +34,10 @@ public class AuthController {
     private final RegisterTokenService registerTokenService;
     private final RustPlusService rustPlusService;
     private final LoginAttemptService loginAttemptService;
+    private final SessionService sessionService;
 
-    public AuthController(PasswordEncoder passwordEncoder, UserDetailsService userDetailsService, JwtService jwtService, UserRepository userRepository, RegisterTokenService registerTokenService, RustPlusService rustPlusService, LoginAttemptService loginAttemptService) {
+    public AuthController(PasswordEncoder passwordEncoder, UserDetailsService userDetailsService, JwtService jwtService, UserRepository userRepository, RegisterTokenService registerTokenService, RustPlusService rustPlusService, LoginAttemptService loginAttemptService, SessionService sessionService) {
+        this.sessionService = sessionService;
         this.passwordEncoder = passwordEncoder;
         this.userDetailsService = userDetailsService;
         this.jwtService = jwtService;
@@ -91,12 +95,31 @@ public class AuthController {
         }
 
         if (passwordEncoder.matches(request.getPassword(), user.getPassword())) {
+            // A disabled account gets the same 401 as a wrong password: telling a
+            // banned user they are banned only tells them to make a new account.
+            if (!user.isEnabled()) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            }
             loginAttemptService.recordSuccess(request.getUsername());
             String jwt = jwtService.generateToken(user);
             return rustPlusService.loginResponse(jwt, request.getUsername());
         }
         loginAttemptService.recordFailure(request.getUsername());
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+    }
+
+    /**
+     * Sign out of every device. Bumps the account's token version, so the token
+     * in this browser AND any copy of it elsewhere stops working immediately —
+     * which is the point: the reason to end a session is usually not knowing
+     * where the token got to.
+     */
+    @PostMapping("/logout")
+    public ResponseEntity<String> logout(Authentication authentication) {
+        if (authentication == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return sessionService.revokeSessions(authentication.getName());
     }
 
 }

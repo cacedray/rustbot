@@ -16,6 +16,14 @@ let reconnectInterval: ReturnType<typeof setInterval> | null = null;
 let pingTimer: ReturnType<typeof setInterval> | null = null;
 let lastActivity = 0;
 
+// Set by closeWebSocket so the 'close' handler knows this teardown was WANTED.
+// Without it, logging out did not end the session: closeWebSocket cleared the
+// reconnect timer synchronously, then socket.close() fired 'close'
+// asynchronously, which re-armed a 5s reconnect loop that kept authenticating
+// with the just-"logged-out" token. On a shared machine the previous user's
+// data carried on streaming behind the login page.
+let intentionalClose = false;
+
 type BotUpdateCallback = (bots: BotData[]) => void;
 
 let onBotsUpdate: BotUpdateCallback | null = null;
@@ -108,6 +116,8 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, token: string | null)
     return;
   }
 
+  // A deliberate new connection cancels any previous deliberate teardown.
+  intentionalClose = false;
   socket = new WebSocket(`${wsURL}?token=${token}`);
 
   socket.addEventListener("open", () => {
@@ -140,6 +150,7 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, token: string | null)
 
   socket.addEventListener("close", () => {
     stopPinging();
+    if (intentionalClose) return; // logout / unmount — do not resurrect it
     scheduleReconnect(token);
   });
 
@@ -156,11 +167,16 @@ const scheduleReconnect = (token: string) => {
 };
 
 export const closeWebSocket = () => {
+  // Order matters: the flag must be set BEFORE close(), because the 'close'
+  // event that re-armed the reconnect loop fires after this function returns.
+  intentionalClose = true;
   stopPinging();
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
     socket.close();
   }
   socket = null;
+  // Belt and braces: scheduleReconnect also refuses to run without a callback.
+  onBotsUpdate = null;
   if (reconnectInterval) {
     clearInterval(reconnectInterval);
     reconnectInterval = null;

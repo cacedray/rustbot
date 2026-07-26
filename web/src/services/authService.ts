@@ -22,6 +22,22 @@ export const loginApi = async (username: string, password: string): Promise<Logi
   }
 };
 
+// Tell the backend to bump this account's token version, so the token we are
+// about to drop stops working everywhere — including any copy of it that left
+// this browser. Best-effort: local state is cleared regardless, because a user
+// who pressed "log out" must end up logged out even if the network is down.
+export const logoutApi = async (token: string | null): Promise<void> => {
+  if (!token) return;
+  try {
+    await fetch(`${BASE_URL}/logout`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch (err) {
+    console.warn("Logout call failed; clearing local session anyway:", err);
+  }
+};
+
 export type RegisterResult = { ok: true } | { ok: false; error: string };
 
 // /auth/register answers in PLAIN TEXT ("User registered successfully"), not
