@@ -25,6 +25,30 @@ map $http_x_forwarded_proto $client_proto {
 server {
     listen 5173;
 
+    # Security headers. There were none at all, which meant the app was framable
+    # (clickjacking on the start/stop/delete controls) and had nothing to blunt
+    # token theft if an XSS sink were ever introduced. The SPA has no XSS sinks
+    # today — every untrusted string renders as escaped JSX — and this is what
+    # keeps that from being one commit away from mass account takeover.
+    #
+    # script-src is strict: the Vite build emits NO inline script (verified against
+    # dist/index.html — one external module bundle and one external stylesheet),
+    # so 'self' alone is enough and that is the directive that actually stands
+    # between an injected string and a stolen token.
+    #
+    # style-src keeps 'unsafe-inline' as a deliberate concession. The app's inline
+    # styles are React style={{...}} props, which are written through CSSOM and are
+    # NOT subject to CSP — so 'self' would probably work — but style injection is a
+    # far weaker vector than script injection, and a wrong guess here breaks the
+    # layout of a page nobody is watching. Not worth the trade.
+    #
+    # connect-src includes ws:/wss: for the dashboard status socket.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    # Belt and braces with frame-ancestors, for anything that predates CSP2.
+    add_header X-Frame-Options "DENY" always;
+
     location / {
         root /usr/share/nginx/html;
         index index.html;
