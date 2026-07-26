@@ -92,24 +92,30 @@ module.exports = function (botManager) {
 		}
 	});
 
-	// The server's map JPEG (~1MB) from the retained getMap response. ETag is
-	// the wipe fingerprint, so a page refresh answers 304 instead of shipping
-	// the body again; a wipe changes the tag and busts every cache downstream.
-	router.get("/mapImage", (req, res) => {
+	// The server's map JPEG (~1MB), fetched from the game server on demand —
+	// the feed no longer retains the image bytes. ETag is the wipe fingerprint
+	// and is answerable WITHOUT the image, so the 304 revalidation path (every
+	// page refresh after the first) costs zero Rust+ calls; only a cold cache
+	// pays the getMap. A wipe changes the tag and busts every cache downstream.
+	router.get("/mapImage", async (req, res) => {
 		const { botId } = req.query;
 		if (!botId) return res.status(400).json({ error: "botId required" });
 		try {
-			const image = botManager.getMapImage(botId);
-			if (!image) {
+			const version = botManager.getMapVersion(botId);
+			if (!version) {
 				return res.status(404).json({ error: "map not available yet" });
 			}
-			const etag = `"${image.mapVersion}"`;
+			const etag = `"${version}"`;
 			res.set("ETag", etag);
 			res.set("Cache-Control", "private, max-age=31536000, immutable");
 			if (req.headers["if-none-match"] === etag) {
 				return res.status(304).end();
 			}
-			res.type("image/jpeg").send(image.jpg);
+			const jpg = await botManager.fetchMapImage(botId);
+			if (!jpg) {
+				return res.status(404).json({ error: "map not available yet" });
+			}
+			res.type("image/jpeg").send(jpg);
 		} catch (err) {
 			res.status(500).json({ error: "couldnt read map image" });
 		}

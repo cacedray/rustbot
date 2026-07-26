@@ -690,17 +690,22 @@ class BotManager {
 		return mapMetaOf(bot.feed, bot.serverInfo);
 	}
 
-	// Map JPEG straight out of the retained getMap response (feed.map.jpgImage
-	// — fetched once per wipe for monuments; the bytes were never used until
-	// now). null while the feed hasn't fetched the map yet.
-	getMapImage(botId) {
+	// Wipe fingerprint for the map image's ETag — answerable without the image
+	// itself, so a browser's If-None-Match revalidation costs zero Rust+ calls.
+	// null while serverInfo hasn't landed (rate-limited connect).
+	getMapVersion(botId) {
 		const bot = this.runningServers[botId];
-		const map = bot && bot.feed && bot.feed.map;
-		if (!map || !map.jpgImage || !map.jpgImage.length) return null;
-		const jpg = Buffer.isBuffer(map.jpgImage)
-			? map.jpgImage
-			: Buffer.from(map.jpgImage);
-		return { jpg, mapVersion: mapVersionOf(bot.serverInfo) };
+		if (!bot) return null;
+		return mapVersionOf(bot.serverInfo);
+	}
+
+	// Map JPEG fetched on demand from the game server (the feed retains only
+	// the small geometry fields — see MarkerFeed.retainMapGeometry). Resolves
+	// null while the bot/feed is down or the fetch times out.
+	fetchMapImage(botId) {
+		const bot = this.runningServers[botId];
+		if (!bot || !bot.feed) return Promise.resolve(null);
+		return bot.feed.fetchMapImage();
 	}
 
 	getBotByChannel(channelId) {

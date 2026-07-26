@@ -720,3 +720,95 @@ test("resetForWipe persists the CLEARED state so a restart can't resurrect pre-w
 	const { feed: feed2 } = makeFeedWithCapture(b, state);
 	assert.equal(feed2.lastHeli, 0, "!heli answers 'hasnt been seen yet' after the wipe");
 });
+
+// --- map geometry retention + on-demand JPEG (the prod "fried map" fix:
+// stripping the getMap response down to monuments also dropped the
+// width/height/oceanMargin that mapMeta serves and left mapImage 404ing) ---
+
+function mapResponse(overrides = {}) {
+	return {
+		response: {
+			map: {
+				monuments: [{ token: "harbor", x: 1, y: 2 }],
+				width: 1465,
+				height: 1465,
+				oceanMargin: 500,
+				background: "#0b3b4a",
+				jpgImage: Buffer.from("jpegbytes"),
+				...overrides,
+			},
+		},
+	};
+}
+
+test("tick retains map geometry for mapMeta but NEVER the jpg", () => {
+	const a = fakeBot("A", () => []);
+	a.rustplus.getMap = (cb) => cb(mapResponse());
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	feed.tick();
+
+	assert.deepEqual(feed.map, {
+		monuments: [{ token: "harbor", x: 1, y: 2 }],
+		width: 1465,
+		height: 1465,
+		oceanMargin: 500,
+		background: "#0b3b4a",
+	});
+	assert.equal("jpgImage" in feed.map, false, "the ~1MB image is not retained");
+});
+
+test("fetchMapImage: concurrent viewers share ONE getMap, both get the jpg", async () => {
+	const a = fakeBot("A", () => []);
+	let getMapCalls = 0;
+	let pending = null;
+	a.rustplus.getMap = (cb) => {
+		getMapCalls++;
+		pending = cb;
+	};
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	const p1 = feed.fetchMapImage();
+	const p2 = feed.fetchMapImage();
+	pending(mapResponse());
+	const [jpg1, jpg2] = await Promise.all([p1, p2]);
+
+	assert.equal(getMapCalls, 1, "in-flight request is shared");
+	assert.equal(jpg1.toString(), "jpegbytes");
+	assert.equal(jpg2.toString(), "jpegbytes");
+	assert.equal(feed.mapImageFetch, null, "in-flight slot cleared for the next fetch");
+	assert.equal(feed.map.width, 1465, "geometry refreshed as a side effect");
+});
+
+test("fetchMapImage: no connected subscriber resolves null", async () => {
+	const a = fakeBot("A", () => []);
+	a.connected = false;
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	assert.equal(await feed.fetchMapImage(), null);
+});
+
+test("fetchMapImage: a callback that never fires times out to null", async () => {
+	const a = fakeBot("A", () => []);
+	a.rustplus.getMap = () => {}; // socket died mid-request — no callback, ever
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	const saved = MarkerFeed.MAP_IMAGE_TIMEOUT_MS;
+	MarkerFeed.MAP_IMAGE_TIMEOUT_MS = 20;
+	try {
+		assert.equal(await feed.fetchMapImage(), null);
+		assert.equal(feed.mapImageFetch, null, "a timed-out fetch doesn't wedge the slot");
+	} finally {
+		MarkerFeed.MAP_IMAGE_TIMEOUT_MS = saved;
+	}
+});
+
+test("fetchMapImage: response without a jpg resolves null (route 404s, client retries)", async () => {
+	const a = fakeBot("A", () => []);
+	a.rustplus.getMap = (cb) => cb(mapResponse({ jpgImage: Buffer.alloc(0) }));
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+	assert.equal(await feed.fetchMapImage(), null);
+});

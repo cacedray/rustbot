@@ -56,6 +56,10 @@ class MarkerFeed {
 	// past it (bot offline, game server restarting) the news is stale — better
 	// silent than "crate is now lootable" 20 minutes after it opened.
 	static LOOT_GRACE_MS = 2 * 60 * 1000;
+	// On-demand map JPEG (fetchMapImage): a getMap whose callback never fires
+	// (socket died mid-request) must not hold the dashboard's image request
+	// open forever — resolve null and let the client retry.
+	static MAP_IMAGE_TIMEOUT_MS = 10 * 1000;
 
 	// opts.restore    — event state a previous process persisted (feedStateStore)
 	// opts.onEventState — callback handed every changed event-state snapshot
@@ -82,7 +86,8 @@ class MarkerFeed {
 		this.cargoLeft = null;
 		this.lastLarge = null;
 		this.lastSmall = null;
-		this.map = null; // Rust+ map (monuments) for oil-call detection
+		this.map = null; // map geometry (monuments/width/height/oceanMargin) — oil calls + dashboard mapMeta
+		this.mapImageFetch = null; // in-flight on-demand getMap for the JPEG (concurrent viewers share it)
 		this.latestMarkers = null; // last snapshot, type-1 filtered (for !price/!find/!watch)
 		this.initialized = false; // seed pass done
 		this.interval = null;
@@ -346,16 +351,10 @@ class MarkerFeed {
 			try {
 				bot.rustplus.getMap((msg) => {
 					const map = msg && msg.response && msg.response.map;
-					// Keep ONLY the monuments. The full AppMap response carries
-					// jpgImage — the rendered map image, around 1 MB — and holding
-					// the whole thing per game server was pure retention: oil-call
-					// detection reads monuments and nothing else touches this
-					// object. At 1,000 tracked servers that was roughly a gigabyte
-					// of heap doing nothing.
-					if (map) this.map = { monuments: map.monuments };
+					if (map) this.retainMapGeometry(map);
 				});
 			} catch (err) {
-				/* map is only needed for oil calls; retry next tick */
+				/* map is only needed for oil calls + mapMeta; retry next tick */
 			}
 		}
 
@@ -364,6 +363,60 @@ class MarkerFeed {
 		} catch (err) {
 			this.log.warn("marker poll failed:", err.message);
 		}
+	}
+
+	// Keep the SMALL fields off an AppMap response: monuments (oil-call
+	// detection) plus the geometry the dashboard's mapMeta needs to place them
+	// (width/height/oceanMargin/background — a handful of scalars). The ~1MB
+	// jpgImage is deliberately dropped: holding it per game server was a
+	// gigabyte of idle heap at 1,000 servers. The dashboard fetches the JPEG
+	// on demand instead (fetchMapImage) and browsers cache it against the
+	// wipe-fingerprint ETag, so that fetch is a cold-cache event, not a poll.
+	retainMapGeometry(map) {
+		this.map = {
+			monuments: map.monuments,
+			width: map.width,
+			height: map.height,
+			oceanMargin: map.oceanMargin,
+			background: map.background,
+		};
+	}
+
+	// The map JPEG for the live dashboard, fetched fresh (getMap, 5 tokens)
+	// each time a viewer misses their browser cache — never retained here.
+	// Concurrent viewers share one in-flight request. Resolves null (route
+	// answers 404, client retries) when no subscriber has a live socket or
+	// the response never lands.
+	fetchMapImage() {
+		if (this.mapImageFetch) return this.mapImageFetch;
+		const bot = this.pickDelegate();
+		if (!bot) return Promise.resolve(null);
+		this.mapImageFetch = new Promise((resolve) => {
+			const timer = setTimeout(
+				() => resolve(null),
+				MarkerFeed.MAP_IMAGE_TIMEOUT_MS,
+			);
+			try {
+				bot.rustplus.getMap((msg) => {
+					clearTimeout(timer);
+					const map = msg && msg.response && msg.response.map;
+					// Refresh the retained geometry while the full response is here
+					// (covers a bot that started from restored state pre-getMap).
+					if (map) this.retainMapGeometry(map);
+					resolve(
+						map && map.jpgImage && map.jpgImage.length
+							? Buffer.from(map.jpgImage)
+							: null,
+					);
+				});
+			} catch (err) {
+				clearTimeout(timer);
+				resolve(null);
+			}
+		}).finally(() => {
+			this.mapImageFetch = null;
+		});
+		return this.mapImageFetch;
 	}
 
 	handleMarkers(message) {
