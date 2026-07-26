@@ -82,15 +82,6 @@ public class DiscordService {
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body("invalid token"));
     }
 
-    //TODO: legacy, insecure (links any username with no proof). Prefer issuePairToken + !pair.
-    public ResponseEntity<String> pairAccount(String username, String discordUser) {
-        return this.userRepository.findByUsername(username).map(user -> {
-            user.setDiscordId(discordUser);
-            userRepository.save(user);
-            return ResponseEntity.ok(user.getUsername());
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
-    }
-
     //TODO: this fine for now but could expend to name and ip search at once
     public ResponseEntity<String> getBotIdByName(String serverName, String discordId) {
         return userRepository.findByDiscordId(discordId).map(user -> {

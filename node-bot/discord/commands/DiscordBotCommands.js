@@ -15,8 +15,15 @@ class DiscordBotCommands {
 		const subcommand = args[1];
 
 		switch (command) {
+			// Removed: !pairAccount linked any Discord id to any username with no
+			// proof of ownership, so anyone could bind themselves to another
+			// person's account and drive their bots. Point people at !pair.
 			case "pairAccount":
-				this.pairAccount(message, subcommand);
+				this.sendMessage(
+					"`!pairAccount` has been removed — it could link your Discord to someone else's account.\n" +
+						"Use `!pair <token>` instead: generate a one-time token in the dashboard under User Settings.",
+					message,
+				);
 				break;
 			case "pair":
 				this.pair(message, subcommand);
@@ -50,9 +57,10 @@ class DiscordBotCommands {
 			});
 	}
 
-	// !pair <token> — secure pairing: the user generates a one-time token on the dashboard
-	// and pastes it here; the backend links this Discord id to that token's account and
-	// invalidates the token (replays fail). Preferred over !pairAccount.
+	// !pair <token> — the only pairing path: the user generates a one-time token on the
+	// dashboard and pastes it here; the backend links this Discord id to that token's
+	// account and invalidates the token (replays fail). Possession of the token is the
+	// proof of ownership that !pairAccount never had.
 	pair(message, token) {
 		if (!token) {
 			this.sendMessage(
@@ -70,26 +78,6 @@ class DiscordBotCommands {
 			.catch(() => {
 				this.sendMessage(
 					"Invalid or expired token. Generate a fresh one in the dashboard and try again.",
-					message,
-				);
-			});
-	}
-
-	pairAccount(message, username) {
-		this.botManager.rest
-			.pairAccount(message.author.id, username)
-			.then((data) => {
-				const backendResponse =
-					typeof data === "string" ? data : JSON.stringify(data);
-				this.sendMessage(
-					`Account linked successfully: ${backendResponse}`,
-					message,
-				);
-			})
-			.catch((err) => {
-				log.info("pairAccount failed:", err);
-				this.sendMessage(
-					"Could not link account. Please try again in a moment.",
 					message,
 				);
 			});
@@ -123,7 +111,7 @@ class DiscordBotCommands {
 				// but owns no server by that name — distinguish that from a real bind.
 				if (!botId) {
 					this.sendMessage(
-						`No server named "${servername}" on your account. Make sure you ran !pairAccount and that you own (or are allowed on) that server.`,
+						`No server named "${servername}" on your account. Make sure you ran !pair <token> and that you own (or are allowed on) that server.`,
 						message,
 					);
 					return;

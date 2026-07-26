@@ -18,9 +18,28 @@ import java.util.concurrent.atomic.AtomicInteger;
  * single backend instance; replace with something shared if the backend ever
  * scales out.
  *
- * The client IP prefers the first X-Forwarded-For hop (nginx sets it; the
- * backend port itself is not internet-exposed, so spoofing on the direct port
- * is not part of the threat model here).
+ * <p>Resolving the client IP is the whole security of this filter, and it used
+ * to be wrong: it read the FIRST X-Forwarded-For hop, but our nginx sets that
+ * header with {@code $proxy_add_x_forwarded_for}, which APPENDS the real peer to
+ * whatever the caller sent. So hop [0] was caller-supplied — rotating it per
+ * request made the limit unreachable and left credential stuffing unthrottled.
+ *
+ * <p>Only headers that a proxy OVERWRITES can be trusted, in this order:
+ * <ol>
+ *   <li>{@code CF-Connecting-IP} — written by the Cloudflare edge, which strips
+ *       any client-supplied copy. This is the real browser IP for every request
+ *       arriving through the tunnel (the production path).</li>
+ *   <li>{@code X-Real-IP} — written by our nginx as {@code $remote_addr}. Covers
+ *       direct LAN/localhost access, where no edge is involved.</li>
+ *   <li>The LAST X-Forwarded-For hop, then {@code getRemoteAddr()} — the peer the
+ *       nearest trusted proxy actually saw, never a caller-chosen value.</li>
+ * </ol>
+ *
+ * <p>This holds only as long as nothing but the proxies can reach this port:
+ * anyone able to talk to the backend or to nginx directly can still set
+ * CF-Connecting-IP themselves. That is why the per-account lockout in
+ * {@link nrck.rustplusBackend.service.LoginAttemptService} exists alongside it —
+ * that one cannot be evaded by rotating any header.
  */
 @Component
 public class AuthRateLimitFilter extends OncePerRequestFilter {
@@ -66,10 +85,25 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     }
 
     private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
+        String cloudflare = header(request, "CF-Connecting-IP");
+        if (cloudflare != null) return cloudflare;
+
+        String realIp = header(request, "X-Real-IP");
+        if (realIp != null) return realIp;
+
+        // Fall back to the last hop: with an appending proxy that is the peer it
+        // saw, which is the closest thing to a trustworthy value left here.
+        String forwarded = header(request, "X-Forwarded-For");
+        if (forwarded != null) {
+            String[] hops = forwarded.split(",");
+            String last = hops[hops.length - 1].trim();
+            if (!last.isEmpty()) return last;
         }
         return request.getRemoteAddr();
+    }
+
+    private String header(HttpServletRequest request, String name) {
+        String value = request.getHeader(name);
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

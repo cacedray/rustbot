@@ -21,8 +21,9 @@ public class JwtService {
 
     private final Key signingKey;
 
-    public JwtService(@Value("${jwt.secret}") String secret) {
-        this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+    public JwtService(@Value("${jwt.secret:}") String secret) {
+        String key = Secrets.require("jwt.secret", "JWT_SECRET", secret);
+        this.signingKey = Keys.hmacShaKeyFor(key.getBytes(StandardCharsets.UTF_8));
     }
 
     private Key getSigningKey() {

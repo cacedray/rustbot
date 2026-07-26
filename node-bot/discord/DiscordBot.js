@@ -103,7 +103,7 @@ class DiscordBot {
 			log.info("Processing command:", message.content);
 			const args = message.content.slice(1).trim().split(/ +/);
 
-			// Discord admin commands (pairAccount / bind / switch / test)
+			// Discord admin commands (pair / bind / switch / test)
 			this.botCommands.execute(args, message);
 
 			// In-game commands (!pop, !heli, !track, !toggle, ...) run against the

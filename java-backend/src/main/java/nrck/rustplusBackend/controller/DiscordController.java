@@ -1,7 +1,6 @@
 package nrck.rustplusBackend.controller;
 
 import nrck.rustplusBackend.UsrDetails;
-import nrck.rustplusBackend.model.DiscordPair;
 import nrck.rustplusBackend.service.DiscordService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -28,11 +27,6 @@ public class DiscordController {
     @PostMapping("/pair")
     public ResponseEntity<String> pair(@RequestParam String token, @RequestParam String discordId) {
         return discordService.pairWithToken(token, discordId);
-    }
-
-    @PostMapping("/pairAccount")
-    public ResponseEntity<String> pairAccount(@RequestBody DiscordPair discordPair) {
-        return discordService.pairAccount(discordPair.getUsername(), discordPair.getDiscordId());
     }
 
     @GetMapping("/getIdByName")

@@ -394,15 +394,6 @@ class RestHandler {
 
 	// --- discord pairing ---
 
-	pairAccount(discordId, username) {
-		return this.mustData(
-			"POST",
-			"/discord/pairAccount",
-			{ discordId, username },
-			"pairAccount",
-		);
-	}
-
 	// !pair <token> — consume a one-time pairing token issued from the dashboard and link
 	// this Discord id to its user. Replays/expired tokens reject server-side.
 	pairWithToken(token, discordId) {

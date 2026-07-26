@@ -1,5 +1,6 @@
 package nrck.rustplusBackend.service;
 
+import nrck.rustplusBackend.Secrets;
 import nrck.rustplusBackend.model.RegisterToken;
 import nrck.rustplusBackend.repo.RegisterTokenRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,9 +20,9 @@ public class RegisterTokenService {
     private static final SecureRandom random = new SecureRandom();
     private final String secret;
 
-    public RegisterTokenService(RegisterTokenRepository registerTokenRepository, @Value("${register.secret}") String secret) {
+    public RegisterTokenService(RegisterTokenRepository registerTokenRepository, @Value("${register.secret:}") String secret) {
         this.registerTokenRepository = registerTokenRepository;
-        this.secret = secret;
+        this.secret = Secrets.require("register.secret", "REGISTER_SECRET", secret);
     }
 
     public String generateToken() throws Exception {
