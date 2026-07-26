@@ -84,6 +84,18 @@ export const savedJson = async (token: TOKEN): Promise<CredentialStatus> => {
   }
 };
 
+// Irreversible: erases the account, its servers, their transcripts and the stored
+// Rust+ credentials. The confirmation gate lives in the UI.
+export const deleteOwnAccount = async (token: TOKEN): Promise<boolean> => {
+  try {
+    const res = await authedFetch("/user/me", token, { method: "DELETE" });
+    return res.ok;
+  } catch (err) {
+    console.error("Account deletion failed:", err);
+    return false;
+  }
+};
+
 export const startListen = async (token: TOKEN): Promise<boolean> => {
   try {
     const res = await authedFetch("/user/fcmListen", token, { method: "GET" });

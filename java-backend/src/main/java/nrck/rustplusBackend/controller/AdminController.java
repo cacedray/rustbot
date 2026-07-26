@@ -1,6 +1,7 @@
 package nrck.rustplusBackend.controller;
 
 import nrck.rustplusBackend.model.ChatLog;
+import nrck.rustplusBackend.service.AccountDeletionService;
 import nrck.rustplusBackend.service.AdminService;
 import nrck.rustplusBackend.service.ChatLogService;
 import nrck.rustplusBackend.service.RustPlusService;
@@ -24,13 +25,15 @@ public class AdminController {
     private final RustPlusService rustPlusService;
     private final ChatLogService chatLogService;
     private final SessionService sessionService;
+    private final AccountDeletionService accountDeletionService;
 
     public AdminController(AdminService adminService, RustPlusService rustPlusService, ChatLogService chatLogService,
-                           SessionService sessionService) {
+                           SessionService sessionService, AccountDeletionService accountDeletionService) {
         this.adminService = adminService;
         this.rustPlusService = rustPlusService;
         this.chatLogService = chatLogService;
         this.sessionService = sessionService;
+        this.accountDeletionService = accountDeletionService;
     }
 
     @GetMapping("/overview")
@@ -87,5 +90,13 @@ public class AdminController {
     @PostMapping("/users/{username}/enabled")
     public ResponseEntity<String> setEnabled(@PathVariable String username, @RequestParam boolean value) {
         return sessionService.setEnabled(username, value);
+    }
+
+    // Erasure on someone's behalf — a data-deletion request that arrives by email
+    // rather than through the dashboard. Refuses the platform's own reserved
+    // accounts. Same cascade as /user/me.
+    @DeleteMapping("/users/{username}")
+    public ResponseEntity<String> deleteAccount(Authentication authentication, @PathVariable String username) {
+        return accountDeletionService.deleteAccount(username, authentication.getName());
     }
 }

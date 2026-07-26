@@ -3,6 +3,7 @@ package nrck.rustplusBackend.controller;
 import nrck.rustplusBackend.model.RustPlusCredentials;
 import nrck.rustplusBackend.model.RustPlusCredentialsStatus;
 import nrck.rustplusBackend.model.RustPlusLinkRequest;
+import nrck.rustplusBackend.service.AccountDeletionService;
 import nrck.rustplusBackend.service.UserService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -13,9 +14,11 @@ import org.springframework.web.bind.annotation.*;
 public class UserController {
 
     private final UserService userService;
+    private final AccountDeletionService accountDeletionService;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService, AccountDeletionService accountDeletionService) {
         this.userService = userService;
+        this.accountDeletionService = accountDeletionService;
     }
 
     @GetMapping("/genToken")
@@ -30,6 +33,20 @@ public class UserController {
     // are granted by the deployment instead: ADMIN_USERS in the environment,
     // applied idempotently by StartupBootstrap, so becoming an admin needs access
     // to the server rather than an API call.
+
+    /**
+     * Erase your own account and everything hanging off it. Required for a public
+     * service holding Steam ids, chat transcripts and live push credentials —
+     * before this there was no deletion path anywhere, not even for an admin.
+     *
+     * <p>Irreversible, hence DELETE on an explicit /me rather than a POST that
+     * could be triggered by accident.
+     */
+    @DeleteMapping("/me")
+    public ResponseEntity<String> deleteOwnAccount(Authentication authentication) {
+        String username = authentication.getName();
+        return accountDeletionService.deleteAccount(username, username);
+    }
 
     @GetMapping("/testToken")
     public ResponseEntity<String> testToken(Authentication authentication, @RequestParam String token) {

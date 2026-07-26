@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useBots } from "../context/BotsContext";
 import { useAuth } from "../context/AuthContext";
-import { generateRegistrationToken, generatePairingToken, linkRustPlus } from "../services/botservices";
+import { generateRegistrationToken, generatePairingToken, linkRustPlus, deleteOwnAccount } from "../services/botservices";
 import Switch from "./Switch";
 
 type SavedConfig = { deviceTail: string | null };
@@ -41,9 +41,12 @@ const UserSettings: React.FC = () => {
     const [open, setOpen] = useState(false);
     const [listenState, setListenState] = useState(false);
     const { savedJson, startListen, getFcmState } = useBots();
-    const { token, isAdmin } = useAuth();
+    const { token, isAdmin, user, clearLocalSession } = useAuth();
 
     const [savedConfig, setSavedConfig] = useState<SavedConfig | null>(null);
+    const [deleteConfirm, setDeleteConfirm] = useState("");
+    const [deleting, setDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState<string | null>(null);
     const [regToken, setRegToken] = useState<string | null>(null);
     const [genError, setGenError] = useState(false);
     const [pairToken, setPairToken] = useState<string | null>(null);
@@ -95,6 +98,22 @@ const UserSettings: React.FC = () => {
         const result = await generateRegistrationToken(token);
         if (result) setRegToken(result);
         else setGenError(true);
+    };
+
+    // On success we deliberately do NOT call logout(): the account is gone, so the
+    // revoke call it makes would 401 against a user that no longer exists. Clear
+    // local state directly instead.
+    const handleDeleteAccount = async () => {
+        if (!user || deleteConfirm !== user) return;
+        setDeleting(true);
+        setDeleteError(null);
+        const ok = await deleteOwnAccount(token);
+        if (ok) {
+            clearLocalSession();
+        } else {
+            setDeleteError("Could not delete the account. Try again in a moment.");
+            setDeleting(false);
+        }
     };
 
     const handleGeneratePairToken = async () => {
@@ -371,6 +390,36 @@ const UserSettings: React.FC = () => {
                                 </div>
                             </div>
                             <Switch isOn={listenState} onToggle={toggleListen} disabled={!savedConfig} />
+                        </section>
+
+                        {/* Self-serve erasure. Required for a service holding Steam ids,
+                            chat transcripts and live Rust+ credentials — and it has to be
+                            reachable by the user, not only by asking an operator. Guarded
+                            by typing the username rather than an "are you sure?": this
+                            deletes every server, transcript and credential, permanently. */}
+                        <section className="settings-card danger-card">
+                            <h3 className="listener-title">Delete account</h3>
+                            <div className="cred-sub">
+                                Removes your account, all your servers and their chat history, and your
+                                stored Rust+ credentials. This cannot be undone.
+                            </div>
+                            {deleteError && <p className="login-error">{deleteError}</p>}
+                            <input
+                                className="field"
+                                type="text"
+                                value={deleteConfirm}
+                                onChange={e => setDeleteConfirm(e.target.value)}
+                                placeholder={`Type "${user ?? "your username"}" to confirm`}
+                                autoComplete="off"
+                            />
+                            <button
+                                className="btn danger block"
+                                type="button"
+                                disabled={deleting || !user || deleteConfirm !== user}
+                                onClick={handleDeleteAccount}
+                            >
+                                {deleting ? "Deleting…" : "Delete my account permanently"}
+                            </button>
                         </section>
                     </div>
                 </div>

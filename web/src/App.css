@@ -735,6 +735,29 @@
   color: var(--text-secondary);
 }
 
+/* Account deletion. Marked out from the other settings cards because it is the
+   one irreversible control in the panel — the border is the warning, and the
+   typed-username gate is the actual safety. */
+.danger-card {
+  border-color: var(--border-danger);
+}
+
+.danger-card h3 {
+  color: var(--text-danger);
+}
+
+.btn.danger {
+  background: transparent;
+  border-color: var(--border-danger);
+  color: var(--danger-bright);
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
 /* Registration/pairing token box */
 .token-box {
   padding: 10px 12px;

@@ -249,33 +249,63 @@ public class RustPlusService {
 
     public ResponseEntity<String> deleteBot(Authentication auth, String botId) {
         return isBotOwner(auth, botId).map(bot -> {
-            // Stop the runtime FIRST. Deleting only the document left the node-bot
-            // holding the websocket, every timer, the tracker poll and the shared
-            // MarkerFeed subscription forever: still announcing into a team chat
-            // for a bot its owner deleted, still spending that game server's
-            // per-IP Rust+ budget, and still counted healthy. With no document
-            // left there was nothing to find the zombie by either.
-            try {
-                restTemplate.postForObject(
-                        botConfig.REST_URL() + "/bots" + "/stop?botId=" + botId, "", String.class);
-            } catch (Exception e) {
-                // An unreachable node-bot must not make a bot undeletable, and
-                // proceeding leaks nothing: restore only starts bots that still
-                // have a document, so this one cannot come back on its own.
-                log.warn("stop for deleted bot {} failed ({}) - deleting anyway", botId, e.getMessage());
-            }
-            cacheService.removeBot(botId);
-
-            long purgedRows = chatLogRepository.deleteByBotId(botId);
-            botRepository.deleteById(botId);
-            log.info("bot {} deleted by {} ({} chat rows purged)", botId,
-                    ((UsrDetails) auth.getPrincipal()).getUsername(), purgedRows);
-
+            purgeBot(botId, ((UsrDetails) auth.getPrincipal()).getUsername());
             // After the delete, so dashboards refresh onto the new state rather
             // than the one being torn down.
             webSocketUpdate();
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    /**
+     * Complete teardown of one bot: runtime, cache entry, transcript, document.
+     *
+     * <p><b>No authorization check</b> — callers do that. Shared with the account
+     * deletion cascade, which has already established the right to remove
+     * everything this user owns.
+     *
+     * <p>The stop comes first, and used to not exist at all: deleting only the
+     * document left the node-bot holding the websocket, every timer, the tracker
+     * poll and the shared MarkerFeed subscription forever — announcing into a team
+     * chat for a bot its owner deleted, spending that game server's per-IP Rust+
+     * budget, and still counted healthy, with no document left to find it by.
+     */
+    public void purgeBot(String botId, String actor) {
+        try {
+            restTemplate.postForObject(
+                    botConfig.REST_URL() + "/bots" + "/stop?botId=" + botId, "", String.class);
+        } catch (Exception e) {
+            // An unreachable node-bot must not make a bot undeletable, and
+            // proceeding leaks nothing: restore only starts bots that still
+            // have a document, so this one cannot come back on its own.
+            log.warn("stop for deleted bot {} failed ({}) - deleting anyway", botId, e.getMessage());
+        }
+        cacheService.removeBot(botId);
+
+        long purgedRows = chatLogRepository.deleteByBotId(botId);
+        botRepository.deleteById(botId);
+        log.info("bot {} deleted by {} ({} chat rows purged)", botId, actor, purgedRows);
+    }
+
+    /** Bots this user owns — the account-deletion cascade's work list. */
+    public List<RustPlusBot> botsOwnedBy(String userId) {
+        return botRepository.findByOwnerId(userId);
+    }
+
+    /** Other people's bots this user has been granted access to. */
+    public List<RustPlusBot> botsSharedWith(String userId) {
+        return botRepository.findByAllowedUsersContaining(userId);
+    }
+
+    /** Revoke a user's access to a bot they don't own (deletion cascade). */
+    public void revokeSharedAccess(RustPlusBot bot, String userId) {
+        bot.removeAllowedUser(userId);
+        botRepository.save(bot);
+    }
+
+    /** Let the deletion cascade push one websocket refresh at the end. */
+    public void notifyBotListChanged() {
+        webSocketUpdate();
     }
 
     //Check if usr is owner or in allowed user list (admins pass for any bot —

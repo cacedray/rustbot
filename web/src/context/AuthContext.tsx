@@ -29,6 +29,10 @@ interface AuthContextType {
   login: (userName: string, password: string) => Promise<AuthResult>;
   register: (userName: string, password: string, authCode: string) => Promise<AuthResult>;
   logout: () => void;
+  /** Drop this browser's session WITHOUT calling the backend. For the case where
+   *  the account no longer exists (self-deletion), so logout()'s revoke call
+   *  can't 401 against a user that is gone. */
+  clearLocalSession: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -139,7 +143,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isAdmin = isSystemAdmin || permissions.includes(ADMIN_PERMISSION);
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, restoring, token, user, permissions, isAdmin, isSystemAdmin, getBotsFromLogin, login, register, logout }}>
+    <AuthContext.Provider value={{ isAuthenticated, restoring, token, user, permissions, isAdmin, isSystemAdmin, getBotsFromLogin, login, register, logout, clearLocalSession }}>
       {children}
     </AuthContext.Provider>
   );
