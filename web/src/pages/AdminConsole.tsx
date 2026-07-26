@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import AppHeader from "../components/AppHeader";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -29,7 +29,6 @@ const NOISY_LEVELS = new Set(["info", "debug", "notice"]);
 
 const AdminConsole = () => {
   const { token, isSystemAdmin } = useAuth();
-  const navigate = useNavigate();
   const [active, setActive] = useState<ConsoleSource>("backend");
   const [snaps, setSnaps] = useState<Partial<Record<ConsoleSource, ConsoleSnapshot | null>>>({});
   const [errorsOnly, setErrorsOnly] = useState(false);
@@ -97,16 +96,10 @@ const AdminConsole = () => {
         badge="Admin"
         identName="Consoles"
         identSub="live service logs"
-        hideAdminLink
         actions={
-          <>
-            <span className="admin-refresh">
-              {paused ? "paused" : lastRefresh ? `updated ${fmtTime(lastRefresh)}` : "loading…"}
-            </span>
-            <button className="ghost-btn" onClick={() => navigate("/admin")}>
-              Back to admin
-            </button>
-          </>
+          <span className="admin-refresh">
+            {paused ? "paused" : lastRefresh ? `updated ${fmtTime(lastRefresh)}` : "loading…"}
+          </span>
         }
       />
 

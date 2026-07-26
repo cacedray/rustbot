@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useParams } from "react-router-dom";
 import AppHeader from "../components/AppHeader";
 import RateChip from "../components/RateChip";
 import { useAuth } from "../context/AuthContext";
@@ -45,7 +45,6 @@ const mergeRows = (current: ChatLogRow[], incoming: ChatLogRow[]) => {
 const AdminBotLog = () => {
   const { botId } = useParams<{ botId: string }>();
   const { token, isSystemAdmin } = useAuth();
-  const navigate = useNavigate();
   const [bot, setBot] = useState<AdminBot | null | undefined>(undefined);
   const [team, setTeam] = useState<TeamSnapshot | null>(null);
   // This bot's node-bot runtime row (ws state, hibernation, Rust+ API ledger).
@@ -127,7 +126,6 @@ const AdminBotLog = () => {
               }`
             : undefined
         }
-        hideAdminLink
         status={
           bot && (
             <>
@@ -148,14 +146,9 @@ const AdminBotLog = () => {
           )
         }
         actions={
-          <>
-            <span className="admin-refresh">
-              {lastRefresh ? `updated ${fmtTime(lastRefresh)}` : "loading…"}
-            </span>
-            <button className="ghost-btn" onClick={() => navigate("/admin")}>
-              Back to bot list
-            </button>
-          </>
+          <span className="admin-refresh">
+            {lastRefresh ? `updated ${fmtTime(lastRefresh)}` : "loading…"}
+          </span>
         }
       />
 

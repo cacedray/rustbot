@@ -445,22 +445,27 @@ const ServerDashboard = () => {
     <div className="content">
       <AppHeader
         identName={serverName}
+        // Pop meter first, then the wipe/map/seed line — one mono subline
+        // under the server name (the header's old center slot is gone).
         identSub={
-          identSub(snapshot?.server?.wipeTime, mapSize, snapshot?.mapVersion ?? null, now) ||
-          "waiting for server info…"
-        }
-        center={
-          players !== null &&
-          maxPlayers !== null && (
-            <div className="hdr-pop">
-              <span className="hdr-pop-now">{players}</span>
-              <span>/{maxPlayers}</span>
-              <div className="hdr-pop-bar">
-                <div className="hdr-pop-fill" style={{ width: `${popPct}%` }} />
-              </div>
-              {queued > 0 && <span className="hdr-pop-queue">+{queued} queue</span>}
-            </div>
-          )
+          <>
+            {players !== null && maxPlayers !== null && (
+              <span className="hdr-pop">
+                <span>
+                  <span className="hdr-pop-now">{players}</span>/{maxPlayers}
+                </span>
+                <span className="hdr-pop-bar">
+                  <span className="hdr-pop-fill" style={{ width: `${popPct}%` }} />
+                </span>
+                {queued > 0 && <span className="hdr-pop-queue">+{queued} queue</span>}
+              </span>
+            )}
+            <span className="hdr-sub-text">
+              {(players !== null && maxPlayers !== null ? "· " : "") +
+                (identSub(snapshot?.server?.wipeTime, mapSize, snapshot?.mapVersion ?? null, now) ||
+                  "waiting for server info…")}
+            </span>
+          </>
         }
         status={
           <div className={`status-pill ${socket.cls}`}>
@@ -469,25 +474,20 @@ const ServerDashboard = () => {
           </div>
         }
         actions={
-          <>
-            <button
-              className={`ghost-btn${bot?.running ? " danger" : ""}`}
-              disabled={!bot || powerBusy}
-              onClick={togglePower}
-              title={
-                bot
-                  ? bot.running
-                    ? "Stop this bot"
-                    : "Start this bot"
-                  : "waiting for the server list…"
-              }
-            >
-              {powerBusy ? "…" : bot?.running ? "Stop bot" : "Start bot"}
-            </button>
-            <button className="ghost-btn" onClick={() => navigate("/dashboard")}>
-              Dashboard
-            </button>
-          </>
+          <button
+            className={`ghost-btn${bot?.running ? " danger" : ""}`}
+            disabled={!bot || powerBusy}
+            onClick={togglePower}
+            title={
+              bot
+                ? bot.running
+                  ? "Stop this bot"
+                  : "Start this bot"
+                : "waiting for the server list…"
+            }
+          >
+            {powerBusy ? "…" : bot?.running ? "Stop bot" : "Start bot"}
+          </button>
         }
       />
 

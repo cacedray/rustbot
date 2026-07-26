@@ -136,16 +136,10 @@ const Admin = () => {
         badge="Admin"
         identName="System admin"
         identSub={lastRefresh ? `updated ${fmtTime(lastRefresh)}` : "loading…"}
-        hideAdminLink
         actions={
-          <>
-            <button className="ghost-btn" onClick={() => navigate("/admin/console")}>
-              Consoles
-            </button>
-            <button className="ghost-btn" onClick={() => navigate("/dashboard")}>
-              Back to Dashboard
-            </button>
-          </>
+          <button className="ghost-btn" onClick={() => navigate("/admin/console")}>
+            Consoles
+          </button>
         }
       />
 
