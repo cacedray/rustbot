@@ -323,6 +323,11 @@ class BotManager {
 					// 24h without a teammate online — feed released, BM poll paused,
 					// team poll at 1/min (see rustplus/hibernation.js).
 					hibernating: !!bot.hibernating,
+					// The game server is refusing sends (message_not_sent) — some
+					// servers block chat while the paired account is offline
+					// (rustplus/chatMute.js). Announcements mirror to Discord.
+					chatMuted: !!(bot.chatMute && bot.chatMute.active),
+					chatMutedSince: (bot.chatMute && bot.chatMute.since) || null,
 					trackedCount: tracker ? tracker.tracked.size : 0,
 					bmServerId: tracker ? tracker.bmServerId : null,
 					bmBlocked: tracker ? tracker.bmBlocked() : false,

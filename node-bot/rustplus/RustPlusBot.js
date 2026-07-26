@@ -35,6 +35,7 @@ const {
 } = require("./deviceGroups.js");
 const { RecentMessages } = require("./recentMessages.js");
 const { shouldSend } = require("./outboundGate.js");
+const { stepChatSend } = require("./chatMute.js");
 const { splitForChat } = require("./chatSplit.js");
 const { reconnectDelay, formatDuration } = require("./reconnectPolicy.js");
 const { ApiLedger, classifyAppRequest } = require("./apiLedger.js");
@@ -87,6 +88,11 @@ class RustPlusBot {
 	// text -> last-send ms; identical lines within the window are suppressed locally
 	// because the server silently drops them anyway (see _sendRaw / outboundGate.js).
 	outboundSent = new Map();
+	// Some servers refuse ALL Rust+ chat (message_not_sent) while the paired
+	// account is offline (seen on Rustafied EU Long, 2026-07-26). Tracked so the
+	// bot can SAY so once (Discord + admin log) and mirror refused announcements
+	// to Discord instead of dropping everything silently. See chatMute.js.
+	chatMute = { active: false, rejects: 0, since: 0 };
 	// !watch: itemId -> itemName being watched, and the listing keys already announced
 	// (markerId|itemId). Checked each marker poll via diffWatchedListings.
 	watchedItems = new Map();
@@ -1322,7 +1328,7 @@ class RustPlusBot {
 	// the logs. Returns true only if the message was actually handed to the socket.
 	static DUPLICATE_SEND_WINDOW_MS = 5000;
 
-	_sendRaw(text, callback) {
+	_sendRaw(text, callback, opts) {
 		if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
 			this.log.warn("chat send skipped (disconnected):", JSON.stringify(text));
 			return false;
@@ -1331,24 +1337,98 @@ class RustPlusBot {
 			this.log.info("chat send skipped (duplicate within 5s):", JSON.stringify(text));
 			return false;
 		}
-		const cb =
-			callback ||
-			((resp) => {
-				const err = resp && resp.response && resp.response.error;
-				if (err)
-					this.log.warn(
-						"chat send rejected:",
-						JSON.stringify(err),
-						"text:",
-						JSON.stringify(text),
-					);
-			});
+		// Every response feeds the mute detector, whoever supplied the callback —
+		// the tracker's replies must count the same as announcements, or a muted
+		// server would only be half-noticed.
+		const mirrorOnReject = !!(opts && opts.mirrorOnReject);
+		const cb = (resp) => {
+			const err = resp && resp.response && resp.response.error;
+			this.guard("chat send verdict", () =>
+				this.noteChatSendResult(!err, text, mirrorOnReject),
+			);
+			if (err && !callback) {
+				this.log.warn(
+					"chat send rejected:",
+					JSON.stringify(err),
+					"text:",
+					JSON.stringify(text),
+				);
+			}
+			if (callback) callback(resp);
+		};
 		try {
 			this.rustplus.sendTeamMessage(text, cb);
 			return true;
 		} catch (err) {
 			this.log.error("chat send failed:", err.message, "text:", JSON.stringify(text));
 			return false;
+		}
+	}
+
+	// The in-game name the bot sends under (the paired account) — that's whose
+	// offline-ness gets bot chat blocked on servers that do that. Read from the
+	// last team poll; null until one landed.
+	identityName() {
+		const members =
+			(this.teamInfo && this.teamInfo.members) || [];
+		const me = members.find(
+			(m) => m && m.steamId && String(m.steamId) === String(this.playerId),
+		);
+		return me ? me.name : null;
+	}
+
+	// A send verdict came back. Rejections beyond the first flip the bot into
+	// "muted by server": one explanatory notice to the bound Discord channel +
+	// an admin-log system row, then every refused ANNOUNCEMENT mirrors to
+	// Discord (its normal mirror rides the in-game echo, which a rejected send
+	// never produces — without this the mute made Discord go dark too). Any
+	// accepted send ends the mute; the attempts themselves are the probe.
+	noteChatSendResult(ok, text, mirrorOnReject) {
+		const { next, event } = stepChatSend(this.chatMute, ok, Date.now());
+		this.chatMute = next;
+
+		if (!ok && next.active && mirrorOnReject && this.discordChannel) {
+			// Plain, like its echo-mirror would have been — the notice below is
+			// what tells the channel why lines are arriving this way.
+			this.botManager.sendMessageToBoundChannels(this.discordChannel, text);
+		}
+
+		if (event === "muted") {
+			const who = this.identityName();
+			const why = who
+				? `this server appears to block team chat while ${who} (the account the bot is paired through) is offline`
+				: "some servers block team chat while the paired account is offline";
+			this.log.warn(
+				`server is REFUSING bot chat (message_not_sent x${next.rejects}) - ${why}`,
+			);
+			this.botManager.logChat(this.botId, {
+				kind: "system",
+				sender: null,
+				steamId: null,
+				message: `game server started refusing bot chat (message_not_sent) - ${why}`,
+			});
+			if (this.discordChannel) {
+				this.botManager.sendMessageToBoundChannels(
+					this.discordChannel,
+					`⚠️ ${this.serverName !== "undefined" ? this.serverName : "The server"} is refusing the bot's team-chat messages - ${why}. ` +
+						"Bot announcements will be mirrored here until in-game chat works again.",
+				);
+			}
+		}
+		if (event === "unmuted") {
+			this.log.info("server accepts bot chat again - mute lifted");
+			this.botManager.logChat(this.botId, {
+				kind: "system",
+				sender: null,
+				steamId: null,
+				message: "game server accepts bot chat again",
+			});
+			if (this.discordChannel) {
+				this.botManager.sendMessageToBoundChannels(
+					this.discordChannel,
+					"✅ In-game chat is accepted again - announcements are back in team chat.",
+				);
+			}
 		}
 	}
 
@@ -1359,7 +1439,10 @@ class RustPlusBot {
 		// shares the owner's Steam identity, echoes can't be told apart by steamId.
 		let sent = false;
 		for (const text of splitForChat(sanitizeForChat(message))) {
-			if (this._sendRaw(text, callback)) {
+			// mirrorOnReject: announcements/replies a muted server refuses still
+			// reach the bound Discord channel. replyDual/relay paths opt out —
+			// they already put their own copy on Discord.
+			if (this._sendRaw(text, callback, { mirrorOnReject: true })) {
 				this.botSends.remember(text);
 				sent = true;
 			}
