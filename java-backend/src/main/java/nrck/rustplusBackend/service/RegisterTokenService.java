@@ -35,15 +35,20 @@ public class RegisterTokenService {
 
         String payload = nonce + ":" + expiry;
 
-        // sign with HMAC-SHA256
+        return nonce + "/" + expiry + "/" + sign(payload);
+    }
+
+    // 16 base64url chars = 96 MAC bits (was 8 chars / 48 bits — low enough that
+    // an offline forger with the old committed secret era in mind had margin).
+    // Codes are minted on demand and expire in 24h, so lengthening the tail
+    // only invalidates codes issued before this shipped.
+    static final int SIG_CHARS = 16;
+
+    private String sign(String payload) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret.getBytes(), "HmacSHA256"));
         byte[] sigBytes = mac.doFinal(payload.getBytes());
-
-        // only take first 5 bytes of signature (short, but still secure for this use)
-        String sig = Base64.getUrlEncoder().withoutPadding().encodeToString(sigBytes).substring(0, 8);
-
-        return nonce + "/" + expiry + "/" + sig;
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(sigBytes).substring(0, SIG_CHARS);
     }
 
     /**
@@ -73,13 +78,11 @@ public class RegisterTokenService {
 
         String payload = nonce + ":" + expiry;
 
-        Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(secret.getBytes(), "HmacSHA256"));
-        String expectedSig = Base64.getUrlEncoder().withoutPadding()
-                .encodeToString(mac.doFinal(payload.getBytes()))
-                .substring(0, 8);
-
-        return sig.equals(expectedSig);
+        // Constant-time compare: String.equals bails at the first differing
+        // char, which turns /user/testToken into a timing oracle for guessing
+        // the MAC byte by byte.
+        return java.security.MessageDigest.isEqual(
+                sig.getBytes(), sign(payload).getBytes());
     }
 
     /**

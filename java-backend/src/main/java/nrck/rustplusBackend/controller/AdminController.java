@@ -4,6 +4,7 @@ import nrck.rustplusBackend.model.ChatLog;
 import nrck.rustplusBackend.service.AccountDeletionService;
 import nrck.rustplusBackend.service.AdminService;
 import nrck.rustplusBackend.service.ChatLogService;
+import nrck.rustplusBackend.service.ConsoleService;
 import nrck.rustplusBackend.service.RustPlusService;
 import nrck.rustplusBackend.service.SessionService;
 import org.springframework.http.ResponseEntity;
@@ -26,14 +27,17 @@ public class AdminController {
     private final ChatLogService chatLogService;
     private final SessionService sessionService;
     private final AccountDeletionService accountDeletionService;
+    private final ConsoleService consoleService;
 
     public AdminController(AdminService adminService, RustPlusService rustPlusService, ChatLogService chatLogService,
-                           SessionService sessionService, AccountDeletionService accountDeletionService) {
+                           SessionService sessionService, AccountDeletionService accountDeletionService,
+                           ConsoleService consoleService) {
         this.adminService = adminService;
         this.rustPlusService = rustPlusService;
         this.chatLogService = chatLogService;
         this.sessionService = sessionService;
         this.accountDeletionService = accountDeletionService;
+        this.consoleService = consoleService;
     }
 
     @GetMapping("/overview")
@@ -49,6 +53,15 @@ public class AdminController {
     @GetMapping("/bm")
     public ResponseEntity<String> bm() {
         return adminService.bmStats();
+    }
+
+    // Live console tail of one service: backend (this process's own log ring),
+    // node (proxied from node-bot's control surface) or web (nginx logs tailed
+    // from the shared web_logs volume).
+    @GetMapping("/console/{source}")
+    public ResponseEntity<?> console(@PathVariable String source,
+                                     @RequestParam(required = false) Integer lines) {
+        return consoleService.console(source, lines);
     }
 
     // Live team roster from the node-bot's team poll (null while down/pending).

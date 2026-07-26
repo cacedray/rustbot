@@ -75,6 +75,42 @@ test("queue cap rejects with queue-full", async () => {
 	await q1;
 });
 
+test("background flood at its cap cannot starve interactive admission", async () => {
+	const now = fakeClock();
+	const limiter = new Limiter({ ratePerMin: 60, burst: 1, maxQueued: 2, now });
+	await limiter.acquire("background"); // burn the burst
+
+	// Fill background to ITS cap — further background is refused...
+	const b1 = limiter.acquire("background");
+	const b2 = limiter.acquire("background");
+	await assert.rejects(limiter.acquire("background"), (err) => err.code === "queue-full");
+
+	// ...but interactive still gets in (its own queue is empty) and drains first.
+	const fg = limiter.acquire("interactive");
+	assert.deepEqual(limiter.queuedCount(), { interactive: 1, background: 2 });
+
+	now.advance(1000);
+	limiter.pump();
+	await fg;
+	now.advance(1000);
+	limiter.pump();
+	await b1;
+	now.advance(1000);
+	limiter.pump();
+	await b2;
+});
+
+test("the interactive queue has its own cap too", async () => {
+	const now = fakeClock();
+	const limiter = new Limiter({ ratePerMin: 60, burst: 1, maxQueued: 1, now });
+	await limiter.acquire("interactive");
+	const queued = limiter.acquire("interactive");
+	await assert.rejects(limiter.acquire("interactive"), (err) => err.code === "queue-full");
+	now.advance(1000);
+	limiter.pump();
+	await queued;
+});
+
 test("token available but queue non-empty: new acquire cannot jump the line", async () => {
 	const now = fakeClock();
 	const limiter = new Limiter({ ratePerMin: 60, burst: 1, now });

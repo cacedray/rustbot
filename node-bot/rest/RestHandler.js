@@ -62,11 +62,19 @@ class RestHandler {
 		// it from inside the container, and it exposes counters only — nothing that
 		// names or controls a bot.
 		this.app.get("/healthz", (req, res) => {
+			// connected/down ride along so an external monitor can tell "900 of
+			// 1000 bots disconnected" from healthy — the bare bot count passed
+			// either way. `ok` itself stays liveness-only on purpose: the compose
+			// healthcheck must not restart-loop the process over a game server
+			// being down.
+			const health = this.botManager.health();
 			res.json({
 				ok: true,
 				uptimeSec: Math.floor(process.uptime()),
 				backendConnected: !!this.token,
-				bots: this.botManager.getStatus().length,
+				bots: health.bots,
+				connected: health.connected,
+				down: health.down,
 				fcmConnections: Object.keys(this.botManager.fcmConnections).length,
 			});
 		});
@@ -91,6 +99,15 @@ class RestHandler {
 				res.json(this.botManager.getRuntimeStats());
 			} catch (err) {
 				res.status(500).json({ error: "stats failed" });
+			}
+		});
+		// Console tail for the admin panel (proxied by the backend's
+		// /admin/console/node). Sits behind the control-key gate above.
+		this.app.get("/console", (req, res) => {
+			try {
+				res.json(require("../util/consoleBuffer.js").snapshot(req.query.lines));
+			} catch (err) {
+				res.status(500).json({ error: "console snapshot failed" });
 			}
 		});
 	}
@@ -317,6 +334,26 @@ class RestHandler {
 		);
 	}
 
+	// Persisted !watch list ({ itemId -> item name }) — vending-alert watches
+	// survive restarts/redeploys. Same contract as trackedPlayers.
+	getWatchedItems(botId) {
+		return this.tryData(
+			"GET",
+			"/bots/getWatchedItems?botId=" + botId,
+			undefined,
+			"getWatchedItems",
+		);
+	}
+
+	saveWatchedItems(botId, watchedItems) {
+		return this.tryBool(
+			"POST",
+			"/bots/setWatchedItems?botId=" + botId,
+			watchedItems || {},
+			"saveWatchedItems",
+		);
+	}
+
 	saveTrackedPlayers(botId, trackedPlayers) {
 		return this.tryBool(
 			"POST",
@@ -394,10 +431,18 @@ class RestHandler {
 	}
 
 	getBotIdbyServerIpAndUserId(bodyJson, userId) {
+		// Send the port when the FCM payload has one: two game servers on the
+		// same host used to route every alarm to whichever bot matched the ip
+		// first — the wrong team's chat. The backend keeps ip-only matching
+		// when the port is absent.
+		const portParam = bodyJson.port
+			? "&serverPort=" + encodeURIComponent(bodyJson.port)
+			: "";
 		return this.mustData(
 			"GET",
 			"/bots/getIdByServerAndUserId?serverIp=" +
 				encodeURIComponent(bodyJson.ip) +
+				portParam +
 				"&userId=" +
 				userId,
 			undefined,

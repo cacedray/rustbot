@@ -1,3 +1,7 @@
+// First require, before anything logs: the admin console viewer's tail starts
+// at line one of the process, not at whatever point the wiring got to.
+require("./util/consoleBuffer.js").install();
+
 const FCMListener = require("./fcm/FCMListener.js");
 const BotManager = require("./gm/BotManager.js");
 const RestHandler = require("./rest/RestHandler.js");

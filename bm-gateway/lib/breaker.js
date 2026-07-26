@@ -4,6 +4,20 @@
 // from node-bot/tracking/bmPoll.js (learned during the 2026-06 IP ban):
 // hammering a Cloudflare ban only prolongs it, so back off hard and globally.
 
+// Two trip modes:
+// - Ban-class kinds (ip-ban, auth, rate) open the breaker on ONE failure —
+//   hammering a ban/auth-block/429 only makes it worse.
+// - Transient kinds (net, http — one dropped socket, one routine BM 5xx) must
+//   repeat before they open it: TRANSIENT_TRIP_COUNT failures inside a sliding
+//   TRANSIENT_WINDOW_MS, with any success resetting the count. One hiccup used
+//   to blank ALL upstream traffic for minutes; now only a failure *pattern*
+//   does. While the breaker is already open (incl. a half-open probe), any
+//   transient failure re-opens immediately — a failed probe means the outage
+//   is still on.
+const TRANSIENT_KINDS = new Set(["net", "http"]);
+const TRANSIENT_TRIP_COUNT = 3; // failures needed inside the window to trip
+const TRANSIENT_WINDOW_MS = 60 * 1000;
+
 // Classify a failed upstream response into a backoff decision.
 // -> { kind, backoffMs, detail } — kind: "ip-ban" | "auth" | "rate" | "net" |
 // "http" | "notfound". backoffMs 0 means "an answer, not API trouble".
@@ -44,6 +58,7 @@ class Breaker {
 		this.state = null; // { kind, until, detail, since }
 		this.probing = false;
 		this.trips = 0;
+		this.transientFailures = []; // timestamps of recent net/http failures
 	}
 
 	// "closed"  -> call upstream normally
@@ -58,15 +73,37 @@ class Breaker {
 		return "probe";
 	}
 
+	// True while the breaker is hard-open right now (backoff window running, or
+	// permanently disabled). Unlike gate() it never claims the half-open probe
+	// slot, so the pipeline can re-check after a queue wait without stealing —
+	// or blocking — its own probe.
+	openNow() {
+		if (this.disabledReason) return true;
+		return !!this.state && this.now() < this.state.until;
+	}
+
 	onSuccess() {
 		if (this.state) console.log("[breaker] upstream healthy again — closing");
 		this.state = null;
 		this.probing = false;
+		this.transientFailures = []; // a success breaks any transient-failure streak
 	}
 
 	onFailure(classified) {
 		this.probing = false;
 		if (classified.backoffMs <= 0) return; // an answer (404), not trouble
+		// Transient failures against a CLOSED breaker only count toward the
+		// window; the trip below happens on the Nth inside it. With state set
+		// (open/half-open) they skip the count and re-open immediately.
+		if (TRANSIENT_KINDS.has(classified.kind) && !this.state) {
+			const t = this.now();
+			this.transientFailures.push(t);
+			while (this.transientFailures.length && this.transientFailures[0] <= t - TRANSIENT_WINDOW_MS) {
+				this.transientFailures.shift();
+			}
+			if (this.transientFailures.length < TRANSIENT_TRIP_COUNT) return;
+			this.transientFailures = [];
+		}
 		const until = this.now() + classified.backoffMs;
 		const changedKind = !this.state || this.state.kind !== classified.kind;
 		this.state = {
@@ -107,4 +144,4 @@ class Breaker {
 	}
 }
 
-module.exports = { Breaker, classifyUpstream };
+module.exports = { Breaker, classifyUpstream, TRANSIENT_TRIP_COUNT, TRANSIENT_WINDOW_MS };

@@ -95,8 +95,13 @@ class RustPlusBot {
 	chatMute = { active: false, rejects: 0, since: 0 };
 	// !watch: itemId -> itemName being watched, and the listing keys already announced
 	// (markerId|itemId). Checked each marker poll via diffWatchedListings.
+	// The watch list is persisted on the bot doc (loadWatchedItems /
+	// persistWatchedItems) so it survives restarts; watchSeen is not — a reload
+	// re-seeds current listings silently.
 	watchedItems = new Map();
 	watchSeen = new Set();
+	watchLoaded = false;
+	watchReloadTimer = null;
 	// !upkeep: monitor (device) ids already alerted as low so the poll doesn't spam;
 	// re-arms when upkeep climbs back above the threshold. See deviceMaintenance.
 	upkeepAlerted = new Set();
@@ -482,6 +487,7 @@ class RustPlusBot {
 		// responsible for recovering a connection.
 		this.playerTracker.start();
 		this.groupTracker.start();
+		this.loadWatchedItems(); // idempotent: no-ops once loaded (reconnects re-enter here)
 		this.startDeviceMaintenance();
 		this.startStatusPanel();
 
@@ -1296,6 +1302,11 @@ class RustPlusBot {
 		if (this.wipeCheckTimeout) {
 			clearTimeout(this.wipeCheckTimeout);
 			this.wipeCheckTimeout = null;
+		}
+
+		if (this.watchReloadTimer) {
+			clearTimeout(this.watchReloadTimer);
+			this.watchReloadTimer = null;
 		}
 
 		if (this.statusInterval) {
@@ -2347,6 +2358,56 @@ class RustPlusBot {
 		});
 	}
 
+	// Reload the persisted !watch list from the backend (same backend-token-race
+	// retry idiom as PlayerTracker.load — a container start pushes this bot
+	// before our backend login landed, so `undefined` means retry, never "empty").
+	// Merge-only: anything the team watched while the backend was unreachable
+	// wins over the stored snapshot.
+	loadWatchedItems(attempt = 0) {
+		if (this.stopped || this.watchLoaded) return;
+		this.botManager.getWatchedItems(this.botId).then((stored) => {
+			if (this.stopped || this.watchLoaded) return;
+			if (stored === undefined) {
+				const delay = attempt < 5 ? 20000 : 5 * 60 * 1000;
+				this.watchReloadTimer = setTimeout(
+					() => this.loadWatchedItems(attempt + 1),
+					delay,
+				);
+				return;
+			}
+			this.watchLoaded = true;
+			let restored = 0;
+			for (const [id, name] of Object.entries(stored || {})) {
+				// JSON object keys are strings; the in-memory map is keyed by the
+				// numeric item id diffWatchedListings compares against.
+				const itemId = Number(id);
+				if (!Number.isFinite(itemId) || this.watchedItems.has(itemId)) continue;
+				this.watchedItems.set(itemId, name);
+				restored++;
+			}
+			if (restored > 0) {
+				// Seed current listings as already-seen — a reload must alert on
+				// FUTURE listings, not re-announce everything on the map.
+				this.withMarkers((markers) => {
+					const { nextSeen } = diffWatchedListings(
+						markers,
+						new Set(this.watchedItems.keys()),
+						this.watchSeen,
+					);
+					this.watchSeen = nextSeen;
+				});
+				this.log.info(`restored ${restored} watched item(s) from backend`);
+			}
+		});
+	}
+
+	// Full-set replace on the bot doc, fire-and-forget (trackedPlayers contract).
+	persistWatchedItems() {
+		const stored = {};
+		for (const [id, name] of this.watchedItems) stored[String(id)] = name;
+		this.botManager.saveWatchedItems(this.botId, stored);
+	}
+
 	// !watch "<item>" — alert team chat when the item gets newly listed / restocked in
 	// any vending machine. Seeds current listings as already-seen so only future ones
 	// alert. !unwatch / !watchlist manage it.
@@ -2366,6 +2427,7 @@ class RustPlusBot {
 			return;
 		}
 		this.watchedItems.set(itemId, itemName);
+		this.persistWatchedItems();
 		// Seed current listings so we only alert on new/restocked ones from here.
 		this.withMarkers((markers) => {
 			const { nextSeen } = diffWatchedListings(markers, new Set([itemId]), new Set());
@@ -2385,6 +2447,7 @@ class RustPlusBot {
 		for (const [id, name] of this.watchedItems) {
 			if (name.toLowerCase() === q || name.toLowerCase().includes(q)) {
 				this.watchedItems.delete(id);
+				this.persistWatchedItems();
 				this.sendTeamMessage("Stopped watching " + name + ".");
 				return;
 			}

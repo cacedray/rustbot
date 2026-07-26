@@ -19,6 +19,9 @@ public class RegisterToken {
     @Id
     String id;
 
+    // existsByToken runs on every registration attempt and every /user/testToken
+    // — unindexed it was a collection scan of the spent-code ledger.
+    @Indexed
     String token;
 
     @Indexed(expireAfter = "0")

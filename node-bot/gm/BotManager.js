@@ -154,6 +154,15 @@ class BotManager {
 		this.rest.saveTrackedPlayers(botId, trackedPlayers);
 	}
 
+	// Persisted !watch list — same backend proxy contract.
+	getWatchedItems(botId) {
+		return this.rest.getWatchedItems(botId);
+	}
+
+	saveWatchedItems(botId, watchedItems) {
+		this.rest.saveWatchedItems(botId, watchedItems);
+	}
+
 	// Persisted map groups (dashboard "add group") — same backend proxy contract.
 	getTrackedGroups(botId) {
 		return this.rest.getTrackedGroups(botId);
@@ -746,8 +755,8 @@ class BotManager {
 			.then((botId) => {
 				if (!botId) {
 					log.warn(
-						`${kind} DROPPED: no bot of user ${userId} matches ip ${bodyJson.ip} ` +
-							`(backend lookup is by ip only - missing bot doc, or the doc holds a different ip)`,
+						`${kind} DROPPED: no bot of user ${userId} matches ${bodyJson.ip}:${bodyJson.port ?? "?"} ` +
+							`(missing bot doc, or the doc holds a different ip/port)`,
 					);
 					return null;
 				}

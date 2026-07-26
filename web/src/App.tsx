@@ -5,6 +5,7 @@ import Dashboard from './pages/Dashboard';
 import Docs from './pages/Docs';
 import Admin from './pages/Admin';
 import AdminBotLog from './pages/AdminBotLog';
+import AdminConsole from './pages/AdminConsole';
 import ServerDashboard from './pages/ServerDashboard';
 import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -65,6 +66,15 @@ const App: React.FC = () => {
             element={
               <ProtectedRoute>
                 <AdminBotLog />
+              </ProtectedRoute>
+            }
+          />
+          {/* Live service consoles (backend / node-bot / web), below /admin. */}
+          <Route
+            path="/admin/console"
+            element={
+              <ProtectedRoute>
+                <AdminConsole />
               </ProtectedRoute>
             }
           />

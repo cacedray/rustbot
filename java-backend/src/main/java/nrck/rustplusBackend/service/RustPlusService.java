@@ -52,6 +52,7 @@ public class RustPlusService {
     private final CacheService cacheService;
     private final ChatLogRepository chatLogRepository;
     private final RestoreExecutor restoreExecutor;
+    private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
 
     /**
      * Ceiling on bots per user. Nothing capped this before, and a bot is not
@@ -63,7 +64,7 @@ public class RustPlusService {
     @Value("${app.max-bots-per-user:10}")
     private int maxBotsPerUser;
 
-    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService, ChatLogRepository chatLogRepository, RestoreExecutor restoreExecutor) {
+    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService, ChatLogRepository chatLogRepository, RestoreExecutor restoreExecutor, org.springframework.data.mongodb.core.MongoTemplate mongoTemplate) {
         this.botConfig = botConfig;
         this.restTemplate = restTemplate;
         this.botRepository = botRepository;
@@ -72,6 +73,23 @@ public class RustPlusService {
         this.cacheService = cacheService;
         this.chatLogRepository = chatLogRepository;
         this.restoreExecutor = restoreExecutor;
+        this.mongoTemplate = mongoTemplate;
+    }
+
+    /**
+     * Targeted {@code $set} of one field on a bot document. The node-pushed
+     * heartbeat endpoints (tracked players, wipe state, hibernation clock,
+     * teamtimes, groups, server name) used to read-modify-{@code save()} the
+     * WHOLE document — a heartbeat landing during a user's own edit (say,
+     * !adddevice) silently reverted that edit wholesale. A field-scoped update
+     * cannot clobber anything but its own field.
+     */
+    private void setBotField(String botId, String field, Object value) {
+        mongoTemplate.updateFirst(
+                org.springframework.data.mongodb.core.query.Query.query(
+                        org.springframework.data.mongodb.core.query.Criteria.where("_id").is(botId)),
+                new org.springframework.data.mongodb.core.query.Update().set(field, value),
+                RustPlusBot.class);
     }
 
     /**
@@ -408,10 +426,14 @@ public class RustPlusService {
     }
 
     private List<String> getAddedUsers(RustPlusBot rustPlusBot) {
+        // One $in query instead of a findById per shared user — this runs per
+        // bot per status fan-out, so the N+1 multiplied into every push.
         List<String> addedUserNames = new ArrayList<>();
-        rustPlusBot.getAllowedUsers().forEach(userId -> {
-            userRepository.findById(userId).ifPresent(user -> {addedUserNames.add(user.getUsername());});
-        });
+        if (rustPlusBot.getAllowedUsers() == null || rustPlusBot.getAllowedUsers().isEmpty()) {
+            return addedUserNames;
+        }
+        userRepository.findAllById(rustPlusBot.getAllowedUsers())
+                .forEach(user -> addedUserNames.add(user.getUsername()));
         return addedUserNames;
     }
 
@@ -431,19 +453,15 @@ public class RustPlusService {
     }
 
     public ResponseEntity<UserListResponse> getUserIdsForBot(Authentication authentication, String botId) {
-        UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
-
-        return botRepository.findById(botId).map(bot -> {
-            if (!bot.getOwnerId().equals(usrDetails.usrId())) {
-                return ResponseEntity.status(HttpStatus.FORBIDDEN).<UserListResponse>build();
-            }
+        // One status for "no such bot" AND "not the owner" — answering 404 for
+        // one and 403 for the other let any logged-in user probe which bot ids
+        // exist. 403-for-both matches every other bot-scoped endpoint.
+        return isBotOwner(authentication, botId).map(bot -> {
             UserListResponse response = new UserListResponse();
-            bot.getAllowedUsers().forEach(userId -> {
-                userRepository.findById(userId)
-                        .ifPresent(user -> response.addUser(new UserResponse(user.getUsername(), user.getId())));
-            });
+            userRepository.findAllById(bot.getAllowedUsers()).forEach(user ->
+                    response.addUser(new UserResponse(user.getUsername(), user.getId())));
             return ResponseEntity.ok(response);
-        }).orElseGet(() -> ResponseEntity.notFound().build());
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     public ResponseEntity<String> addDevice(Authentication authentication, String botId, RustDevice device) {
@@ -491,8 +509,7 @@ public class RustPlusService {
     // owns the values and pushes them after every baseline/wipe.
     public ResponseEntity<String> setWipeState(Authentication authentication, String botId, HashMap<String, String> wipeState) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
-            bot.setWipeState(wipeState == null ? new HashMap<>() : wipeState);
-            botRepository.save(bot);
+            setBotField(botId, "wipeState", wipeState == null ? new HashMap<>() : wipeState);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -508,8 +525,7 @@ public class RustPlusService {
     // group logic and pushes the whole map on every change.
     public ResponseEntity<String> setDeviceGroups(Authentication authentication, String botId, HashMap<String, DeviceGroup> deviceGroups) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
-            bot.setDeviceGroups(deviceGroups == null ? new HashMap<>() : deviceGroups);
-            botRepository.save(bot);
+            setBotField(botId, "deviceGroups", deviceGroups == null ? new HashMap<>() : deviceGroups);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -525,8 +541,7 @@ public class RustPlusService {
     // the setting survives its restarts (it rides back on the /bots/start payload).
     public ResponseEntity<String> setTeamTimes(Authentication authentication, String botId, boolean enabled) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
-            bot.setTeamTimesEnabled(enabled);
-            botRepository.save(bot);
+            setBotField(botId, "teamTimesEnabled", enabled);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -536,8 +551,7 @@ public class RustPlusService {
     // node-bot redeploy resumes the 24h countdown instead of restarting it.
     public ResponseEntity<String> setLastTeamOnline(Authentication authentication, String botId, long at) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
-            bot.setLastTeamOnlineAt(at);
-            botRepository.save(bot);
+            setBotField(botId, "lastTeamOnlineAt", at);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -546,8 +560,23 @@ public class RustPlusService {
     // tracker owns the list and pushes the whole map on every change.
     public ResponseEntity<String> setTrackedPlayers(Authentication authentication, String botId, HashMap<String, String> trackedPlayers) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
-            bot.setTrackedPlayers(trackedPlayers == null ? new HashMap<>() : trackedPlayers);
-            botRepository.save(bot);
+            setBotField(botId, "trackedPlayers", trackedPlayers == null ? new HashMap<>() : trackedPlayers);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    public ResponseEntity<?> getWatchedItems(Authentication authentication, String botId) {
+        return botForServiceOrAccess(authentication, botId)
+                .map(bot -> ResponseEntity.ok(
+                        bot.getWatchedItems() == null ? new HashMap<String, String>() : bot.getWatchedItems()))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    // Full-set replace (trackedPlayers contract): the node-bot owns the !watch
+    // logic and pushes the whole map on every change.
+    public ResponseEntity<String> setWatchedItems(Authentication authentication, String botId, HashMap<String, String> watchedItems) {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
+            setBotField(botId, "watchedItems", watchedItems == null ? new HashMap<>() : watchedItems);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -563,8 +592,7 @@ public class RustPlusService {
     // the map-group logic and pushes the whole map on every change.
     public ResponseEntity<String> setTrackedGroups(Authentication authentication, String botId, HashMap<String, TrackedGroup> trackedGroups) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
-            bot.setTrackedGroups(trackedGroups == null ? new HashMap<>() : trackedGroups);
-            botRepository.save(bot);
+            setBotField(botId, "trackedGroups", trackedGroups == null ? new HashMap<>() : trackedGroups);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -771,8 +799,7 @@ public class RustPlusService {
 
     public ResponseEntity<?> updateServerName(Authentication authentication, String botId, String serverName) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
-            bot.updateServername(serverName);
-            botRepository.save(bot);
+            setBotField(botId, "name", serverName);
             webSocketUpdate();
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
@@ -780,13 +807,20 @@ public class RustPlusService {
 
     // FCM routing (alarm/pairing -> which bot): resolves ARBITRARY users' bots, so
     // only the node-bot's service account may call it.
-    public ResponseEntity<?> getIdByServerIpAndUserId(Authentication authentication, String serverIp, String userId) {
+    public ResponseEntity<?> getIdByServerIpAndUserId(Authentication authentication, String serverIp,
+                                                      String serverPort, String userId) {
         if (!isServiceAccount((UsrDetails) authentication.getPrincipal())) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         return userRepository.findById(userId).map(user -> {
+            // Match ip AND port when the caller has one: two servers on the same
+            // host (common with rented instances) used to route every raid alarm
+            // to whichever bot happened to sort first — the wrong team's chat.
+            // Port-less callers keep the old ip-only behavior.
             String botId = accessibleBots(userId).stream()
                     .filter(bot -> bot.getIp().equals(serverIp))
+                    .filter(bot -> serverPort == null || serverPort.isBlank()
+                            || serverPort.equals(bot.getPort()))
                     .map(RustPlusBot::getId)
                     .findFirst()
                     .orElse(null);

@@ -3,6 +3,12 @@
 // before "background" (roster refresh ticks). The budget is the hard guarantee
 // this host can never again produce ban-class traffic — whatever the rest of
 // the stack does, at most BM_MAX_RPM requests/min leave for BattleMetrics.
+//
+// Admission is capped PER CLASS (maxQueued each), not by one shared cap: a
+// background flood filling its own queue used to make the gateway refuse
+// interactive requests too. Now background load can never starve interactive
+// admission — the worst it does is slow it (grants still drain interactive
+// first).
 
 const PRIORITIES = ["interactive", "background"];
 
@@ -56,6 +62,7 @@ class Limiter {
 
 	// Resolve when a token is granted. Rejects with QueueTimeoutError /
 	// QueueFullError so callers can answer 504/503 instead of hanging.
+	// maxQueued caps THIS priority's queue only (see header).
 	acquire(priority = "background") {
 		if (!PRIORITIES.includes(priority)) priority = "background";
 		this._refill();
@@ -63,7 +70,7 @@ class Limiter {
 			this.tokens -= 1;
 			return Promise.resolve();
 		}
-		if (this._queuedTotal() >= this.maxQueued) {
+		if (this.queues[priority].length >= this.maxQueued) {
 			return Promise.reject(new QueueFullError());
 		}
 		return new Promise((resolve, reject) => {

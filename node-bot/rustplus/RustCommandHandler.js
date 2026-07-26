@@ -100,7 +100,11 @@ class RustCommandHandler {
 		const baseCommand = parts[0].toLowerCase();
 		const args = parts.slice(1);
 
-		const commands = {
+		// Built ONCE per handler instance: this ~40-entry closure table used to
+		// be constructed for every team-chat line, command or not. Handlers that
+		// need the message's sender take it as a second parameter instead of
+		// capturing it.
+		const commands = this.commands ?? (this.commands = {
 			"!pop": (args) => {
 				this.rustplus.getInfo((message) => {
 					this.rustBot.sendTeamMessage(
@@ -181,7 +185,7 @@ class RustCommandHandler {
 			},
 			// Track groups — the dashboard's "tracked teams", managed from chat.
 			// !tgnew places at the SENDER's position (or a named grid cell).
-			"!tgnew": (args) => {
+			"!tgnew": (args, sender) => {
 				this.rustBot.createTrackGroup(args, sender);
 			},
 			"!tgadd": (args) => {
@@ -265,9 +269,9 @@ class RustCommandHandler {
 				);
 				this.rustBot.sendTeamMessage(`!bind ${this.rustBot.serverName}`);
 			},
-		};
+		});
 
-		commands[baseCommand]?.(args.join(" "));
+		commands[baseCommand]?.(args.join(" "), sender);
 	}
 
 	// convertTime lived here and hardcoded "24 in-game hours = 60 real minutes"

@@ -198,6 +198,17 @@ public class BotController {
         return rustplusService.setTrackedPlayers(authentication, botId, trackedPlayers);
     }
 
+    // Persisted !watch list — same proxy contract as trackedPlayers.
+    @GetMapping("/getWatchedItems")
+    public ResponseEntity<?> getWatchedItems(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.getWatchedItems(authentication, botId);
+    }
+
+    @PostMapping("/setWatchedItems")
+    public ResponseEntity<?> setWatchedItems(Authentication authentication, @RequestParam String botId, @RequestBody java.util.HashMap<String, String> watchedItems) {
+        return rustplusService.setWatchedItems(authentication, botId, watchedItems);
+    }
+
     @GetMapping("/getTrackedGroups")
     public ResponseEntity<?> getTrackedGroups(Authentication authentication, @RequestParam String botId) {
         return rustplusService.getTrackedGroups(authentication, botId);
@@ -233,8 +244,10 @@ public class BotController {
     }
 
     @GetMapping("/getIdByServerAndUserId")
-    public ResponseEntity<?> getIdByServerIpAndUserId(Authentication authentication, @RequestParam String serverIp, @RequestParam String userId) {
-        return rustplusService.getIdByServerIpAndUserId(authentication, serverIp, userId);
+    public ResponseEntity<?> getIdByServerIpAndUserId(Authentication authentication, @RequestParam String serverIp,
+                                                      @RequestParam(required = false) String serverPort,
+                                                      @RequestParam String userId) {
+        return rustplusService.getIdByServerIpAndUserId(authentication, serverIp, serverPort, userId);
     }
 
     @PostMapping("/addDiscordChannel")

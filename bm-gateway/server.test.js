@@ -13,6 +13,8 @@ const { buildApp } = require("./server.js");
 
 function makeStack({ disabledReason = null, bmResponder } = {}) {
 	const calls = [];
+	// GET-only: the sole POST route (/v1/players/match) was removed as an
+	// unused budget drain.
 	const bmClient = {
 		get: async (path, params) => {
 			calls.push({ method: "GET", path, params });
@@ -27,18 +29,6 @@ function makeStack({ disabledReason = null, bmResponder } = {}) {
 						bodyText: "",
 						retryAfter: null,
 					};
-		},
-		post: async (path, body) => {
-			calls.push({ method: "POST", path, body });
-			return {
-				ok: true,
-				status: 200,
-				ms: 5,
-				path,
-				bodyJson: { data: [] },
-				bodyText: "",
-				retryAfter: null,
-			};
 		},
 	};
 	const limiter = new Limiter({ ratePerMin: 6000, burst: 100 });
@@ -152,30 +142,59 @@ test("Cloudflare 1006 opens the breaker globally; next call is blocked without u
 	assert.equal(stats.counters.player.blocked, 1);
 });
 
-test("player match validates steamId and caches by it", async (t) => {
-	const { app, calls } = makeStack();
+test("repeat 404 for the same id is served from the negative cache", async (t) => {
+	const { app, calls } = makeStack({
+		bmResponder: (path) => ({
+			ok: false,
+			status: 404,
+			ms: 3,
+			path,
+			bodyJson: null,
+			bodyText: "not found",
+			retryAfter: null,
+		}),
+	});
 	const base = await listen(t, app);
 
-	const bad = await fetch(`${base}/v1/players/match`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ steamId: "12345" }),
-	});
-	assert.equal(bad.status, 400);
+	// Garbage id hammered twice: same 404 both times, ONE upstream call.
+	const r1 = await fetch(`${base}/v1/players/123`);
+	assert.equal(r1.status, 404);
+	assert.deepEqual(await r1.json(), { error: "notfound" });
+	const r2 = await fetch(`${base}/v1/players/123`);
+	assert.equal(r2.status, 404);
+	assert.deepEqual(await r2.json(), { error: "notfound" });
+	assert.equal(calls.length, 1);
 
-	const good = { steamId: "76561198000001001" };
-	const r1 = await fetch(`${base}/v1/players/match`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(good),
+	const stats = await (await fetch(`${base}/stats`)).json();
+	assert.equal(stats.counters.player.upstreamTotal, 1);
+	assert.equal(stats.counters.player.cacheHits, 1);
+});
+
+test("a single 5xx answers 503 without tripping the global breaker", async (t) => {
+	let failNext = true;
+	const { app, calls, breaker } = makeStack({
+		bmResponder: (path) => {
+			if (failNext) {
+				failNext = false;
+				return { ok: false, status: 500, ms: 3, path, bodyJson: null, bodyText: "oops", retryAfter: null };
+			}
+			return { ok: true, status: 200, ms: 3, path, bodyJson: { data: [] }, bodyText: "", retryAfter: null };
+		},
 	});
-	assert.equal(r1.status, 200);
-	await fetch(`${base}/v1/players/match`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(good),
-	});
-	assert.equal(calls.length, 1); // second hit served from cache
+	const base = await listen(t, app);
+
+	const first = await fetch(`${base}/v1/servers/42`);
+	assert.equal(first.status, 503);
+	const body = await first.json();
+	assert.equal(body.blocked, false);
+	assert.equal(body.error, "upstream");
+	assert.equal(body.kind, "http");
+	assert.equal(breaker.gate(), "closed");
+
+	// The next request still goes upstream — no minutes-long global blank.
+	const second = await fetch(`${base}/v1/servers/43`);
+	assert.equal(second.status, 200);
+	assert.equal(calls.length, 2);
 });
 
 test("param validation rejects junk", async (t) => {
@@ -184,22 +203,31 @@ test("param validation rejects junk", async (t) => {
 
 	assert.equal((await fetch(`${base}/v1/servers/notanid`)).status, 400);
 	assert.equal((await fetch(`${base}/v1/servers/search`)).status, 400);
-	assert.equal((await fetch(`${base}/v1/players/search`)).status, 400);
-	assert.equal((await fetch(`${base}/v1/players/search?q=x&serverId=abc`)).status, 400);
 	assert.equal(calls.length, 0);
+});
+
+test("removed player search/match endpoints stay gone (unused budget drains)", async (t) => {
+	const { app, calls } = makeStack();
+	const base = await listen(t, app);
+
+	// "search" now falls into /v1/players/:id validation; match has no route.
+	assert.equal((await fetch(`${base}/v1/players/search?q=rosie`)).status, 400);
+	const match = await fetch(`${base}/v1/players/match`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ steamId: "76561198000001001" }),
+	});
+	assert.equal(match.status, 404);
+	assert.equal(calls.length, 0); // neither ever reaches upstream
 });
 
 test("search scoping params reach the upstream call", async (t) => {
 	const { app, calls } = makeStack();
 	const base = await listen(t, app);
 
-	await fetch(`${base}/v1/players/search?q=rosie&serverId=27286944&pageSize=50`);
-	assert.equal(calls[0].path, "/players");
-	assert.equal(calls[0].params["filter[search]"], "rosie");
-	assert.equal(calls[0].params["filter[servers]"], "27286944");
-	assert.equal(calls[0].params["page[size]"], 50);
-
-	await fetch(`${base}/v1/servers/search?q=Rusticated%20US%202x`);
-	assert.equal(calls[1].path, "/servers");
-	assert.equal(calls[1].params["filter[game]"], "rust");
+	await fetch(`${base}/v1/servers/search?q=Rusticated%20US%202x&pageSize=10`);
+	assert.equal(calls[0].path, "/servers");
+	assert.equal(calls[0].params["filter[search]"], "Rusticated US 2x");
+	assert.equal(calls[0].params["filter[game]"], "rust");
+	assert.equal(calls[0].params["page[size]"], 10);
 });

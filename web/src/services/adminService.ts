@@ -1,4 +1,5 @@
 import { TOKEN } from "../types";
+import { noteAuthResponse } from "./session";
 
 // Admin panel API (backend /admin/**, gated to the "admin" authority).
 // The backend aggregates Mongo state and proxies the node-bot runtime stats
@@ -14,7 +15,7 @@ const authedFetch = (path: string, token: TOKEN, init: RequestInit = {}) =>
       Authorization: `Bearer ${token ?? ""}`,
       ...init.headers,
     },
-  });
+  }).then(noteAuthResponse);
 
 export interface AdminBot {
   id: string;
@@ -164,6 +165,29 @@ export interface TeamSnapshot {
 
 export const getAdminBotTeam = (botId: string, token: TOKEN) =>
   getJson<TeamSnapshot | null>(`/admin/bots/${botId}/team`, token);
+
+// Live console tail of one service. "backend" is the Spring process's own log
+// ring, "node" is proxied from node-bot's control surface, "web" is the nginx
+// access+error tail from the shared web_logs volume. counts for backend/node
+// are cumulative since process start; for web they cover the visible tail only.
+export type ConsoleSource = "backend" | "node" | "web";
+
+export interface ConsoleLine {
+  ts: number;
+  level: string; // error | warn | info | debug (+ nginx's crit/notice/...)
+  text: string;
+}
+
+export interface ConsoleSnapshot {
+  available: boolean;
+  source: string;
+  lines?: ConsoleLine[];
+  counts?: { error: number; warn: number };
+  note?: string;
+}
+
+export const getAdminConsole = (source: ConsoleSource, token: TOKEN, lines = 300) =>
+  getJson<ConsoleSnapshot>(`/admin/console/${source}?lines=${lines}`, token);
 
 // Admin kill switch / restart for any bot (not just owned ones).
 export const adminToggleBot = async (

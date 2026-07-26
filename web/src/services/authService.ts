@@ -2,7 +2,13 @@ import { LoginApiResult } from "../types";
 
 const BASE_URL = "/api/auth";
 
-export const loginApi = async (username: string, password: string): Promise<LoginApiResult | null> => {
+// "badcreds" / "locked" are distinguished from null (server unreachable /
+// server error) so the form can say the right thing — every failure used to
+// collapse into null and read as "wrong password", even when the backend was
+// simply down.
+export type LoginApiOutcome = LoginApiResult | "badcreds" | "locked" | null;
+
+export const loginApi = async (username: string, password: string): Promise<LoginApiOutcome> => {
   try {
     const res = await fetch(`${BASE_URL}/login`, {
       method: "POST",
@@ -10,6 +16,9 @@ export const loginApi = async (username: string, password: string): Promise<Logi
       body: JSON.stringify({ username, password }),
     });
 
+    if (res.status === 401 || res.status === 400) return "badcreds";
+    // The per-account lockout (10 wrong passwords / 15 min) answers 429.
+    if (res.status === 429) return "locked";
     if (!res.ok) {
       return null;
     }

@@ -2,12 +2,16 @@ FROM node:20
 
 WORKDIR /app
 
+# npm ci = reproducible installs from the committed lockfile (npm install could
+# silently drift versions between builds).
 COPY package*.json ./
-RUN npm install
+RUN npm ci --omit=dev
 
 COPY . .
 
 # Internal REST port (compose network only — never publish to the host).
 EXPOSE 3000
 
-CMD ["npm", "run", "start"]
+# node directly as PID 1 so docker stop's SIGTERM reaches the process instead
+# of dying inside an npm wrapper after the grace period.
+CMD ["node", "./index.js"]

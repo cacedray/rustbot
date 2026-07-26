@@ -64,9 +64,9 @@ sequenceDiagram
     participant BM as BattleMetrics
 
     P->>B: !track "name"
-    B->>G: GET /v1/players/search?q=name&serverId=…
-    Note over G: cache miss → breaker closed?<br/>→ budget token (interactive queue)
-    G->>BM: GET /players?filter[search]=…
+    B->>G: GET /v1/servers/{id}/roster
+    Note over G: cache miss → breaker closed?<br/>→ budget token (interactive queue)<br/>(/v1/players/search + /match were removed as unused budget drains)
+    G->>BM: GET current player roster
     BM-->>G: candidates
     G-->>B: candidates (cached 60 s)
     B->>G: GET /v1/players/{id}?include=server (top candidates)

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { loginApi, logoutApi, registerApi } from "../services/authService";
 import { closeWebSocket } from "../backendConnection/websocket";
+import { SESSION_EXPIRED_EVENT } from "../services/session";
 import { BotData, TOKEN } from "../types";
 
 type AuthResult = {
@@ -64,14 +65,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (userName: string, password: string): Promise<AuthResult> => {
     const logResult = await loginApi(userName, password);
-    if (logResult) {
-      adoptSession({ ...logResult, username: logResult.username ?? userName });
-      return { success: true, error: "" };
-    } else if (logResult === null) {
-      return { success: false, error: "api" };
-    } else {
-      return { success: false, error: "pw" };
-    }
+    if (logResult === "badcreds") return { success: false, error: "pw" };
+    if (logResult === "locked") return { success: false, error: "locked" };
+    if (logResult === null) return { success: false, error: "api" };
+    adoptSession({ ...logResult, username: logResult.username ?? userName });
+    return { success: true, error: "" };
   };
 
   const register = async (userName: string, password: string, authCode: string) => {
@@ -141,6 +139,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     setRestoring(false);
 
+  }, []);
+
+  // Any service call answering 401 means this token is dead (expired, revoked,
+  // account disabled). Drop the local session so ProtectedRoute lands the user
+  // on the login page — before this the app just sat on a spinner forever.
+  // No logout() here: a revoke call with a dead token could only ever 401 again.
+  useEffect(() => {
+    const onExpired = () => clearLocalSession();
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, []);
 
   const isSystemAdmin = permissions.includes(SYSTEM_ADMIN_PERMISSION);

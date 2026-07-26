@@ -69,15 +69,21 @@ class GroupTracker {
 				this.rustbot.botId,
 			);
 			if (stored === undefined) {
+				// Same never-give-up policy as PlayerTracker.load: a longer backend
+				// outage must degrade to "loads late", not "empty for the process
+				// lifetime + the next persist() wipes the stored copy".
 				if (attempt < 5) {
 					this.reloadTimer = setTimeout(() => this.load(attempt + 1), 20000);
 				} else {
-					this.log.warn("group reload gave up (backend unreachable)");
+					this.log.warn("group reload still failing - next attempt in 5min");
+					this.reloadTimer = setTimeout(() => this.load(attempt + 1), 5 * 60 * 1000);
 				}
 				return;
 			}
 			const entries = deserializeGroups(stored);
 			for (const e of entries) {
+				// A late reload must not clobber groups created/edited meanwhile.
+				if (this.groups.has(e.name)) continue;
 				const members = new Map();
 				for (const m of e.members) {
 					members.set(m.id, { name: m.name || m.id, online: false });

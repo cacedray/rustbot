@@ -138,9 +138,27 @@ public class DashboardStreamService {
         return subscribersByBot.getOrDefault(botId, Set.of());
     }
 
+    // Access was checked ONLY at subscribe time, so revoking a user's share (or
+    // disabling the account) left an already-open live view streaming that
+    // team's positions until the tab closed. Re-verify each subscriber against
+    // the database every ~30s; the check reads the same repositories subscribe
+    // does, so cost is a handful of indexed reads per open dashboard.
+    static final int ACCESS_RECHECK_TICKS = 15;
+    private int tickCount = 0;
+
     private void tick() {
+        boolean recheckAccess = ++tickCount % ACCESS_RECHECK_TICKS == 0;
         for (Map.Entry<String, Set<WebSocketSession>> e : subscribersByBot.entrySet()) {
+            if (recheckAccess) {
+                e.getValue().removeIf(session -> {
+                    String username = (String) session.getAttributes().get("user");
+                    return username == null || !hasDashboardAccess(username, e.getKey());
+                });
+            }
             if (!e.getValue().isEmpty()) pushSnapshot(e.getKey(), e.getValue());
+        }
+        if (recheckAccess) {
+            subscribersByBot.entrySet().removeIf(entry -> entry.getValue().isEmpty());
         }
     }
 

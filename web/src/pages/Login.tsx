@@ -137,10 +137,18 @@ const Login: React.FC = () => {
     if (loginResult.success) {
       navigate('/dashboard', { replace: true });
     } else {
+      // 'pw' / 'locked' / 'api' are AuthContext's internal codes — a wrong
+      // password used to literally display the string "pw", and an unreachable
+      // server showed "wrong password", sending people off to reset
+      // credentials that were fine.
       setError(
-        loginResult.error === 'api'
+        loginResult.error === 'pw'
           ? 'Wrong username or password.'
-          : loginResult.error,
+          : loginResult.error === 'locked'
+            ? 'Too many attempts — this account is locked for a few minutes.'
+            : loginResult.error === 'api'
+              ? 'Could not reach the server — try again in a moment.'
+              : loginResult.error || 'Sign-in failed.',
       );
     }
   };

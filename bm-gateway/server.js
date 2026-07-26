@@ -2,9 +2,12 @@
 // endpoint family / cache key / TTL / priority, hand off to the pipeline, and
 // pass the BattleMetrics JSON body through verbatim (callers keep parsing the
 // shapes they already know). Errors come back as:
-//   503 { blocked:true, kind, until, detail }   breaker open (ban/auth/rate/net/disabled)
+//   503 { blocked:true, kind, until, detail }        breaker open (ban/auth/rate/net/disabled)
+//   503 { blocked:false, error:"upstream", kind, detail }  one-off upstream failure,
+//                                               breaker still closed — retrying is fine
 //   504 { error:"queue-timeout" | ... }         budget congestion
-//   404 { error:"notfound" }                    upstream 404 (an answer, not trouble)
+//   404 { error:"notfound" }                    upstream 404 (an answer, not trouble —
+//                                               negative-cached briefly by the pipeline)
 
 const express = require("express");
 const { GatewayError } = require("./lib/pipeline.js");
@@ -19,15 +22,14 @@ const TTL = {
 	server: 5 * 60 * 1000,
 	serverSearch: 60 * 1000,
 	player: 30 * 1000,
-	playerSearch: 60 * 1000,
-	playerMatch: 10 * 60 * 1000,
 };
 
 const NUMERIC_ID = /^\d{1,20}$/;
 
 function buildApp({ pipeline, limiter, breaker, cache, ledger, config }) {
 	const app = express();
-	app.use(express.json());
+	// (No body parser: the only POST route, /v1/players/match, went with the
+	// search/match removal — every remaining route is a GET.)
 
 	const respond = (res, promise) =>
 		promise
@@ -116,31 +118,13 @@ function buildApp({ pipeline, limiter, breaker, cache, ledger, config }) {
 		);
 	});
 
-	// Name search, optionally scoped to one server. Registered BEFORE
-	// /v1/players/:id so "search" isn't captured as a player id.
-	app.get("/v1/players/search", (req, res) => {
-		const q = (req.query.q || "").toString().trim();
-		if (!q) return res.status(400).json({ error: "q required" });
-		const serverId = (req.query.serverId || "").toString();
-		if (serverId && !NUMERIC_ID.test(serverId)) {
-			return res.status(400).json({ error: "bad server id" });
-		}
-		const pageSize = Math.min(Number(req.query.pageSize) || 50, 100);
-		const params = { "filter[search]": q, "page[size]": pageSize };
-		if (serverId) params["filter[servers]"] = serverId;
-		respond(
-			res,
-			pipeline.request({
-				family: "player-search",
-				cacheKey: `player-search:${q}:${serverId}:${pageSize}`,
-				ttlMs: TTL.playerSearch,
-				priority: "interactive",
-				call: (bm) => bm.get("/players", params),
-			}),
-		);
-	});
-
 	// Player profile; ?include=server adds per-server meta (serverStat).
+	// /v1/players/search and POST /v1/players/match used to live here too —
+	// removed 2026-07 as unused budget drains: no caller anywhere in the
+	// monorepo (node-bot resolves names against the roster and never had a
+	// working match path — the token owns no servers), and each hit cost real
+	// upstream budget. GET /v1/players/search now falls into :id validation
+	// (400), match answers express's 404.
 	app.get("/v1/players/:id", (req, res) => {
 		const { id } = req.params;
 		if (!NUMERIC_ID.test(id)) return res.status(400).json({ error: "bad player id" });
@@ -153,29 +137,6 @@ function buildApp({ pipeline, limiter, breaker, cache, ledger, config }) {
 				ttlMs: TTL.player,
 				priority: "interactive",
 				call: (bm) => bm.get(`/players/${id}`, includeServer ? { include: "server" } : {}),
-			}),
-		);
-	});
-
-	// Steam ID -> BM player (only works for servers the token's org administrates).
-	app.post("/v1/players/match", (req, res) => {
-		const steamId = (req.body && req.body.steamId ? req.body.steamId : "").toString().trim();
-		if (!/^7656119\d{10}$/.test(steamId)) {
-			return res.status(400).json({ error: "bad steamId" });
-		}
-		respond(
-			res,
-			pipeline.request({
-				family: "player-match",
-				cacheKey: `player-match:${steamId}`,
-				ttlMs: TTL.playerMatch,
-				priority: "interactive",
-				call: (bm) =>
-					bm.post("/players/match", {
-						data: [
-							{ type: "identifier", attributes: { type: "steamID", identifier: steamId } },
-						],
-					}),
 			}),
 		);
 	});

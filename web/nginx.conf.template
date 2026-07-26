@@ -25,6 +25,17 @@ map $http_x_forwarded_proto $client_proto {
 server {
     listen 5173;
 
+    # Admin console viewer: mirror this server's logs onto the shared web_logs
+    # volume so the backend can tail them (GET /admin/console/web). The
+    # /var/log/nginx targets are the image's stdout/stderr symlinks — re-stated
+    # here because a server-level access_log/error_log otherwise REPLACES the
+    # inherited one, and `docker logs` must keep seeing everything. Rotation:
+    # /docker-entrypoint.d/90-rotate-logs.sh (size-capped, keeps one generation).
+    access_log /var/log/nginx/access.log main;
+    access_log /var/log/rustweb/access.log main;
+    error_log /var/log/nginx/error.log warn;
+    error_log /var/log/rustweb/error.log warn;
+
     # Security headers. There were none at all, which meant the app was framable
     # (clickjacking on the start/stop/delete controls) and had nothing to blunt
     # token theft if an XSS sink were ever introduced. The SPA has no XSS sinks

@@ -43,6 +43,9 @@ const POLL_INTERVAL_MS = 120000;
 // an expiry (disabled / no-token).
 const GATEWAY_DOWN_BACKOFF_MS = 2 * 60 * 1000;
 const BLOCKED_NO_EXPIRY_BACKOFF_MS = 5 * 60 * 1000;
+// In-poll retry cadence for an unresolved BM server id (the gateway-still-
+// booting race). Slow on purpose: it costs 1–2 search calls per attempt.
+const RESOLVE_RETRY_MS = 10 * 60 * 1000;
 
 class PlayerTracker {
 	// `bmClient` is injectable for tests; defaults to the real gateway client.
@@ -53,6 +56,7 @@ class PlayerTracker {
 		this.bm = bmClient || createGatewayClient(this.gatewayUrl);
 		this.bmServerId = null; // resolved BM server id for this bot's server
 		this.serverResolved = false; // whether we've attempted resolution
+		this.nextResolveAt = 0; // earliest next in-poll resolution retry (epoch ms)
 		// bmPlayerId(string) -> { trackedName, lastName, online }. trackedName is the
 		// immutable label from !track time; lastName is the freshest name seen in the
 		// roster; online is runtime state (re-derived from the roster).
@@ -179,10 +183,17 @@ class PlayerTracker {
 				// silently starting with an empty list until the next restart.
 				// Held so stop() can clear it — a bare setTimeout here outlived the bot
 				// and reloaded state into a torn-down instance.
+				//
+				// NEVER give up outright: "5 tries then empty forever" meant a longer
+				// backend outage silently lost the whole tracked list for the life of
+				// the process (and the next persist() then overwrote the stored copy
+				// with that empty state). After the fast attempts, fall back to a slow
+				// forever-retry.
 				if (attempt < 5) {
 					this.reloadTimer = setTimeout(() => this.load(attempt + 1), 20000);
 				} else {
-					this.log.warn("tracked-player reload gave up (backend unreachable)");
+					this.log.warn("tracked-player reload still failing - next attempt in 5min");
+					this.reloadTimer = setTimeout(() => this.load(attempt + 1), 5 * 60 * 1000);
 				}
 				return;
 			}
@@ -193,6 +204,10 @@ class PlayerTracker {
 			const onlineMap = await this.fetchOnlineMap();
 			for (const { id, name } of entries) {
 				const key = String(id);
+				// A late-landing reload must not overwrite players the user
+				// (re-)tracked while the backend was unreachable — the in-memory
+				// entry is fresher than the stored snapshot.
+				if (this.tracked.has(key)) continue;
 				const online = onlineMap ? onlineMap.has(key) : false;
 				const fresh = online ? onlineMap.get(key) : "";
 				const entry = {
@@ -537,11 +552,22 @@ class PlayerTracker {
 	async poll() {
 		if (this.stopped) return;
 		if (this.rustbot.hibernating) return;
-		if (!this.bmServerId) return;
 		const groupTracker = this.rustbot.groupTracker || null;
 		const groupMembers = groupTracker ? groupTracker.memberCount() : 0;
 		if (this.tracked.size === 0 && groupMembers === 0) return;
 		if (this.bmBlocked()) return;
+		if (!this.bmServerId) {
+			// Boot race: if the gateway was still coming up when resolveServer()
+			// first ran, this used to latch unresolved and no-op every poll until
+			// a user typed a command. Re-attempt resolution on a slow cadence
+			// instead — only while something is actually tracked (checked above),
+			// so an untracked bot spends nothing.
+			const now = Date.now();
+			if (now < this.nextResolveAt) return;
+			this.nextResolveAt = now + RESOLVE_RETRY_MS;
+			await this.resolveServer();
+			if (!this.bmServerId) return;
+		}
 		const rp = this.rustbot.rustplus;
 		if (!rp || !rp.websocket || !rp.isConnected()) return;
 

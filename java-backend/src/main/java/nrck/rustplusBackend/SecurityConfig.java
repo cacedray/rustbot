@@ -79,7 +79,11 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        // Strength 12, up from the library default of 10 (~4x the work per
+        // guess). Safe on live data: every bcrypt hash embeds its own cost
+        // factor, so existing hashes keep verifying and simply get re-hashed at
+        // 12 whenever the password next changes.
+        return new BCryptPasswordEncoder(12);
     }
 
     @Bean
@@ -94,7 +98,19 @@ public class SecurityConfig {
                 "http://home.example.net:*"));
         if (extraAllowedOrigins != null && !extraAllowedOrigins.isBlank()) {
             for (String origin : extraAllowedOrigins.split(",")) {
-                if (!origin.isBlank()) patterns.add(origin.trim());
+                String trimmed = origin.trim();
+                if (trimmed.isBlank()) continue;
+                // allowCredentials is on, so a stray "*" here (or a bare host
+                // that isn't an origin at all) would hand every website
+                // credentialed access to the API. Entries must look like an
+                // http(s) origin and must not be a match-everything wildcard —
+                // a config mistake is refused loudly at startup rather than
+                // widened silently.
+                if (!trimmed.matches("^https?://.+") || trimmed.matches("^https?://\\*(:.*)?$")) {
+                    throw new IllegalStateException(
+                            "CORS_ALLOWED_ORIGINS entry '" + trimmed + "' is not a valid http(s) origin pattern");
+                }
+                patterns.add(trimmed);
             }
         }
         configuration.setAllowedOriginPatterns(patterns);

@@ -53,6 +53,11 @@ services:
     container_name: rustplusbackend
     restart: always
     logging: *default-logging
+    # Memory/pids ceilings (audit: no limits meant one leaking container let the
+    # kernel OOM-killer pick a victim — possibly mongod or another stack). Java
+    # 17 is cgroup-aware, so the JVM sizes its heap from this limit.
+    mem_limit: 768m
+    pids_limit: 512
     healthcheck:
       # temurin-alpine runtime: busybox wget (no curl)
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP || exit 1"]
@@ -77,10 +82,18 @@ services:
       SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}
       ADMIN_USERS: Nils
       DEV_ENDPOINTS: "false"
+      # Admin console viewer: where nginx's mirrored logs live (web_logs volume).
+      WEB_LOG_DIR: /var/log/rustweb
+    volumes:
+      - web_logs:/var/log/rustweb:ro
     depends_on:
       - mongodb
     ports:
-      - "8080:8080"
+      # Loopback only: everything external reaches the backend through nginx's
+      # /api proxy (and the Cloudflare tunnel in front of it). Publishing on
+      # 0.0.0.0 exposed the API to the LAN, bypassing the edge entirely — the
+      # 127.0.0.1 bind keeps on-box diagnostics (curl :8080) working.
+      - "127.0.0.1:8080:8080"
 
   app:
     build:
@@ -89,6 +102,11 @@ services:
     container_name: rustplusapp
     restart: always
     logging: *default-logging
+    # Node-bot is the process with known memory growth — bound it so a leak
+    # restarts THIS container instead of OOM-killing a sibling. Headroom is
+    # generous vs the observed ~150-300MB RSS.
+    mem_limit: 768m
+    pids_limit: 256
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://127.0.0.1:2266/healthz || exit 1"]
       interval: 30s
@@ -128,6 +146,8 @@ services:
     container_name: bmgateway
     restart: always
     logging: *default-logging
+    mem_limit: 256m
+    pids_limit: 128
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://127.0.0.1:3000/stats || exit 1"]
       interval: 30s
@@ -167,6 +187,8 @@ services:
     container_name: rustplusweb
     restart: always
     logging: *default-logging
+    mem_limit: 128m
+    pids_limit: 128
     healthcheck:
       # nginx:alpine: busybox wget
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5173/ >/dev/null || exit 1"]
@@ -177,6 +199,10 @@ services:
     environment:
       # nginx.conf.template renders /api and /ws proxies against this host.
       BACKEND_HOST: rustplusbackend
+    volumes:
+      # nginx mirrors access/error logs here for the admin console viewer;
+      # the backend mounts the same volume read-only and tails it.
+      - web_logs:/var/log/rustweb
     depends_on:
       - backend
     ports:
@@ -191,3 +217,6 @@ volumes:
     name: stack_mongo_data
   # node-bot's persisted MarkerFeed event history (see FEED_STATE_FILE above).
   feed_state:
+  # nginx's mirrored access/error logs, tailed by the backend for the admin
+  # console viewer (size-capped by web/rotate-logs.sh inside the web container).
+  web_logs:

@@ -1,4 +1,5 @@
 import { BotFormData, TOKEN } from "../types";
+import { noteAuthResponse } from "./session";
 
 const apiURL = "/api";
 
@@ -26,7 +27,7 @@ const authedFetch = (path: string, token: TOKEN, init: RequestInit = {}) =>
       Authorization: `Bearer ${token ?? ""}`,
       ...init.headers,
     },
-  });
+  }).then(noteAuthResponse);
 
 export const addBot = async (botData: BotFormData, token: TOKEN): Promise<boolean> => {
   try {

@@ -44,6 +44,13 @@ async function getExpoPushToken(fcmToken) {
 	return json.data.expoPushToken;
 }
 
+// Facepunch keys push registrations by (Steam account, DeviceId): the LAST
+// registration for a pair wins. With one hard-coded id, the test stack linking
+// the same Steam account silently STEALS prod's pairings (observed 2026-07 —
+// the "DeviceId split"). Per-stack override via FCM_DEVICE_ID; the default
+// stays prod's historical value so existing prod registrations are untouched.
+const DEVICE_ID = process.env.FCM_DEVICE_ID || "rustplus-mono";
+
 /** Points the user's Rust+ pairing/alarm pushes at our device via the Rust Companion API. */
 async function registerWithRustPlus(authToken, expoPushToken) {
 	const response = await fetch("https://companion-rust.facepunch.com/api/push/register", {
@@ -51,7 +58,7 @@ async function registerWithRustPlus(authToken, expoPushToken) {
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({
 			AuthToken: authToken,
-			DeviceId: "rustplus-mono",
+			DeviceId: DEVICE_ID,
 			PushKind: 3,
 			PushToken: expoPushToken,
 		}),

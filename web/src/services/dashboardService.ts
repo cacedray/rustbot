@@ -1,4 +1,5 @@
 import { TOKEN } from "../types";
+import { noteAuthResponse } from "./session";
 
 // Live-dashboard API (backend /bots/dashboard/**, owner/shared/admin gated).
 // Only the map data lives here — the per-tick snapshot arrives over the /ws
@@ -16,7 +17,7 @@ const authedFetch = (path: string, token: TOKEN, init: RequestInit = {}) =>
       Authorization: `Bearer ${token ?? ""}`,
       ...init.headers,
     },
-  });
+  }).then(noteAuthResponse);
 
 export interface DashboardTeamMember {
   steamId: string;
