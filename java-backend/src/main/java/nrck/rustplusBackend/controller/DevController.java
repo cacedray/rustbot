@@ -41,28 +41,20 @@ public class DevController {
         this.passwordEncoder = passwordEncoder;
     }
 
-    // Nils' real Steam identity, so the seeded test admin can use the Steam
-    // login immediately instead of needing the link flow first.
-    private static final String NILS_STEAM_ID = "76561198000000777";
-
-    /** Seeds a test admin "Nils" with a mock bot (idempotent). */
+    /**
+     * Seeds a test admin "Nils" with a mock bot (idempotent). Deliberately NO
+     * steamId: the seeded admin is the password fallback for testing, and the
+     * owner's real Steam account stays free to walk the fresh-user Steam
+     * registration flow (a backfill here once made that impossible to test).
+     */
     @GetMapping("/seedNils")
     public ResponseEntity<String> seedNils() {
-        var existing = userRepository.findByUsername("Nils");
-        if (existing.isPresent()) {
-            // Backfill for a DB seeded before Steam login existed.
-            User nils = existing.get();
-            if (nils.getSteamId() == null) {
-                nils.setSteamId(NILS_STEAM_ID);
-                userRepository.save(nils);
-                return ResponseEntity.ok("Nils already exists - backfilled steamId");
-            }
+        if (userRepository.existsByUsername("Nils")) {
             return ResponseEntity.ok("Nils already exists");
         }
 
         User user = new User();
         user.setUsername("Nils");
-        user.setSteamId(NILS_STEAM_ID);
         user.setPassword(passwordEncoder.encode("2231"));
         List<GrantedAuthority> grantedAuthorities = new ArrayList<>();
         grantedAuthorities.add(new SimpleGrantedAuthority("generateRegistrationToken"));
