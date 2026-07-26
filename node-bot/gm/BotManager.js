@@ -759,14 +759,18 @@ class BotManager {
 	}
 
 	// Resolve which running bot an FCM event (alarm / entity pairing) belongs to,
-	// by the game server's ip + the owning user. Logs instead of crashing when the
-	// bot isn't running — before this, an alarm for a stopped bot threw on
+	// by the game server's ip(+port) + the user whose listener caught it. The
+	// backend resolves in order: the user's own/shared RUNNING bot, then any
+	// RUNNING bot whose live team contains the user's Steam account (a
+	// teammate's pairing/alarm belongs to the team's bot even unshared), then a
+	// stopped accessible bot. Logs instead of crashing when the bot isn't
+	// running — before this, an alarm for a stopped bot threw on
 	// `undefined.sendTeamMessage` inside an uncaught promise.
 	//
 	// The two ways this drops an event used to share one message, which made them
-	// indistinguishable in hindsight: "no bot doc matches this ip" is a DATA problem
-	// (missing/duplicate doc — the backend lookup matches on ip alone), while "bot
-	// isn't running" is a STATE problem the owner fixes by starting it. Both are
+	// indistinguishable in hindsight: "no bot of user X matches" is a DATA problem
+	// (no owned/shared/same-team bot holds this ip:port), while "bot isn't
+	// running" is a STATE problem the owner fixes by starting it. Both are
 	// silent in team chat, so the log is the only place they can be told apart.
 	botForFCMEvent(kind, bodyJson, userId) {
 		return this.rest

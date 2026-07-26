@@ -28,7 +28,6 @@ import org.springframework.web.client.RestTemplate;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -264,6 +263,27 @@ public class RustPlusService {
             log.warn("team check against bot {} failed ({}) - not blocking the start", botId, e.getMessage());
         }
         return false;
+    }
+
+    /**
+     * FCM-event fallback of the one-per-team world: the RUNNING bot on this
+     * game server whose live team contains the user's Steam account. A
+     * teammate's device pairing or alarm belongs in the team's bot flow —
+     * team membership, not dashboard sharing, is what puts them in the same
+     * team chat. Only consulted when the user has no running accessible bot
+     * for the server, so the common owner path costs nothing extra. Legacy
+     * accounts without a steamId can't be matched and simply don't fall back.
+     */
+    private Optional<String> teamBotFor(User user, String serverIp, String serverPort) {
+        String steamId = user.getSteamId();
+        if (steamId == null || steamId.isBlank()) return Optional.empty();
+        return botRepository.findByRunningTrue().stream()
+                .filter(bot -> bot.getIp().equals(serverIp))
+                .filter(bot -> serverPort == null || serverPort.isBlank()
+                        || serverPort.equals(bot.getPort()))
+                .filter(bot -> teamContainsSteamId(bot.getId(), steamId))
+                .map(RustPlusBot::getId)
+                .findFirst();
     }
 
     // The 409 body IS the user-facing dialog text — say what to do, not just no.
@@ -943,20 +963,32 @@ public class RustPlusService {
             // host (common with rented instances) used to route every raid alarm
             // to whichever bot happened to sort first — the wrong team's chat.
             // Port-less callers keep the old ip-only behavior.
-            //
-            // Among matches, a RUNNING bot wins: since the one-per-team rule, a
-            // teammate's own paired-but-stopped document coexists with the
-            // team's running shared bot on the same server — resolving to the
-            // stopped one would drop every alarm and device pairing that the
-            // running bot could have handled.
             List<String> running = getRunningBots();
-            String botId = accessibleBots(userId).stream()
+            List<RustPlusBot> accessible = accessibleBots(userId).stream()
                     .filter(bot -> bot.getIp().equals(serverIp))
                     .filter(bot -> serverPort == null || serverPort.isBlank()
                             || serverPort.equals(bot.getPort()))
-                    .min(Comparator.comparing(bot -> !running.contains(bot.getId())))
+                    .toList();
+
+            // Resolution order, most-capable first:
+            //  1. a RUNNING bot the user owns or was shared — since the
+            //     one-per-team rule a teammate's own paired-but-stopped
+            //     document coexists with the team's running bot, and resolving
+            //     to the stopped one would drop the event;
+            //  2. a RUNNING bot whose live team the user is in (teamBotFor) —
+            //     a teammate's device pairing/alarm belongs to the team's bot
+            //     even when the owner never shared dashboard access;
+            //  3. a stopped accessible bot — undeliverable, but the node's
+            //     "bot isn't running - start it" log names the actual fix.
+            String botId = accessible.stream()
+                    .filter(bot -> running.contains(bot.getId()))
                     .map(RustPlusBot::getId)
-                    .orElse(null);
+                    .findFirst()
+                    .orElseGet(() -> teamBotFor(user, serverIp, serverPort)
+                            .orElseGet(() -> accessible.stream()
+                                    .map(RustPlusBot::getId)
+                                    .findFirst()
+                                    .orElse(null)));
             return ResponseEntity.ok(botId);
         }).orElseGet(() -> ResponseEntity.notFound().build());
     }
