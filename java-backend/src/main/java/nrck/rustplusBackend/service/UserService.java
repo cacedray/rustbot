@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -34,8 +35,10 @@ public class UserService {
     private final UserRepository userRepository;
     private final RustPlusCredentialsRepository rustPlusCredentialsRepository;
     private final CacheService cacheService;
+    private final RestoreExecutor restoreExecutor;
 
-    public UserService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, RegisterTokenService registerTokenService, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository, CacheService cacheService) {
+    public UserService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, RegisterTokenService registerTokenService, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository, CacheService cacheService, RestoreExecutor restoreExecutor) {
+        this.restoreExecutor = restoreExecutor;
         this.botConfig = botConfig;
         this.restTemplate = restTemplate;
         this.registerTokenService = registerTokenService;
@@ -217,18 +220,26 @@ public class UserService {
      * "on" is idempotent — an already-running listener is left alone.
      */
     public void restoreFCMListeners() {
+        // Fanned out with bounded concurrency. This was a sequential HTTP POST per
+        // user on one thread, so a single unresponsive connect held up every tenant
+        // queued behind it — the mechanism behind "one hanging FCM connect stalls
+        // all remaining tenants". The reads stay on this thread; only the calls
+        // that can block go to the pool.
+        List<Runnable> tasks = new ArrayList<>();
         userRepository.findAll().forEach(user -> {
             if (user.getCredId() == null || !user.wantsFcmListener()) return;
-            rustPlusCredentialsRepository.findById(user.getCredId()).ifPresent(credentials -> {
-                try {
-                    restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen",
-                            new FCMCredentials(credentials, user.getId(), "on"), String.class);
-                    cacheService.addFcmUser(user.getId());
-                } catch (RestClientException e) {
-                    log.warn("FCM listener restore failed for {}: {}", user.getUsername(), e.getMessage());
-                }
-            });
+            rustPlusCredentialsRepository.findById(user.getCredId()).ifPresent(credentials ->
+                    tasks.add(() -> {
+                        try {
+                            restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen",
+                                    new FCMCredentials(credentials, user.getId(), "on"), String.class);
+                            cacheService.addFcmUser(user.getId());
+                        } catch (RestClientException e) {
+                            log.warn("FCM listener restore failed for {}: {}", user.getUsername(), e.getMessage());
+                        }
+                    }));
         });
+        restoreExecutor.runAll("FCM listener", tasks);
     }
 
     /**

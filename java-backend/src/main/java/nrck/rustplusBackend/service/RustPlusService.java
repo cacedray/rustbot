@@ -51,6 +51,7 @@ public class RustPlusService {
     private final RustPlusEventHandler rustPlusEventHandler;
     private final CacheService cacheService;
     private final ChatLogRepository chatLogRepository;
+    private final RestoreExecutor restoreExecutor;
 
     /**
      * Ceiling on bots per user. Nothing capped this before, and a bot is not
@@ -62,7 +63,7 @@ public class RustPlusService {
     @Value("${app.max-bots-per-user:10}")
     private int maxBotsPerUser;
 
-    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService, ChatLogRepository chatLogRepository) {
+    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService, ChatLogRepository chatLogRepository, RestoreExecutor restoreExecutor) {
         this.botConfig = botConfig;
         this.restTemplate = restTemplate;
         this.botRepository = botRepository;
@@ -70,6 +71,7 @@ public class RustPlusService {
         this.rustPlusEventHandler = rustPlusEventHandler;
         this.cacheService = cacheService;
         this.chatLogRepository = chatLogRepository;
+        this.restoreExecutor = restoreExecutor;
     }
 
     /**
@@ -232,8 +234,30 @@ public class RustPlusService {
     public void startBot(String botId) {
         botRepository.findById(botId).ifPresent(bot -> {
             log.info("restoring bot {} ({}) after node-bot reconnect", botId, bot.getIp());
-            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=restore", bot, String.class);
+            restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=restore", bot, String.class);
         });
+    }
+
+    /**
+     * Restart every bot that should be running, after node-bot reconnects.
+     *
+     * <p>Fanned out with bounded concurrency: this was a sequential loop of HTTP
+     * calls on the connector's single thread, so one slow start delayed every bot
+     * behind it — at the exact moment the whole fleet is trying to come back.
+     */
+    public void restoreRunningBots() {
+        List<String> botIds = getRunningBots();
+        List<Runnable> tasks = new ArrayList<>(botIds.size());
+        for (String botId : botIds) {
+            tasks.add(() -> {
+                try {
+                    startBot(botId);
+                } catch (Exception e) {
+                    log.warn("restore of bot {} failed: {}", botId, e.getMessage());
+                }
+            });
+        }
+        restoreExecutor.runAll("bot", tasks);
     }
 
     public ResponseEntity<?> stopBot(Authentication auth, String botId) {

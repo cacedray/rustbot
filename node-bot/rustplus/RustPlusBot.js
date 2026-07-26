@@ -125,6 +125,9 @@ class RustPlusBot {
 	downSince = null;
 	reconnectAttempts = 0;
 	lastDownLog = 0;
+	// Earliest time the next dial may happen. Stamped once per attempt so the
+	// jittered delay is sampled once, not re-rolled on every watchdog tick.
+	nextDialAt = 0;
 	// Last time the server PROVED it was alive (a response arrived, or the socket
 	// just connected). "websocket open" alone is not that proof: a restarting game
 	// server can leave the TCP link established but mute for its entire ~20-min
@@ -382,6 +385,9 @@ class RustPlusBot {
 			this.everConnected = true;
 			this.downSince = null;
 			this.reconnectAttempts = 0;
+			// Clear the backoff deadline too, or a later drop would be held off by
+			// the schedule of the outage that just ended.
+			this.nextDialAt = 0;
 			// Fresh link, fresh liveness clock — a stale stamp from the previous
 			// socket must not trip the stall guard on a connection that just came up.
 			this.lastAliveAt = Date.now();
@@ -569,11 +575,16 @@ class RustPlusBot {
 
 		// Back off between dials. A restarting game server is gone for ~5 minutes; the
 		// old fixed-5s loop spent that budget on ~60 pointless dials.
+		//
+		// The deadline is stamped ONCE per attempt rather than recomputed on every
+		// 5s tick. reconnectDelay jitters now, and re-rolling it each tick would
+		// make the effective wait the MINIMUM across many draws — which collapses
+		// the spread back to roughly the floor and undoes the point of it.
 		const now = Date.now();
-		const wait = reconnectDelay(this.reconnectAttempts);
-		if (now - (this.lastConnectAttempt || 0) < wait) return;
+		if (now < (this.nextDialAt || 0)) return;
 
 		this.reconnectAttempts++;
+		this.nextDialAt = now + reconnectDelay(this.reconnectAttempts);
 		if (now - this.lastDownLog >= RustPlusBot.DOWN_LOG_THROTTLE_MS) {
 			this.lastDownLog = now;
 			const next = Math.round(reconnectDelay(this.reconnectAttempts) / 1000);

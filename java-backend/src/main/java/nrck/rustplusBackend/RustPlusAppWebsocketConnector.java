@@ -83,7 +83,11 @@ public class RustPlusAppWebsocketConnector {
     @OnOpen
     public void onOpen(Session session) {
         System.out.println("RPA Connector: Connected!");
-        rustplusService.getRunningBots().forEach(rustplusService::startBot);
+        // Both restores fan out over a bounded pool now. They used to be sequential
+        // loops of HTTP calls on this one thread, so a single slow call delayed
+        // every tenant behind it — at exactly the moment the whole fleet is coming
+        // back after a node-bot restart.
+        rustplusService.restoreRunningBots();
         // Persisted per-user listener state (User.fcmListening) — not the in-memory
         // cache, which is empty after a backend restart and used to strand every
         // listener until users manually re-toggled.
