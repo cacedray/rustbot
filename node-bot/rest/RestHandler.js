@@ -1,6 +1,11 @@
 const express = require("express");
 const cors = require("cors");
 const { makeLog } = require("../util/log.js");
+const {
+	requireControlKey,
+	matches: matchesControlKey,
+	HEADER: CONTROL_HEADER,
+} = require("../util/controlKey.js");
 
 const addServerRoute = require("./routes/bots");
 const addUserRoute = require("./routes/user");
@@ -34,9 +39,14 @@ class RestHandler {
 
 	constructor(botManager) {
 		this.botManager = botManager;
+		// Read (and validate) before anything starts listening — an unset key is a
+		// misconfiguration we refuse to run with, not something to warn about and
+		// carry on from.
+		this.controlKey = requireControlKey();
 		this.app = express();
-		// The API is only reachable inside the compose network (no host port);
-		// cors stays permissive for local tooling.
+		// CORS stays permissive because the control key, not the origin, is what
+		// authorizes a call — a browser preflight was never the thing protecting
+		// this API.
 		this.app.use(cors({ origin: "*" }));
 		this.app.use(express.json());
 		this.createRoutes();
@@ -48,6 +58,31 @@ class RestHandler {
 	}
 
 	createRoutes() {
+		// Registered FIRST and left unauthenticated: the compose healthcheck curls
+		// it from inside the container, and it exposes counters only — nothing that
+		// names or controls a bot.
+		this.app.get("/healthz", (req, res) => {
+			res.json({
+				ok: true,
+				uptimeSec: Math.floor(process.uptime()),
+				backendConnected: !!this.token,
+				bots: this.botManager.getStatus().length,
+				fcmConnections: Object.keys(this.botManager.fcmConnections).length,
+			});
+		});
+
+		// Everything below this line drives real bots. Express applies middleware
+		// in registration order, so the gate must sit above the routes it guards.
+		this.app.use((req, res, next) => {
+			if (matchesControlKey(req.get(CONTROL_HEADER), this.controlKey)) {
+				return next();
+			}
+			log.warn(
+				`rejected unauthenticated ${req.method} ${req.originalUrl} from ${req.ip}`,
+			);
+			res.status(401).json({ error: "control key required" });
+		});
+
 		this.app.use("/bots", addServerRoute(this.botManager));
 		this.app.use("/user", addUserRoute(this.botManager));
 		// Runtime snapshot for the admin panel (proxied by the backend's /admin/runtime).
@@ -57,16 +92,6 @@ class RestHandler {
 			} catch (err) {
 				res.status(500).json({ error: "stats failed" });
 			}
-		});
-		// Liveness for the compose healthcheck / uptime monitors: cheap fields only.
-		this.app.get("/healthz", (req, res) => {
-			res.json({
-				ok: true,
-				uptimeSec: Math.floor(process.uptime()),
-				backendConnected: !!this.token,
-				bots: this.botManager.getStatus().length,
-				fcmConnections: Object.keys(this.botManager.fcmConnections).length,
-			});
 		});
 	}
 

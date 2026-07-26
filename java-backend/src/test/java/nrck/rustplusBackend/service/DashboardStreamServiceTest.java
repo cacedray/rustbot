@@ -43,7 +43,8 @@ class DashboardStreamServiceTest {
         // Poll fetches answer "bot offline" so async pushes never explode.
         when(restTemplate.getForObject(anyString(), eq(String.class))).thenReturn("null");
         service = new DashboardStreamService(botRepository, userRepository, chatLogService,
-                restTemplate, new BackendConfig.BotConfig("http://node:2266", "ws://node:7090/ws"));
+                restTemplate,
+                new BackendConfig.BotConfig("http://node:2266", "ws://node:7090/ws", "test-control-key"));
     }
 
     private User user(String id, String... authorities) {

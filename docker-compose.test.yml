@@ -21,8 +21,12 @@
 #   * DEV_ENDPOINTS=true so /dev/seedNils can seed the fresh DB. Never set on prod.
 #
 # Secrets come from a sibling .env (gitignored, created on the server):
-#   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD  (fresh random values — not prod's)
+#   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD, BOT_CONTROL_KEY
+#     (fresh random values — not prod's)
 #   BATTLEMETRICS (optional; only used once BM_DISABLED is flipped off)
+#
+# BOT_CONTROL_KEY is new and REQUIRED — it authenticates the backend to node-bot's
+# control surface. `openssl rand -base64 32`. Compose refuses to start without it.
 #
 # Deploy:  docker compose -f docker-compose.test.yml up -d --build
 #          (project name is pinned below; -p not needed)
@@ -72,6 +76,8 @@ services:
       MONGODB_DATABASE: rustplusbot
       BOT_REST_URL: http://test-app:2266
       BOT_WS_URL: ws://test-app:7090/ws
+      # Shared secret for node-bot's control surface. Its own value, not prod's.
+      BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
       BM_GATEWAY_URL: http://test-bmgateway:3000
       JWT_SECRET: ${JWT_SECRET}
       REGISTER_SECRET: ${REGISTER_SECRET}
@@ -102,6 +108,8 @@ services:
       BACKEND_URL: http://test-backend:8080
       APPLICATION_PORT: "2266"
       STATUS_SOCKET_PORT: "7090"
+      # Must match the test backend's value — node-bot refuses to listen without it.
+      BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
       BACKEND_USERNAME: server
       BACKEND_PASSWORD: ${BACKEND_PASSWORD}
       BM_GATEWAY_URL: http://test-bmgateway:3000

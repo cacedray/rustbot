@@ -15,8 +15,28 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 @Component
-@ClientEndpoint
+@ClientEndpoint(configurator = RustPlusAppWebsocketConnector.ControlKeyConfigurator.class)
 public class RustPlusAppWebsocketConnector {
+
+    /**
+     * Adds the shared control key to the websocket upgrade request — node-bot's
+     * StatusSocket rejects the handshake without it.
+     *
+     * <p>The container instantiates a configurator reflectively with no arguments,
+     * so the key cannot be injected; it is published to this static by the
+     * constructor before the first connect. Safe because there is exactly one
+     * connector bean and one node-bot to reach.
+     */
+    public static class ControlKeyConfigurator extends ClientEndpointConfig.Configurator {
+        private static volatile String key = "";
+
+        @Override
+        public void beforeRequest(java.util.Map<String, List<String>> headers) {
+            if (!key.isBlank()) {
+                headers.put(AppConfig.CONTROL_KEY_HEADER, List.of(key));
+            }
+        }
+    }
 
     private final BackendConfig.BotConfig botConfig;
     private Session userSession;
@@ -31,6 +51,7 @@ public class RustPlusAppWebsocketConnector {
         this.rustplusService = rustplusService;
         this.botConfig = botConfig;
         this.userService = userService;
+        ControlKeyConfigurator.key = botConfig.CONTROL_KEY() == null ? "" : botConfig.CONTROL_KEY();
     }
 
     @PostConstruct

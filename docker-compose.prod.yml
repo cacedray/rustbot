@@ -11,8 +11,12 @@
 # above keeps resolving regardless of where this file is checked out.
 #
 # Secrets are read from a sibling .env file (gitignored, created on the server):
-#   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD,
+#   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD, BOT_CONTROL_KEY,
 #   DISCORD_TOKEN, DISCORD_BOT_TOKEN, DISCORD_BOT_ID, BATTLEMETRICS
+#
+# BOT_CONTROL_KEY is new and REQUIRED: it authenticates the backend to node-bot's
+# control surface, which can otherwise be driven by anything on this network.
+# `openssl rand -base64 32`. Compose refuses to start without it.
 #
 # Deploy:  docker compose -f docker-compose.prod.yml up -d --build
 
@@ -61,6 +65,9 @@ services:
       MONGODB_DATABASE: rustplusbot
       BOT_REST_URL: http://rustplusapp:2266
       BOT_WS_URL: ws://rustplusapp:7090/ws
+      # Shared secret for node-bot's control surface. The `:?` makes compose stop
+      # with this message instead of starting a backend that cannot drive any bot.
+      BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
       # /admin/bm proxies the gateway's stats/ban ledger into the admin panel.
       BM_GATEWAY_URL: http://bmgateway:3000
       JWT_SECRET: ${JWT_SECRET}
@@ -92,6 +99,8 @@ services:
       BACKEND_URL: http://rustplusbackend:8080
       APPLICATION_PORT: "2266"
       STATUS_SOCKET_PORT: "7090"
+      # Must match the backend's value — node-bot refuses to listen without it.
+      BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
       BACKEND_USERNAME: server
       BACKEND_PASSWORD: ${BACKEND_PASSWORD}
       DISCORD_TOKEN: ${DISCORD_TOKEN}
