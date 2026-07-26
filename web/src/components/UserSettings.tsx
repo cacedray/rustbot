@@ -3,6 +3,7 @@ import { useBots } from "../context/BotsContext";
 import { useAuth } from "../context/AuthContext";
 import { generateRegistrationToken, generatePairingToken, linkRustPlus, deleteOwnAccount } from "../services/botservices";
 import Switch from "./Switch";
+import { copyText } from "../utils/clipboard";
 
 type SavedConfig = { deviceTail: string | null };
 type LinkState = "idle" | "waiting" | "registering" | "success" | "error";
@@ -49,8 +50,10 @@ const UserSettings: React.FC = () => {
     const [deleteError, setDeleteError] = useState<string | null>(null);
     const [regToken, setRegToken] = useState<string | null>(null);
     const [genError, setGenError] = useState(false);
+    const [regCopied, setRegCopied] = useState(false);
     const [pairToken, setPairToken] = useState<string | null>(null);
     const [pairError, setPairError] = useState(false);
+    const [pairCopied, setPairCopied] = useState(false);
     const [linkState, setLinkState] = useState<LinkState>("idle");
     const [linkError, setLinkError] = useState<string | null>(null);
     const [extPresence, setExtPresence] = useState<ExtPresence>("unknown");
@@ -95,6 +98,7 @@ const UserSettings: React.FC = () => {
 
     const handleGenerateToken = async () => {
         setGenError(false);
+        setRegCopied(false);
         const result = await generateRegistrationToken(token);
         if (result) setRegToken(result);
         else setGenError(true);
@@ -118,6 +122,7 @@ const UserSettings: React.FC = () => {
 
     const handleGeneratePairToken = async () => {
         setPairError(false);
+        setPairCopied(false);
         const result = await generatePairingToken(token);
         if (result) setPairToken(result);
         else setPairError(true);
@@ -249,10 +254,12 @@ const UserSettings: React.FC = () => {
                                     <div
                                         className="token-box"
                                         title="Click to copy"
-                                        onClick={() => navigator.clipboard?.writeText(regToken)}
+                                        onClick={async () => setRegCopied(await copyText(regToken))}
                                     >
                                         <code>{regToken}</code>
-                                        <span className="token-hint">Share with the new user — click to copy.</span>
+                                        <span className="token-hint">
+                                            {regCopied ? "Copied to clipboard ✓" : "Share with the new user — click to copy."}
+                                        </span>
                                     </div>
                                 )}
                                 {genError && <p className="settings-error">Could not generate a token.</p>}
@@ -268,11 +275,13 @@ const UserSettings: React.FC = () => {
                                 <div
                                     className="token-box"
                                     title="Click to copy"
-                                    onClick={() => navigator.clipboard?.writeText(pairToken)}
+                                    onClick={async () => setPairCopied(await copyText(pairToken))}
                                 >
                                     <code>{pairToken}</code>
                                     <span className="token-hint">
-                                        In Discord, send <code>!pair {pairToken}</code> — expires in 10 min, one use.
+                                        {pairCopied
+                                            ? "Copied to clipboard ✓"
+                                            : <>In Discord, send <code>!pair {pairToken}</code> — expires in 10 min, one use.</>}
                                     </span>
                                 </div>
                             )}

@@ -13,6 +13,7 @@ import {
 } from "../services/adminService";
 import RateChip from "../components/RateChip";
 import { generateRegistrationToken } from "../services/botservices";
+import { copyText } from "../utils/clipboard";
 
 const POLL_MS = 10000;
 
@@ -69,6 +70,7 @@ const Admin = () => {
   const [authCode, setAuthCode] = useState<string | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [minting, setMinting] = useState(false);
+  const [codeCopied, setCodeCopied] = useState(false);
 
   const refresh = async () => {
     const [o, r, b] = await Promise.all([
@@ -110,10 +112,18 @@ const Admin = () => {
   const mintAuthCode = async () => {
     setMinting(true);
     setCodeError(null);
+    setCodeCopied(false);
     const code = await generateRegistrationToken(token);
     if (code) setAuthCode(code);
     else setCodeError("could not mint a code — check the backend");
     setMinting(false);
+  };
+
+  // copyText handles the plain-http case (LAN test stack) where
+  // navigator.clipboard doesn't exist — and the hint SAYS whether it worked.
+  const copyAuthCode = async () => {
+    if (!authCode) return;
+    setCodeCopied(await copyText(authCode));
   };
 
   const codeCopyHint = "click the code to copy · one use, expires in 24h";
@@ -429,14 +439,16 @@ const Admin = () => {
                 <button
                   className="chip code-chip"
                   title="Click to copy"
-                  onClick={() => navigator.clipboard?.writeText(authCode)}
+                  onClick={copyAuthCode}
                 >
                   {authCode}
                 </button>
               )}
               <span className="panel-meta">
                 {authCode
-                  ? codeCopyHint
+                  ? codeCopied
+                    ? "copied to clipboard ✓"
+                    : codeCopyHint
                   : codeError || "for Create account on the login page — invite only"}
               </span>
             </div>

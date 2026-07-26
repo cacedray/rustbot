@@ -83,6 +83,21 @@ const Login: React.FC = () => {
       '/api/auth/steam/login?o=' + encodeURIComponent(window.location.origin);
   };
 
+  // The no-strings exit from Finish setup. This exists because "log in as my
+  // old account instead" once routed through the LINK form — which doesn't
+  // log you in, it ATTACHES the Steam account you just verified to whatever
+  // account you name. Backing out must never touch anything.
+  const backToSignIn = () => {
+    setMode('signin');
+    setLinkExisting(false);
+    setSteamTicket('');
+    setSteamName('');
+    setUserName('');
+    setPassword('');
+    setAuthCode('');
+    setError('');
+  };
+
   const usernameProblem = (): string | null => {
     if (userName.length < 3 || userName.length > 32) {
       return 'Username must be between 3 and 32 characters.';
@@ -201,7 +216,7 @@ const Login: React.FC = () => {
           <p className='login-hint'>
             Signed in through Steam{steamName ? ` as ${steamName}` : ''}.{' '}
             {linkExisting
-              ? 'Enter your existing username and password to attach this Steam account to it.'
+              ? 'This PERMANENTLY attaches your Steam to the account below - from then on that account signs in through Steam. Only do this for your own existing account.'
               : 'Pick a username and enter your invite code to create your account.'}
           </p>
           <form onSubmit={handleSteamFinish}>
@@ -233,30 +248,32 @@ const Login: React.FC = () => {
               />
             )}
             <button className='btn accent block' type='submit' disabled={loading}>
-              {linkExisting ? 'Link account' : 'Create account'}
+              {linkExisting ? 'Attach Steam to this account' : 'Create account'}
             </button>
             {errorMessage && <p className='login-error'>{errorMessage}</p>}
           </form>
         </section>
       )}
 
-      <p className='login-register-switch'>
-        {mode === 'signin' ? (
-          <>
-            Service or legacy account?
-            <button
-              type='button'
-              onClick={() => {
-                setShowPasswordLogin(!showPasswordLogin);
-                setError('');
-              }}
-            >
-              {showPasswordLogin ? 'Hide password login' : 'Log in with password'}
-            </button>
-          </>
-        ) : (
-          <>
-            {linkExisting ? 'No account here yet?' : 'Already have an account?'}
+      {mode === 'signin' ? (
+        <p className='login-register-switch'>
+          Service or legacy account?
+          <button
+            type='button'
+            onClick={() => {
+              setShowPasswordLogin(!showPasswordLogin);
+              setError('');
+            }}
+          >
+            {showPasswordLogin ? 'Hide password login' : 'Log in with password'}
+          </button>
+        </p>
+      ) : (
+        <>
+          <p className='login-register-switch'>
+            {linkExisting
+              ? 'No existing account to attach?'
+              : 'Already have an account here and want it on Steam?'}
             <button
               type='button'
               onClick={() => {
@@ -264,11 +281,17 @@ const Login: React.FC = () => {
                 setError('');
               }}
             >
-              {linkExisting ? 'Create a new one' : 'Link an existing account'}
+              {linkExisting ? 'Create a new account' : 'Attach it to this Steam'}
             </button>
-          </>
-        )}
-      </p>
+          </p>
+          <p className='login-register-switch'>
+            Just want to sign in normally?
+            <button type='button' onClick={backToSignIn}>
+              Back to sign in
+            </button>
+          </p>
+        </>
+      )}
     </div>
   );
 };
