@@ -11,7 +11,15 @@ const log = makeLog("manager");
 
 class BotManager {
 	runningServers = {};
+	// userId -> live FCM client. Only ever holds CONNECTED clients.
 	fcmConnections = {};
+	// userId -> in-flight start promise, so concurrent "on" pushes coalesce
+	// instead of each building a client (see startFCMConnection).
+	fcmStarting = {};
+	// userId -> identity token for the current start attempt. A stop, or a newer
+	// start, clears it so an older connect that finishes late is discarded rather
+	// than installed.
+	fcmStartTokens = {};
 	discordConnections = {};
 	// serverKey (ip:port) -> shared MarkerFeed. One marker poll per GAME
 	// SERVER regardless of how many bots run on it.
@@ -253,6 +261,11 @@ class BotManager {
 			}
 		}
 		this.fcmConnections = {};
+		// Any start still connecting is now obsolete: dropping the tokens makes it
+		// discard its client on arrival instead of registering a listener into a
+		// process that is shutting down.
+		this.fcmStartTokens = {};
+		this.fcmStarting = {};
 	}
 
 	getServerName(botId) {
@@ -368,18 +381,65 @@ class BotManager {
 	}
 
 	async startFCMConnection(androidId, securityToken, userId) {
-		const client = await this.fcm.startListener(
-			androidId,
-			securityToken,
-			userId,
-		);
-		this.fcmConnections[userId] = client;
-		return true;
+		// Coalesce concurrent starts.
+		//
+		// fcmListen's "is one already running?" check reads fcmConnections, but
+		// this function only wrote to it AFTER awaiting the connect. So two
+		// concurrent "on" pushes — the reconnect restore burst racing an off->on
+		// flip, which is exactly when both happen — each saw "no listener", each
+		// built a client, and the loser was orphaned: never in the map, so never
+		// stoppable, but still subscribed to Firebase. Every pairing and raid alarm
+		// was then handled twice, permanently, with a leaked socket behind it.
+		//
+		// Parking the in-flight promise before the first await is what makes the
+		// second caller wait for the first instead of duplicating it. Kept in its
+		// own map so fcmConnections still holds only real clients — health counts,
+		// rpmLive checks and destroy() all read it.
+		const inFlight = this.fcmStarting[userId];
+		if (inFlight) return inFlight;
+
+		// Identity for "is this start still the current one?" — a stop or a newer
+		// start landing mid-connect must not be undone by this one finishing.
+		const token = {};
+		this.fcmStartTokens[userId] = token;
+
+		const starting = this.fcm
+			.startListener(androidId, securityToken, userId)
+			.then((client) => {
+				if (this.fcmStartTokens[userId] !== token) {
+					log.warn(
+						`fcm listener for user ${userId} was superseded while connecting - discarding it`,
+					);
+					this.destroyFcmClient(client);
+					return false;
+				}
+				this.fcmConnections[userId] = client;
+				return true;
+			})
+			.finally(() => {
+				if (this.fcmStarting[userId] === starting) {
+					delete this.fcmStarting[userId];
+				}
+			});
+
+		this.fcmStarting[userId] = starting;
+		return starting;
+	}
+
+	destroyFcmClient(client) {
+		try {
+			if (client && typeof client.destroy === "function") client.destroy();
+		} catch (err) {
+			log.warn("destroying fcm client failed:", err.message);
+		}
 	}
 
 	stopFCMConnection(userId) {
 		log.info(`stopping fcm listener for user ${userId}`);
-		this.fcmConnections[userId].destroy();
+		// Invalidate any start still in flight, or it would install its client
+		// straight after this stop and quietly resurrect the listener.
+		delete this.fcmStartTokens[userId];
+		this.destroyFcmClient(this.fcmConnections[userId]);
 		delete this.fcmConnections[userId];
 	}
 
