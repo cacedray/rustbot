@@ -212,6 +212,54 @@ class RustPlusBot {
 		this.initConnection();
 	}
 
+	// Run fn, and never let it escape as a process-level exception.
+	//
+	// This process hosts EVERY tenant's bot. Rust+ response callbacks, the ws
+	// 'message' handler and timer bodies all run on the event loop with nothing
+	// above them, so a throw in any of them reached index.js's uncaughtException
+	// handler — which correctly treats that as fatal and calls process.exit(1).
+	// The result was that one bot's bad response killed every other user's bot
+	// too: a single `!heli` on a bot whose getInfo came back empty was enough.
+	//
+	// Nothing here tries to make the failure good. It scopes the blast radius to
+	// the one bot that misbehaved and leaves a stack in that bot's log.
+	guard(label, fn) {
+		try {
+			return fn();
+		} catch (err) {
+			this.log.error(
+				`${label} threw (contained - other bots unaffected):`,
+				err && err.stack ? err.stack : err,
+			);
+			return undefined;
+		}
+	}
+
+	// Same, for a Rust+ response callback. Returns true on failure to honour the
+	// library's contract: rustplus.js treats a truthy return as "handled", so the
+	// payload isn't decoded and re-emitted a second time. It also only deletes the
+	// seq→callback entry AFTER the callback returns, so a throw used to leak that
+	// entry as well.
+	guardResponse(callback, kind) {
+		return (message) => {
+			try {
+				return callback(message);
+			} catch (err) {
+				this.log.error(
+					`rust+ ${kind} response handler threw (contained - other bots unaffected):`,
+					err && err.stack ? err.stack : err,
+				);
+				return true;
+			}
+		};
+	}
+
+	// An interval whose body can't take the process down. Same contract as
+	// setInterval otherwise — returns the handle so teardown can clear it.
+	guardedInterval(label, fn, ms) {
+		return setInterval(() => this.guard(label, fn), ms);
+	}
+
 	// A setTimeout that stop() is guaranteed to kill, and that refuses to fire into a
 	// stopped bot. Use this for every ad-hoc/retry timer — never bare setTimeout.
 	later(fn, ms) {
@@ -219,7 +267,7 @@ class RustPlusBot {
 		const timer = setTimeout(() => {
 			this.timers.delete(timer);
 			if (this.stopped) return;
-			fn();
+			this.guard("deferred timer", fn);
 		}, ms);
 		this.timers.add(timer);
 		return timer;
@@ -245,8 +293,10 @@ class RustPlusBot {
 		// never break the socket write path, hence the try/catch.
 		const origSendRequest = this.rustplus.sendRequest.bind(this.rustplus);
 		this.rustplus.sendRequest = (data, callback) => {
+			let kind = "request";
 			try {
-				const bucket = this.apiLedger.record(classifyAppRequest(data));
+				kind = classifyAppRequest(data);
+				const bucket = this.apiLedger.record(kind);
 				if (
 					bucket < RustPlusBot.API_BUCKET_WARN_FLOOR &&
 					Date.now() - this.lastBucketWarn >= RustPlusBot.DOWN_LOG_THROTTLE_MS
@@ -259,7 +309,16 @@ class RustPlusBot {
 			} catch (err) {
 				/* ledger bugs must not take down the request path */
 			}
-			return origSendRequest(data, callback);
+			// The same shadow that catches every outgoing call also catches every
+			// INCOMING response handler, because rustplus.js invokes them inside its
+			// websocket 'message' listener where a throw becomes a fatal
+			// uncaughtException for the whole process. Wrapping here covers every
+			// call site in the repo at once — including the shared MarkerFeed's
+			// polling while this bot is the delegate.
+			return origSendRequest(
+				data,
+				callback ? this.guardResponse(callback, kind) : callback,
+			);
 		};
 		this.RustCommandHandler = new RustCommandHandler(
 			this.rustplus,
@@ -410,9 +469,11 @@ class RustPlusBot {
 		}
 
 		this.connectionTimeout = setTimeout(() => {
-			this.connectionInterval = setInterval(() => {
-				this.keepConAlive();
-			}, 5000);
+			this.connectionInterval = this.guardedInterval(
+				"connection checker",
+				() => this.keepConAlive(),
+				5000,
+			);
 		}, 5000);
 	}
 
@@ -497,17 +558,40 @@ class RustPlusBot {
 
 	setTeamInfo() {
 		this.rustplus.getTeamInfo((msg) => {
-			this.teamInfo = msg.response.teamInfo;
+			const teamInfo = msg && msg.response && msg.response.teamInfo;
+			if (teamInfo) this.teamInfo = teamInfo;
 		});
 	}
 
-	setServerInfo() {
+	// Every grid ref this bot ever prints is computed from serverInfo.mapSize, so
+	// failing to get it is not a cosmetic loss. getInfo comes back empty when the
+	// server is throttling us — exactly what happens when a batch of bots redials
+	// one server after its nightly restart — and this used to be a single shot,
+	// leaving that bot with no map size until the next reconnect hours later.
+	static SERVER_INFO_RETRY_MS = 15000;
+	static SERVER_INFO_MAX_ATTEMPTS = 8;
+
+	setServerInfo(attempt = 0) {
 		this.rustplus.getInfo((res) => {
-			if (res.response.info) {
-				this.serverInfo = res.response.info;
-				this.serverName = res.response.info.name;
+			const info = res && res.response && res.response.info;
+			if (info) {
+				this.serverInfo = info;
+				this.serverName = info.name;
 				this.pushServerName();
 			}
+			if (info && info.mapSize) return;
+
+			if (attempt + 1 >= RustPlusBot.SERVER_INFO_MAX_ATTEMPTS) {
+				this.log.warn(
+					`getInfo returned no map size after ${RustPlusBot.SERVER_INFO_MAX_ATTEMPTS} attempts - ` +
+						"grid refs will read 'unknown' until the next reconnect",
+				);
+				return;
+			}
+			this.later(
+				() => this.setServerInfo(attempt + 1),
+				RustPlusBot.SERVER_INFO_RETRY_MS,
+			);
 		});
 	}
 
@@ -1146,9 +1230,15 @@ class RustPlusBot {
 	}
 
 	handleTeamCommands() {
+		// Broadcasts arrive on the library's own EventEmitter, so an exception in
+		// here (a command handler, the Discord mirror, the chat-log push) escapes
+		// to the process. Contained per message: a broken !command answers nothing
+		// and logs a stack, rather than dropping every bot in the fleet.
 		this.rustplus.on("message", (message) => {
 			if (message.broadcast && message.broadcast.teamMessage) {
-				this.RustCommandHandler.handleTeamMessage(message, this.discordChannel);
+				this.guard("team message handler", () =>
+					this.RustCommandHandler.handleTeamMessage(message, this.discordChannel),
+				);
 			}
 		});
 	}
@@ -1734,19 +1824,23 @@ class RustPlusBot {
 
 	startDeathChecker() {
 		if (this.deathInterval) clearInterval(this.deathInterval);
-		this.deathInterval = setInterval(() => {
-			if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
-				return;
-			}
-			if (
-				this.hibernating &&
-				Date.now() - this.lastTeamPollAt < RustPlusBot.HIBERNATE_TEAM_POLL_MS
-			) {
-				return;
-			}
-			this.lastTeamPollAt = Date.now();
-			this.playerDiedCheck();
-		}, 1500);
+		this.deathInterval = this.guardedInterval(
+			"team poll",
+			() => {
+				if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
+					return;
+				}
+				if (
+					this.hibernating &&
+					Date.now() - this.lastTeamPollAt < RustPlusBot.HIBERNATE_TEAM_POLL_MS
+				) {
+					return;
+				}
+				this.lastTeamPollAt = Date.now();
+				this.playerDiedCheck();
+			},
+			1500,
+		);
 	}
 
 	getItemIdbyName(itemName) {
@@ -2506,7 +2600,8 @@ class RustPlusBot {
 
 	startDeviceMaintenance() {
 		if (this.maintenanceInterval) clearInterval(this.maintenanceInterval);
-		this.maintenanceInterval = setInterval(
+		this.maintenanceInterval = this.guardedInterval(
+			"device maintenance",
 			() => this.deviceMaintenance(),
 			RustPlusBot.DEVICE_MAINTENANCE_MS,
 		);
@@ -2777,7 +2872,8 @@ class RustPlusBot {
 
 	startStatusPanel() {
 		if (this.statusInterval) clearInterval(this.statusInterval);
-		this.statusInterval = setInterval(
+		this.statusInterval = this.guardedInterval(
+			"status panel refresh",
 			() => this.refreshStatusPanel(),
 			RustPlusBot.STATUS_PANEL_MS,
 		);
@@ -2851,8 +2947,16 @@ class RustPlusBot {
 
 	// World coords -> "G12" grid ref (or off-map sector). Logic lives in
 	// mapCoords.js (snapshot-tested).
+	//
+	// serverInfo comes from getInfo at connect and can legitimately be missing —
+	// a rate-limited connect is the common case. Reading .mapSize off undefined
+	// threw from inside a websocket callback, which killed the whole process, so
+	// a plain `!heli` on a bot with no serverInfo dropped every tenant's bot.
+	// Without a map size there is no honest grid ref, so say so.
 	mapCoords(marker) {
-		return markerPosition(marker, this.serverInfo.mapSize);
+		const mapSize = this.serverInfo && this.serverInfo.mapSize;
+		if (!mapSize) return "unknown";
+		return markerPosition(marker, mapSize);
 	}
 }
 
