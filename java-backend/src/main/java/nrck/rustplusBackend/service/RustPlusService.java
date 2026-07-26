@@ -5,10 +5,12 @@ import nrck.rustplusBackend.RustPlusEventHandler;
 import nrck.rustplusBackend.UsrDetails;
 import nrck.rustplusBackend.model.*;
 import nrck.rustplusBackend.repo.BotRepository;
+import nrck.rustplusBackend.repo.ChatLogRepository;
 import nrck.rustplusBackend.repo.UserRepository;
 import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
@@ -48,14 +50,44 @@ public class RustPlusService {
     private final UserRepository userRepository;
     private final RustPlusEventHandler rustPlusEventHandler;
     private final CacheService cacheService;
+    private final ChatLogRepository chatLogRepository;
 
-    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService) {
+    /**
+     * Ceiling on bots per user. Nothing capped this before, and a bot is not
+     * cheap: each one is a Rust+ websocket, a 1.5s team poll, a share of the
+     * hosting process, and a share of the game server's per-IP token bucket —
+     * which tops out around 20 bots per server across ALL users of this host.
+     * One account creating bots in a loop degrades everyone on those servers.
+     */
+    @Value("${app.max-bots-per-user:10}")
+    private int maxBotsPerUser;
+
+    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService, ChatLogRepository chatLogRepository) {
         this.botConfig = botConfig;
         this.restTemplate = restTemplate;
         this.botRepository = botRepository;
         this.userRepository = userRepository;
         this.rustPlusEventHandler = rustPlusEventHandler;
         this.cacheService = cacheService;
+        this.chatLogRepository = chatLogRepository;
+    }
+
+    /**
+     * Checked only on the paths that create a NEW bot — re-pairing an existing
+     * server refreshes its credentials and must keep working at the limit, or
+     * hitting the cap would break the bots a user already has.
+     */
+    private boolean atBotLimit(String ownerId) {
+        long owned = botRepository.countByOwnerId(ownerId);
+        if (owned < maxBotsPerUser) return false;
+        log.warn("bot creation refused for owner {}: at the {}-bot limit", ownerId, maxBotsPerUser);
+        return true;
+    }
+
+    private ResponseEntity<?> botLimitResponse() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body("You already have the maximum of " + maxBotsPerUser
+                        + " servers. Delete one before pairing another.");
     }
 
     public ResponseEntity<?> createNewBot(Authentication auth, RustPlusBot bot) {
@@ -63,6 +95,7 @@ public class RustPlusService {
         //TODO: Maybe check if bot is correct syntax
 
         if (refreshExistingBot(usrDetails.usrId(), bot)) return ResponseEntity.ok().build();
+        if (atBotLimit(usrDetails.usrId())) return botLimitResponse();
         persistAndStartNewBot(bot, usrDetails.usrId(), usrDetails.getUsername());
         return ResponseEntity.ok().build();
     }
@@ -81,6 +114,7 @@ public class RustPlusService {
 
         return userRepository.findById(userId).map(user -> {
             if (refreshExistingBot(user.getId(), bot)) return ResponseEntity.ok().build();
+            if (atBotLimit(user.getId())) return botLimitResponse();
             persistAndStartNewBot(bot, user.getId(), user.getUsername());
             return ResponseEntity.ok().build();
         }).orElse(ResponseEntity.notFound().build());
@@ -215,9 +249,31 @@ public class RustPlusService {
 
     public ResponseEntity<String> deleteBot(Authentication auth, String botId) {
         return isBotOwner(auth, botId).map(bot -> {
-            //TODO: Send stop to js side if running
-            webSocketUpdate();
+            // Stop the runtime FIRST. Deleting only the document left the node-bot
+            // holding the websocket, every timer, the tracker poll and the shared
+            // MarkerFeed subscription forever: still announcing into a team chat
+            // for a bot its owner deleted, still spending that game server's
+            // per-IP Rust+ budget, and still counted healthy. With no document
+            // left there was nothing to find the zombie by either.
+            try {
+                restTemplate.postForObject(
+                        botConfig.REST_URL() + "/bots" + "/stop?botId=" + botId, "", String.class);
+            } catch (Exception e) {
+                // An unreachable node-bot must not make a bot undeletable, and
+                // proceeding leaks nothing: restore only starts bots that still
+                // have a document, so this one cannot come back on its own.
+                log.warn("stop for deleted bot {} failed ({}) - deleting anyway", botId, e.getMessage());
+            }
+            cacheService.removeBot(botId);
+
+            long purgedRows = chatLogRepository.deleteByBotId(botId);
             botRepository.deleteById(botId);
+            log.info("bot {} deleted by {} ({} chat rows purged)", botId,
+                    ((UsrDetails) auth.getPrincipal()).getUsername(), purgedRows);
+
+            // After the delete, so dashboards refresh onto the new state rather
+            // than the one being torn down.
+            webSocketUpdate();
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }

@@ -15,4 +15,8 @@ public interface BotRepository extends MongoRepository<RustPlusBot, String> {
     // Restart recovery: only the bots that should be running (beats scanning all).
     List<RustPlusBot> findByRunningTrue();
 
+    // Per-user bot cap (app.max-bots-per-user) — a count, not a findByOwnerId().size(),
+    // so the check doesn't drag every bot document back on each pairing.
+    long countByOwnerId(String ownerId);
+
 }

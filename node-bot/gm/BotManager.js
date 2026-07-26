@@ -388,7 +388,20 @@ class BotManager {
 			`server pairing -> backend: ${serverIp}:${serverPort} for user ${userId} ` +
 				`(creates the bot, or refreshes+restarts an existing one)`,
 		);
-		this.rest.addBotFromFCM(serverIp, serverPort, steam, token, userId);
+		// The backend can refuse: a user at the per-user bot cap gets a 409. There
+		// is nowhere to tell them — they are in the Companion app and no bot exists
+		// to speak through — so say it in the log, which is where an operator will
+		// look when someone reports "I paired and nothing happened".
+		this.rest
+			.addBotFromFCM(serverIp, serverPort, steam, token, userId)
+			.then((persisted) => {
+				if (!persisted) {
+					log.warn(
+						`backend did not create a bot for ${serverIp}:${serverPort} (user ${userId}) - ` +
+							`at the per-user bot limit, or the backend rejected it`,
+					);
+				}
+			});
 	}
 
 	getFCMState(userId) {
