@@ -1,5 +1,6 @@
 const PushReceiverClient = require("@liamcottle/push-receiver/src/client");
 const { makeLog } = require("../util/log.js");
+const { classifyPushAge } = require("./stalePush.js");
 
 const log = makeLog("fcm");
 
@@ -27,9 +28,10 @@ class FCMListener {
 			client.rpmLive = true;
 			client.rpmConnects += 1;
 			// Every login clears the persistent-id list (we pass none), so Google
-			// replays whatever it buffered while we were gone. Duplicate pairing
-			// lines in team chat right after a reconnect are that replay, NOT a
-			// second pairing — worth saying in the log so nobody chases it again.
+			// replays whatever it buffered while we were gone. handleFCMEvents
+			// drops the replays that are visibly old (stalePush.js), but a replay
+			// younger than the pairing window still flows — a duplicate pairing
+			// line right after a reconnect is that replay, NOT a second pairing.
 			log.info(
 				`push connected (user ${userId}, connection #${client.rpmConnects})` +
 					(client.rpmConnects > 1 ? " - buffered pushes may replay" : ""),
@@ -62,6 +64,10 @@ class FCMListener {
 			data.appData.map((item) => [item.key, item.value]),
 		);
 		const channel = appDataMap["gcm.notification.android_channel_id"];
+		// Replay detection off the stanza's own send stamp — see stalePush.js.
+		// Google replays the buffered tail after EVERY (re)login, so the first
+		// push after a restart is usually old news, not a new event.
+		const age = classifyPushAge(data && data.sent);
 
 		// EVERY arrival is logged before any routing decision. The 2026-07-22 pairing
 		// hunt cost hours precisely because this line didn't exist: "the alarm never
@@ -69,14 +75,26 @@ class FCMListener {
 		// the outside, and the chat log can only ever show the pairings that worked.
 		log.info(
 			`push received (user ${userId}) channel=${channel || "none"} ` +
-				`title=${JSON.stringify(appDataMap["title"] || "")}`,
+				`title=${JSON.stringify(appDataMap["title"] || "")} ` +
+				(age.ageMs == null
+					? "sent=unknown"
+					: `sent ${Math.round(age.ageMs / 1000)}s ago`),
 		);
 
 		switch (channel) {
 			case "pairing":
-				this.pairingAction(userId, appDataMap);
+				this.pairingAction(userId, appDataMap, age);
 				break;
 			case "alarm":
+				if (age.alarmStale) {
+					// A raid alert this old is a replay of an alarm the team already
+					// saw fire (or slept through) — re-announcing it now reads as a
+					// NEW raid and sends everyone home for nothing.
+					log.info(
+						`alarm DROPPED as stale replay (user ${userId}, sent ${Math.round(age.ageMs / 60000)}m ago)`,
+					);
+					break;
+				}
 				this.handleAlarmNotification(userId, appDataMap);
 				break;
 			default:
@@ -93,7 +111,7 @@ class FCMListener {
 	// paired, absent = the server itself was paired. The old title-based switch
 	// dropped Smart Alarm pairings silently and — worse — fell through to
 	// addBotFromFCM for Storage Monitors, creating a duplicate bot per pairing.
-	pairingAction(userId, appDataMap) {
+	pairingAction(userId, appDataMap, age) {
 		let body;
 		try {
 			body = JSON.parse(appDataMap["body"]);
@@ -102,13 +120,36 @@ class FCMListener {
 			return;
 		}
 
+		const stale = !!(age && age.pairingStale);
 		const where = `${body.ip}:${body.port}`;
 		if (body.entityId) {
+			// A stale entity pairing is a replay of one the user did long ago —
+			// letting it through would re-arm !add and drop a "Save it" line in
+			// team chat after every restart. One exception: a Smart Alarm needs no
+			// !add (its alerts carry the in-game title), only REGISTRATION for the
+			// wipe/destroyed cleanup — so a stale alarm pairing still flows through
+			// and is saved if it somehow isn't yet, just without any chat noise.
+			if (stale && Number(body.entityType) !== 2) {
+				log.info(
+					`entity pairing DROPPED as stale replay (user ${userId}) entityId=${body.entityId} ` +
+						`type=${body.entityType ?? "?"} sent ${Math.round(age.ageMs / 60000)}m ago - re-pair in-game if this was real`,
+				);
+				return;
+			}
 			log.info(
 				`pairing -> ENTITY (user ${userId}) entityId=${body.entityId} ` +
-					`type=${body.entityType ?? "?"} name=${JSON.stringify(body.entityName ?? "")} server=${where}`,
+					`type=${body.entityType ?? "?"} name=${JSON.stringify(body.entityName ?? "")} server=${where}` +
+					(stale ? " (stale alarm replay - register silently)" : ""),
 			);
-			this.botmanager.handleEntityPairing(body, userId);
+			this.botmanager.handleEntityPairing(body, userId, stale);
+		} else if (stale) {
+			// A replayed SERVER pairing adds nothing: the backend already holds
+			// this bot (it was created when the pairing was fresh, or the user
+			// gave up and will re-pair anyway).
+			log.info(
+				`server pairing DROPPED as stale replay (user ${userId}) server=${where} ` +
+					`sent ${Math.round(age.ageMs / 60000)}m ago`,
+			);
 		} else {
 			// The body keys go in the line on purpose. If Facepunch ever renames or
 			// drops entityId, every device pairing silently lands HERE and reads as a

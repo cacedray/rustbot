@@ -109,6 +109,12 @@ services:
       # All BattleMetrics traffic goes through the gateway — node-bot no longer
       # holds the BM token or talks to api.battlemetrics.com itself.
       BM_GATEWAY_URL: http://bmgateway:3000
+      # Feed event history (!heli/!cargo "last seen", armed loot timers) — on a
+      # volume so restarts/redeploys don't reset it. Removing the volume (or
+      # just the file) is the "start clean" debugging path.
+      FEED_STATE_FILE: /data/feedState.json
+    volumes:
+      - feed_state:/data
     depends_on:
       - backend
       - bmgateway
@@ -183,3 +189,5 @@ volumes:
   mongo_data:
     external: true
     name: stack_mongo_data
+  # node-bot's persisted MarkerFeed event history (see FEED_STATE_FILE above).
+  feed_state:

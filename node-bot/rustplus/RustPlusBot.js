@@ -97,7 +97,10 @@ class RustPlusBot {
 	// Entity id of the most recent smart-device pairing — !adddevice <name> without
 	// an id defaults to it (pair -> name is the normal flow). In-memory only: after
 	// a restart the explicit-id form still works, and it's cleared on wipe.
+	// Consumed by the !add that saves it, and expires after PAIRING_FRESH_MS —
+	// an id-less !add half a day later must not silently grab a forgotten id.
 	lastPairedId = null;
+	lastPairedAt = 0;
 	// 10-min device pass: wipe check, destroyed-device removal, upkeep alerts.
 	maintenanceInterval;
 	// One-shot wipe check right after (re)connect — wipes always come with a
@@ -709,10 +712,25 @@ class RustPlusBot {
 		if (parts.length >= 2) {
 			id = stripQuotes(parts[1]);
 		} else if (this.lastPairedId != null) {
+			// A pending pairing only counts while it's recent. Older than the
+			// window it's as good as gone — the user who paired it walked away,
+			// and silently naming THAT id now would be a surprise.
+			const age = Date.now() - this.lastPairedAt;
+			if (age > RustPlusBot.PAIRING_FRESH_MS) {
+				this.lastPairedId = null;
+				this.sendTeamMessage(
+					"The last pairing was " +
+						Math.round(age / 60000) +
+						"m ago - too old to trust. Pair the device again, or use !add [name] [id]",
+				);
+				return;
+			}
 			id = this.lastPairedId;
 		} else {
+			// Covers never-paired AND already-consumed: a successful !add clears
+			// the pending id, so a second id-less !add lands here on purpose.
 			this.sendTeamMessage(
-				"No device paired recently. Pair one in-game first, or use !add [name] [id]",
+				"No new pairing to add. Pair a device in-game, then !add [name] - or use !add [name] [id]",
 			);
 			return;
 		}
@@ -763,6 +781,12 @@ class RustPlusBot {
 		if (!saved) {
 			this.sendTeamMessage("Couldn't save the device right now, try again.");
 			return;
+		}
+		// The pending pairing is consumed by the !add that saved it (explicit-id
+		// or defaulted — same device either way). A second id-less !add then
+		// answers "no new pairing" instead of silently renaming this one.
+		if (this.lastPairedId != null && String(this.lastPairedId) === String(id)) {
+			this.lastPairedId = null;
 		}
 		this.noteDevicesChanged(); // new row on the web panel within a push
 		this.sendTeamMessage(
@@ -2754,6 +2778,7 @@ class RustPlusBot {
 			this.upkeepAlerted = new Set();
 			this.watchSeen = new Set();
 			this.lastPairedId = null;
+			this.lastPairedAt = 0;
 			// clearDevices() emptied both the registry and every group — the web
 			// panel must empty with it, not keep drawing dead switches.
 			this.deviceStates = [];
@@ -2804,6 +2829,10 @@ class RustPlusBot {
 		2: "Smart Alarm",
 		3: "Storage Monitor",
 	};
+	// How long an id-less !add trusts the pending pairing. Matches the FCM
+	// listener's replay window (stalePush.js) — one story: pair, then name it
+	// within 10 minutes.
+	static PAIRING_FRESH_MS = 10 * 60 * 1000;
 
 	// Confirm EVERY smart-entity pairing in team chat — alarms and storage monitors
 	// used to pair with no feedback at all. Switches/monitors need a team-chosen
@@ -2811,14 +2840,22 @@ class RustPlusBot {
 	// Smart Alarms are saved IMMEDIATELY under "alarm-<id>": their alerts carry the
 	// title/message set in-game, so a bot-side name adds nothing — being registered
 	// is what matters (wipe purge + destroyed-detection then cover them).
-	async onEntityPaired(body) {
+	// opts.stale = a replayed push from before a restart (only alarm pairings
+	// arrive stale — the listener drops the rest): register if somehow missing,
+	// but never chat about the expected case and never re-arm !add.
+	async onEntityPaired(body, opts = {}) {
+		const stale = !!(opts && opts.stale);
 		const type = Number(body.entityType);
 		const id = String(body.entityId);
 		const typeName =
 			RustPlusBot.ENTITY_TYPE_NAMES[type] || body.entityName || "Smart device";
 		// Remembered for id-less !add — also for alarms: !add <name> right after
-		// pairing one renames the auto-saved alarm-<id> entry.
-		this.lastPairedId = id;
+		// pairing one renames the auto-saved alarm-<id> entry. A stale replay
+		// must NOT re-arm this: the pairing moment has long passed.
+		if (!stale) {
+			this.lastPairedId = id;
+			this.lastPairedAt = Date.now();
+		}
 
 		if (type === 2) {
 			let devices;
@@ -2828,13 +2865,17 @@ class RustPlusBot {
 				devices = null;
 			}
 			if (devices && devices[id] != null) {
-				this.sendTeamMessage(
-					"Smart Alarm re-paired (id " +
-						id +
-						') - already saved as "' +
-						devices[id] +
-						'".',
-				);
+				// Already registered — for a stale replay that's the expected
+				// case, and total silence is the whole point of the stale flag.
+				if (!stale) {
+					this.sendTeamMessage(
+						"Smart Alarm re-paired (id " +
+							id +
+							') - already saved as "' +
+							devices[id] +
+							'".',
+					);
+				}
 				return;
 			}
 			const name = "alarm-" + id;
@@ -2842,13 +2883,26 @@ class RustPlusBot {
 			// don't create an ambiguous name, fall back to the manual hint.
 			const clash = findDeviceByName(devices, name);
 			if (clash && clash.id !== id) {
-				this.sendTeamMessage(
-					"Smart Alarm paired (id " + id + "). Save it: !add [name]",
-				);
+				if (!stale) {
+					this.sendTeamMessage(
+						"Smart Alarm paired (id " + id + "). Save it: !add [name]",
+					);
+				}
 				return;
 			}
 			const saved = await this.botManager.addDevice(this.botId, name, id);
 			if (saved) this.noteDevicesChanged();
+			if (stale && !saved) {
+				// No chat for a failed recovery of an old replay — the next
+				// replay or a fresh re-pair will retry.
+				this.log.warn(
+					`stale alarm pairing ${id} arrived unregistered but saving failed`,
+				);
+				return;
+			}
+			// A stale replay that actually SAVED something is the one replay
+			// worth a line: the original push arrived while the bot was down,
+			// and this registration is the recovery.
 			this.sendTeamMessage(
 				saved
 					? "Smart Alarm paired and saved (id " +
@@ -2867,6 +2921,8 @@ class RustPlusBot {
 			return;
 		}
 
+		// Belt and braces: the listener never forwards stale non-alarm pairings.
+		if (stale) return;
 		this.sendTeamMessage(
 			typeName + " paired (id " + id + "). Save it: !add [name]",
 		);

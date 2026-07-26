@@ -1,3 +1,5 @@
 .env
 config.json
 node_modules/
+# local feedStateStore fallback (containers use the FEED_STATE_FILE volume)
+data/

@@ -118,6 +118,11 @@ services:
       DISCORD_TOKEN: ${DISCORD_TOKEN:-}
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
       DISCORD_BOT_ID: ${DISCORD_BOT_ID:-}
+      # Feed event history survives restarts/redeploys (project-scoped volume,
+      # so the test stack never shares state with prod).
+      FEED_STATE_FILE: /data/feedState.json
+    volumes:
+      - feed_state:/data
     depends_on:
       - backend
       - bmgateway
@@ -179,3 +184,5 @@ services:
 volumes:
   # Project-scoped (rustplus-test_mongo_data) — a fresh, disposable test DB.
   mongo_data:
+  # node-bot's persisted MarkerFeed event history (rustplus-test_feed_state).
+  feed_state:

@@ -57,9 +57,19 @@ class MarkerFeed {
 	// silent than "crate is now lootable" 20 minutes after it opened.
 	static LOOT_GRACE_MS = 2 * 60 * 1000;
 
-	constructor(serverKey) {
+	// opts.restore    — event state a previous process persisted (feedStateStore)
+	// opts.onEventState — callback handed every changed event-state snapshot
+	constructor(serverKey, opts = {}) {
 		this.serverKey = serverKey;
 		this.log = makeLog("feed").child(serverKey);
+		this.onEventState = (opts && opts.onEventState) || null;
+		this.lastPersistedFp = null; // change detector for maybePersistEventState
+		// Restored in-flight event candidates — checked against what actually
+		// still exists on the server at the seed pass (adoptRestoredEvents).
+		this.restoredHeliMarker = null;
+		this.restoredCargoMarker = null;
+		this.restoredDeepseaIds = null;
+		this.restoredDeepseaMarker = null;
 		this.subscribers = new Set(); // RustPlusBot instances
 		this.markerIds = new Set(); // known marker ids (all types, like the old per-bot set)
 		this.heliMarker = null;
@@ -91,6 +101,124 @@ class MarkerFeed {
 		// draws it for a while after the kill — Rust drops the marker the moment
 		// the heli dies, so without this the spot is simply lost.
 		this.heliDown = null;
+		if (opts && opts.restore) this.restoreEventState(opts.restore);
+	}
+
+	// --- Event-state persistence (survives node restarts/redeploys) ---
+	//
+	// A restart used to reset every answer to "hasnt been seen yet" and
+	// re-announce any heli/cargo still in the air. The store (feedStateStore)
+	// keeps the history; these three methods are the feed's side of it.
+
+	restoreEventState(state) {
+		if (!state || typeof state !== "object") return;
+		const asMs = (v) => (Number.isFinite(v) && v > 0 ? v : null);
+		this.lastHeli = asMs(state.lastHeli) || 0;
+		this.heliLeft = asMs(state.heliLeft);
+		this.lastCargo = asMs(state.lastCargo);
+		this.cargoLeft = asMs(state.cargoLeft);
+		this.lastLarge = asMs(state.lastLarge);
+		this.lastSmall = asMs(state.lastSmall);
+		this.heliDown =
+			state.heliDown && asMs(state.heliDown.at) ? state.heliDown : null;
+		// In-flight candidates wait for the seed pass — whether they still exist
+		// is only knowable once the first marker snapshot arrives.
+		this.restoredHeliMarker = state.heliMarker || null;
+		this.restoredCargoMarker = state.cargoMarker || null;
+		this.restoredDeepseaIds = Array.isArray(state.deepseaIds)
+			? state.deepseaIds
+			: null;
+		this.restoredDeepseaMarker = state.deepseaMarker || null;
+		// Armed loot timers keep their absolute deadlines. Ones the downtime
+		// overran stay only if still inside the grace window — firePendingLoot
+		// applies the same cut, this just avoids restoring known-dead entries.
+		const now = Date.now();
+		for (const p of Array.isArray(state.pendingLoot) ? state.pendingLoot : []) {
+			if (p && p.kind && Number.isFinite(p.due) && now <= p.due + MarkerFeed.LOOT_GRACE_MS) {
+				this.pendingLoot.push({ kind: p.kind, due: p.due });
+			}
+		}
+		if (this.pendingLoot.length > 0) {
+			this.log.info(
+				`restored ${this.pendingLoot.length} armed loot timer(s) from the previous process`,
+			);
+		}
+	}
+
+	// Seed-pass half of the restore: a restart doesn't end an in-flight event.
+	// If the restored heli/cargo/deepsea ids still exist on the server, adopt
+	// them silently instead of letting the diff re-announce what the team
+	// already heard; if they're gone, the event ended while we were dark — we
+	// can't know when, so nothing is said (and no "down"/"left" is invented).
+	adoptRestoredEvents(markers) {
+		const byId = new Map(markers.map((m) => [m.id, m]));
+		if (this.restoredHeliMarker && byId.has(this.restoredHeliMarker.id)) {
+			this.heliMarker = byId.get(this.restoredHeliMarker.id);
+			this.markerIds.add(this.heliMarker.id); // seedIds skipped heli ids
+			this.log.info("adopted in-flight heli from restored state (no re-announce)");
+		}
+		if (this.restoredCargoMarker && byId.has(this.restoredCargoMarker.id)) {
+			this.cargoMarker = byId.get(this.restoredCargoMarker.id);
+			this.markerIds.add(this.cargoMarker.id);
+			this.log.info("adopted cargo from restored state (no re-announce)");
+		}
+		if (this.restoredDeepseaIds) {
+			const alive = this.restoredDeepseaIds.filter((id) => byId.has(id));
+			if (alive.length > 0) {
+				this.deepseaIds = new Set(alive);
+				this.deepseaMarker = this.restoredDeepseaMarker;
+			}
+		}
+		this.restoredHeliMarker = null;
+		this.restoredCargoMarker = null;
+		this.restoredDeepseaIds = null;
+		this.restoredDeepseaMarker = null;
+	}
+
+	serializeEventState() {
+		const slim = (m) => (m ? { id: m.id, x: m.x, y: m.y } : null);
+		return {
+			lastHeli: this.lastHeli,
+			heliLeft: this.heliLeft,
+			lastCargo: this.lastCargo,
+			cargoLeft: this.cargoLeft,
+			lastLarge: this.lastLarge,
+			lastSmall: this.lastSmall,
+			heliDown: this.heliDown,
+			heliMarker: slim(this.heliMarker),
+			cargoMarker: slim(this.cargoMarker),
+			deepseaIds: this.deepseaIds ? [...this.deepseaIds] : null,
+			deepseaMarker: slim(this.deepseaMarker),
+			pendingLoot: this.pendingLoot,
+			savedAt: Date.now(),
+		};
+	}
+
+	// Persist when — and only when — something history-shaped changed. The
+	// fingerprint tracks ids and timestamps, NOT live positions: a flying heli
+	// moves every tick, and its path is not history worth an fsync each 1.5s.
+	maybePersistEventState() {
+		if (!this.onEventState) return;
+		const fp = [
+			this.lastHeli,
+			this.heliLeft,
+			this.lastCargo,
+			this.cargoLeft,
+			this.lastLarge,
+			this.lastSmall,
+			this.heliDown && this.heliDown.at,
+			this.heliMarker && this.heliMarker.id,
+			this.cargoMarker && this.cargoMarker.id,
+			this.deepseaIds ? [...this.deepseaIds].join("+") : "",
+			this.pendingLoot.map((p) => `${p.kind}@${p.due}`).join("+"),
+		].join("|");
+		if (fp === this.lastPersistedFp) return;
+		this.lastPersistedFp = fp;
+		try {
+			this.onEventState(this.serializeEventState());
+		} catch (err) {
+			this.log.warn("persisting feed event state failed:", err.message);
+		}
 	}
 
 	get size() {
@@ -157,6 +285,14 @@ class MarkerFeed {
 		this.deepseaMarker = null;
 		this.pendingLoot = []; // the crate/heli those timers belonged to is gone
 		this.heliDown = null; // that wreck was on the old map
+		// Restored-but-unadopted candidates are pre-wipe garbage too.
+		this.restoredHeliMarker = null;
+		this.restoredCargoMarker = null;
+		this.restoredDeepseaIds = null;
+		this.restoredDeepseaMarker = null;
+		// Persist the CLEARED state — otherwise the next restart would restore
+		// pre-wipe history the wipe purge just announced away.
+		this.maybePersistEventState();
 	}
 
 	// Arm a delayed announcement. One per kind: calling a rig again (or a second
@@ -198,6 +334,9 @@ class MarkerFeed {
 		if (!bot) return; // nobody connected — resume when a socket is back
 		this.delegateId = bot.botId;
 		this.firePendingLoot(Date.now());
+		// Loot timers firing/expiring is a state change even when the marker
+		// response never lands (a mute server mustn't leave dead timers on disk).
+		this.maybePersistEventState();
 		// World size is server-global; any subscriber's serverInfo will do.
 		if (bot.serverInfo && bot.serverInfo.mapSize) {
 			this.mapSize = bot.serverInfo.mapSize;
@@ -233,10 +372,13 @@ class MarkerFeed {
 
 		if (!this.initialized) {
 			// Seed pass: adopt current ids (except heli/cargo, so in-progress events
-			// still announce) without emitting anything.
+			// still announce) without emitting anything. Events the PREVIOUS process
+			// already announced are adopted from the restored state instead.
 			for (const id of seedIds(markers)) this.markerIds.add(id);
+			this.adoptRestoredEvents(markers);
 			this.initialized = true;
 			this.setLatestMarkers(markers);
+			this.maybePersistEventState();
 			return;
 		}
 
@@ -286,6 +428,7 @@ class MarkerFeed {
 				}
 			}
 			this.emit({ kind: "server-restart" });
+			this.maybePersistEventState();
 			return;
 		}
 
@@ -378,6 +521,7 @@ class MarkerFeed {
 		}
 
 		this.flushOffMapVendys();
+		this.maybePersistEventState();
 	}
 
 	// Deep-sea heuristic: several new vending machines far off the map edge

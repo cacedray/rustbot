@@ -261,11 +261,84 @@ test("addDevice without an id and no recent pairing explains both forms", async 
 	const bot = makeBot();
 	await bot.addDevice("door");
 	assert.deepEqual(bot.calls.added, []);
-	assert.match(bot.sent[0], /No device paired recently/);
+	assert.match(bot.sent[0], /No new pairing to add/);
 	assert.match(bot.sent[0], /!add \[name\] \[id\]/);
 
 	await bot.addDevice("");
 	assert.match(bot.sent[1], /Wrong syntax/);
+});
+
+test("a successful !add consumes the pairing - the next id-less !add says so", async () => {
+	const bot = makeBot();
+	await bot.onEntityPaired({ entityType: "1", entityId: "111" });
+	await bot.addDevice("door");
+	assert.deepEqual(bot.calls.added, [["door", "111"]]);
+	assert.equal(bot.lastPairedId, null, "consumed by the save");
+
+	await bot.addDevice("door2");
+	assert.deepEqual(bot.calls.added.length, 1, "nothing new to add");
+	assert.match(bot.sent[2], /No new pairing to add/);
+});
+
+test("an !add that saved the pending id EXPLICITLY consumes it too", async () => {
+	const bot = makeBot();
+	await bot.onEntityPaired({ entityType: "1", entityId: "111" });
+	await bot.addDevice("door 111");
+	assert.equal(bot.lastPairedId, null);
+});
+
+test("an !add of a DIFFERENT explicit id leaves the pending pairing armed", async () => {
+	const bot = makeBot({ devices: {} });
+	await bot.onEntityPaired({ entityType: "1", entityId: "111" });
+	await bot.addDevice("door 222"); // older pairing message, typed id
+	assert.equal(bot.lastPairedId, "111", "the fresh pairing is still nameable");
+	await bot.addDevice("gate");
+	assert.deepEqual(bot.calls.added, [["door", "222"], ["gate", "111"]]);
+});
+
+test("a FAILED !add does not consume the pairing", async () => {
+	const bot = makeBot();
+	bot.botManager.addDevice = async () => false; // backend down
+	await bot.onEntityPaired({ entityType: "1", entityId: "111" });
+	await bot.addDevice("door");
+	assert.match(bot.sent[1], /Couldn't save/);
+	assert.equal(bot.lastPairedId, "111", "still there for the retry");
+});
+
+test("an id-less !add refuses a pairing older than the 10-min window", async () => {
+	const bot = makeBot();
+	await bot.onEntityPaired({ entityType: "1", entityId: "111" });
+	bot.lastPairedAt = Date.now() - 11 * 60 * 1000;
+	await bot.addDevice("door");
+	assert.deepEqual(bot.calls.added, []);
+	assert.match(bot.sent[1], /too old to trust/);
+	assert.equal(bot.lastPairedId, null, "expired = gone; !add [name] [id] still works");
+});
+
+// --- stale (replayed) pairings: the FCM listener only forwards ALARM ones ---
+
+test("a stale alarm pairing that's already saved is completely silent", async () => {
+	const bot = makeBot({ devices: { 555: "alarm-555" } });
+	await bot.onEntityPaired({ entityType: "2", entityId: "555" }, { stale: true });
+	assert.deepEqual(bot.sent, [], "the whole point: no chat after a restart");
+	assert.deepEqual(bot.calls.added, []);
+	assert.ok(bot.lastPairedId == null, "a replay must not re-arm !add");
+});
+
+test("a stale alarm pairing that was never registered is the recovery: saved + announced", async () => {
+	const bot = makeBot();
+	await bot.onEntityPaired({ entityType: "2", entityId: "555" }, { stale: true });
+	assert.deepEqual(bot.calls.added, [["alarm-555", "555"]]);
+	assert.equal(bot.sent.length, 1);
+	assert.match(bot.sent[0], /Smart Alarm paired and saved \(id 555\)/);
+	assert.ok(bot.lastPairedId == null, "still no !add re-arm");
+});
+
+test("belt and braces: a stale switch pairing reaching the bot stays silent", async () => {
+	const bot = makeBot();
+	await bot.onEntityPaired({ entityType: "1", entityId: "111" }, { stale: true });
+	assert.deepEqual(bot.sent, []);
+	assert.ok(bot.lastPairedId == null);
 });
 
 test("id-less addDevice right after an alarm pairing renames the auto-saved entry", async () => {

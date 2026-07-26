@@ -603,3 +603,120 @@ test("a wipe clears the crash site with the map", () => {
 	feed.resetForWipe();
 	assert.equal(feed.heliDown, null);
 });
+
+// --- event-state persistence: a node restart/redeploy must not reset history ---
+// The store side is feedStateStore.test.js; here the feed's serialize/restore
+// round-trip is driven through JSON like the real file path would.
+
+function makeFeedWithCapture(markersRefBot, restore) {
+	const captured = [];
+	const feed = new MarkerFeed("1.2.3.4:28082", {
+		restore,
+		onEventState: (s) => captured.push(JSON.parse(JSON.stringify(s))),
+	});
+	feed.subscribeQuiet = (bot) => feed.subscribers.add(bot);
+	if (markersRefBot) feed.subscribeQuiet(markersRefBot);
+	return { feed, captured };
+}
+
+test("event history round-trips: a restarted feed keeps !heli/!cargo answers", () => {
+	let markers = [heliAt(9, 500, 500)];
+	const a = fakeBot("A", () => markers);
+	const { feed, captured } = makeFeedWithCapture(a);
+
+	feed.tick(); // seed
+	feed.tick(); // heli spawn
+	markers = [];
+	feed.tick(); // shot down -> heliLeft, crash site, loot timer armed
+	assert.ok(captured.length > 0, "state changes were handed to the store");
+	const state = captured[captured.length - 1];
+
+	// "New process": same server, restored state, heli long gone.
+	const b = fakeBot("B", () => []);
+	const { feed: feed2 } = makeFeedWithCapture(b, state);
+	assert.equal(feed2.lastHeli, feed.lastHeli, "!heli spawn time survives");
+	assert.equal(feed2.heliLeft, feed.heliLeft, "!heli down time survives");
+	assert.deepEqual(feed2.heliDown, feed.heliDown, "crash site survives");
+	assert.equal(feed2.pendingLoot.length, 1, "armed crate timer survives");
+
+	feed2.tick(); // seed on the new process
+	feed2.tick();
+	assert.deepEqual(b.events, [], "restoring history announces nothing by itself");
+});
+
+test("an in-flight heli is adopted after a restart, not re-announced — and its down still is", () => {
+	let markers = [heliAt(9, 500, 500)];
+	const a = fakeBot("A", () => markers);
+	const { feed, captured } = makeFeedWithCapture(a);
+	feed.tick(); // seed
+	feed.tick(); // spawn announced by the OLD process
+	const state = captured[captured.length - 1];
+
+	const b = fakeBot("B", () => markers);
+	const { feed: feed2 } = makeFeedWithCapture(b, state);
+	feed2.tick(); // seed: heli id restored -> adopted
+	feed2.tick();
+	assert.deepEqual(b.events, [], "no second 'heli inbound' after the restart");
+	assert.equal(feed2.heliMarker.id, 9, "the flight is tracked");
+
+	markers = [];
+	feed2.tick(); // down detection still works across the restart
+	assert.deepEqual(b.events.map((e) => e.kind), ["heli-down"]);
+});
+
+test("a heli that ended while the process was down stays unsaid", () => {
+	let markers = [heliAt(9, 500, 500)];
+	const a = fakeBot("A", () => markers);
+	const { feed, captured } = makeFeedWithCapture(a);
+	feed.tick();
+	feed.tick(); // spawn
+	const state = captured[captured.length - 1];
+
+	// New process comes up AFTER the heli is gone: we can't know when or how.
+	const b = fakeBot("B", () => []);
+	const { feed: feed2 } = makeFeedWithCapture(b, state);
+	feed2.tick(); // seed: restored heli id no longer exists
+	feed2.tick();
+	assert.deepEqual(b.events, [], "no invented 'down'/'left' line");
+	assert.equal(feed2.heliMarker, null);
+	assert.ok(feed2.lastHeli > 0, "spawn history still answers !heli");
+});
+
+test("a restored loot timer fires; one the downtime overran is dropped", () => {
+	const soon = { kind: "large-lootable", due: Date.now() + 60 * 1000 };
+	const dead = {
+		kind: "small-lootable",
+		due: Date.now() - MarkerFeed.LOOT_GRACE_MS - 1000,
+	};
+	const b = fakeBot("B", () => []);
+	const { feed } = makeFeedWithCapture(b, {
+		pendingLoot: [soon, dead],
+	});
+	assert.deepEqual(
+		feed.pendingLoot.map((p) => p.kind),
+		["large-lootable"],
+		"the overrun timer is not restored at all",
+	);
+	feed.tick(); // seed
+	due(feed, "large-lootable").due = Date.now();
+	feed.tick();
+	assert.deepEqual(b.events.map((e) => e.kind), ["large-lootable"]);
+});
+
+test("resetForWipe persists the CLEARED state so a restart can't resurrect pre-wipe history", () => {
+	let markers = [heliAt(9, 500, 500)];
+	const a = fakeBot("A", () => markers);
+	const { feed, captured } = makeFeedWithCapture(a);
+	feed.tick();
+	feed.tick(); // spawn -> history exists
+	feed.resetForWipe();
+
+	const state = captured[captured.length - 1];
+	assert.equal(state.lastHeli, 0, "the stored copy is the cleared one");
+	assert.equal(state.heliMarker, null);
+	assert.deepEqual(state.pendingLoot, []);
+
+	const b = fakeBot("B", () => []);
+	const { feed: feed2 } = makeFeedWithCapture(b, state);
+	assert.equal(feed2.lastHeli, 0, "!heli answers 'hasnt been seen yet' after the wipe");
+});

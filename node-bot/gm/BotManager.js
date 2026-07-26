@@ -1,5 +1,7 @@
+const path = require("path");
 const RustPlusBot = require("../rustplus/RustPlusBot.js");
 const MarkerFeed = require("./MarkerFeed.js");
+const FeedStateStore = require("./feedStateStore.js");
 const {
 	buildDashboardSnapshot,
 	mapVersionOf,
@@ -68,7 +70,20 @@ class BotManager {
 
 	getMarkerFeed(serverKey) {
 		if (!this.markerFeeds[serverKey]) {
-			this.markerFeeds[serverKey] = new MarkerFeed(serverKey);
+			// Lazy singleton store: feed event history (!heli/!cargo answers,
+			// armed loot timers, in-flight events) survives restarts/redeploys.
+			// FEED_STATE_FILE points at the docker volume in compose; the local
+			// fallback keeps dev runs working with no env at all.
+			if (!this.feedStore) {
+				this.feedStore = new FeedStateStore(
+					process.env.FEED_STATE_FILE ||
+						path.join(__dirname, "..", "data", "feedState.json"),
+				);
+			}
+			this.markerFeeds[serverKey] = new MarkerFeed(serverKey, {
+				restore: this.feedStore.get(serverKey),
+				onEventState: (state) => this.feedStore.put(serverKey, state),
+			});
 		}
 		return this.markerFeeds[serverKey];
 	}
@@ -249,6 +264,9 @@ class BotManager {
 	// instead of zombie sessions that linger into the next container's start.
 	shutdown() {
 		log.info("shutting down: stopping all bots and FCM listeners");
+		// A debounced feed-state write may still be pending — land it now, this
+		// is exactly the restart the persistence exists for.
+		if (this.feedStore) this.feedStore.flush();
 		for (const [botId, bot] of Object.entries(this.runningServers)) {
 			if (!bot) continue;
 			try {
@@ -762,10 +780,12 @@ class BotManager {
 
 	// Any smart-entity pairing (switch, alarm, storage monitor) -> confirm in the
 	// team chat of the right bot. Alarms/monitors used to get NO feedback at all.
-	handleEntityPairing(bodyJson, userId) {
+	// stale = a replayed push from before a restart (FCMListener only forwards
+	// stale ALARM pairings, for their silent registration).
+	handleEntityPairing(bodyJson, userId, stale) {
 		this.botForFCMEvent("entity pairing", bodyJson, userId).then((bot) => {
 			if (!bot) return;
-			bot.onEntityPaired(bodyJson);
+			bot.onEntityPaired(bodyJson, { stale: !!stale });
 		});
 	}
 }
