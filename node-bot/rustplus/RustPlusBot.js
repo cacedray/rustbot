@@ -42,6 +42,11 @@ const { ApiLedger, classifyAppRequest } = require("./apiLedger.js");
 const { markerPosition, isOffMap, parseGridRef } = require("./mapCoords.js");
 const { diffTeamPresence } = require("./teamPresence.js");
 const { stepTeamTimes, renderTeamTimesEvent } = require("./teamTimes.js");
+const {
+	stepTeamLastOnline,
+	serializeTeamLastOnline,
+	deserializeTeamLastOnline,
+} = require("./teamLastOnline.js");
 const { initHibernation, stepHibernation } = require("./hibernation.js");
 const { specificOrders, direktOrders, findOptions } = require("./shopLookup.js");
 const {
@@ -159,6 +164,17 @@ class RustPlusBot {
 	// regardless, so toggling on knows how long someone has ALREADY been idle.
 	teamTimesEnabled = false;
 	teamTimesState = null;
+	// Per-member "last seen online" stamps for the web team panel (steamId ->
+	// epoch ms), maintained by every team poll and PERSISTED on the bot doc
+	// (backend /bots/setTeamLastOnline) so an offline teammate's "last online
+	// 2d5h ago" survives restarts. Unlike the teamTimes machine above, these
+	// stamps are meaningful across sessions — that's why they persist and it
+	// doesn't. Write policy mirrors the hibernation stamp: one write per
+	// observed online->offline transition + a 30-min heartbeat while anyone
+	// is on (see stepHibernationState below).
+	teamLastOnline = new Map();
+	teamOnlineIds = null; // last poll's online set (null until the first poll)
+	teamLastOnlinePersistedAt = 0;
 	// Hibernation (see rustplus/hibernation.js): 24h without a single teammate
 	// online -> release the shared marker feed, pause BM tracking, team poll
 	// down to 1/min (which stays on as the wake sensor). The last-online stamp
@@ -210,6 +226,7 @@ class RustPlusBot {
 		discordChannelId,
 		teamTimesEnabled,
 		lastTeamOnlineAt,
+		teamLastOnline,
 	) {
 		this.botId = botId;
 		this.server = server;
@@ -220,6 +237,9 @@ class RustPlusBot {
 		this.discordChannel = discordChannelId;
 		// Persisted !teamtimes toggle, delivered on the /bots/start payload.
 		this.teamTimesEnabled = !!teamTimesEnabled;
+		// Persisted per-member last-online stamps (also on the /bots/start
+		// payload) — the first team poll prunes/refreshes them.
+		this.teamLastOnline = deserializeTeamLastOnline(teamLastOnline);
 		this.log = makeLog("bot").child(botId);
 		// Persisted last-teammate-online stamp (also on the /bots/start payload).
 		// Stale by >24h -> boot straight into hibernation: no marker feed, no BM
@@ -2023,6 +2043,7 @@ class RustPlusBot {
 			this.noteAlive();
 			if (msg.response.teamInfo) {
 				this.trackTeamTimes(msg.response.teamInfo.members);
+				this.maintainTeamLastOnline(msg.response.teamInfo.members);
 				// Hibernation rides this poll — BEFORE the first-read early-return,
 				// so the sleep/wake decision also runs on the first poll after a
 				// (re)connect (that's the boot-restore and the reconnect-wake case).
@@ -2067,6 +2088,33 @@ class RustPlusBot {
 		for (const ev of events) {
 			const line = renderTeamTimesEvent(ev);
 			if (line) this.sendTeamMessage(line);
+		}
+	}
+
+	// Per-member last-online stamps (web team panel). Runs on every team poll;
+	// a write happens only when a stamp actually froze (someone went offline /
+	// left the team) plus a 30-min heartbeat while anyone is on — same policy
+	// and reasoning as persistLastTeamOnline below.
+	maintainTeamLastOnline(members) {
+		const now = Date.now();
+		const { map, onlineIds, wentOffline } = stepTeamLastOnline(
+			this.teamLastOnline,
+			this.teamOnlineIds,
+			members,
+			now,
+		);
+		this.teamLastOnline = map;
+		this.teamOnlineIds = onlineIds;
+		const heartbeatDue =
+			onlineIds.size > 0 &&
+			now - this.teamLastOnlinePersistedAt >=
+				RustPlusBot.PERSIST_TEAM_ONLINE_EVERY_MS;
+		if (wentOffline || heartbeatDue) {
+			this.teamLastOnlinePersistedAt = now;
+			this.botManager.saveTeamLastOnline(
+				this.botId,
+				serializeTeamLastOnline(map),
+			);
 		}
 	}
 

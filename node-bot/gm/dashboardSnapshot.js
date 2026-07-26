@@ -51,12 +51,18 @@ function teamOf(bot, now) {
 	const ti = bot.teamInfo;
 	if (!ti || !ti.members) return null;
 	const state = bot.teamTimesState || null;
+	// steamId -> epoch ms of the last poll that saw them online; persisted on
+	// the bot doc, so it's meaningful right after a restart (unlike the
+	// session-scoped teamTimes state above).
+	const lastOnline = bot.teamLastOnline || null;
 	return {
 		leaderSteamId: ti.leaderSteamId ? String(ti.leaderSteamId) : null,
 		members: ti.members.map((m) => {
 			const id = String(m.steamId);
 			const st = state ? state.get(id) : null;
 			const lastMovedAt = st && st.lastMovedAt != null ? st.lastMovedAt : null;
+			const lastOnlineAt =
+				lastOnline && lastOnline.has(id) ? lastOnline.get(id) : null;
 			return {
 				steamId: id,
 				name: m.name,
@@ -68,6 +74,9 @@ function teamOf(bot, now) {
 				deathTime: secToMs(m.deathTime),
 				onlineSince: st && st.onlineSince != null ? st.onlineSince : null,
 				lastMovedAt,
+				// null = never seen online by this bot ("—" on the web, no
+				// made-up age). ~now while they're online.
+				lastOnlineAt,
 				// Same rule as the !teamtimes announcer: only an online, alive
 				// member can be AFK (a corpse not moving carries no signal).
 				isAfk: !!(

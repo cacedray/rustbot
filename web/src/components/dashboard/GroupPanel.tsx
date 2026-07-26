@@ -7,6 +7,7 @@ import {
   deleteGroup,
   removeGroupMember,
 } from "../../services/dashboardService";
+import ConfirmDialog from "../ConfirmDialog";
 
 // Member editor for a clicked group marker, top-left over the map. The member
 // list renders from the LIVE snapshot group (2s pushes carry the roster-poll
@@ -49,6 +50,7 @@ const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose })
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<{ id: string; name: string }[] | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   if (!group) {
     return (
@@ -89,12 +91,14 @@ const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose })
     setNote(null);
   };
 
+  // Confirmed through the app's own dialog (ConfirmDialog), not
+  // window.confirm — browser chrome on top of the map looked broken.
   const del = async () => {
     if (busy) return;
-    if (!window.confirm(`Delete group ${group.name}?`)) return;
     setBusy(true);
     const ok = await deleteGroup(botId, group.name, token);
     setBusy(false);
+    setConfirmDelete(false);
     if (ok) onClose();
     else setNote("delete failed — try again");
   };
@@ -163,10 +167,25 @@ const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose })
               {c.name} <span className="lv-map-panel-sub">({c.id})</span>
             </button>
           ))}
-        <button type="button" className="lv-group-delete" disabled={busy} onClick={del}>
+        <button
+          type="button"
+          className="lv-group-delete"
+          disabled={busy}
+          onClick={() => setConfirmDelete(true)}
+        >
           Delete group
         </button>
       </div>
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Delete this group?"
+          detail={group.name}
+          confirmLabel="Delete"
+          busy={busy}
+          onConfirm={del}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      )}
     </div>
   );
 };

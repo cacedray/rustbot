@@ -4,8 +4,10 @@ import { fmtDuration, gridRef } from "../../utils/mapMath";
 
 // Team panel per the design handoff: 2-col grid, rows of status dot (green
 // alive / red dead / grey offline at half opacity) + name (+ small LEADER /
-// AFK tags) + right-aligned mono grid position ("—" offline). No death
-// timers in the row — the tooltip keeps the detail.
+// AFK tags) + right-aligned mono grid position. No death timers in the row —
+// the tooltip keeps the detail. Offline rows reuse the position slot for how
+// long they've been gone ("2d5h ago"; "—" when the bot never saw them online
+// — lastOnlineAt persists bot-side, so restarts don't blank it).
 
 interface TeamRosterProps {
   team: DashboardTeam | null;
@@ -17,6 +19,7 @@ const rowTitle = (m: DashboardTeamMember, now: number) => {
   const parts = [m.steamId];
   if (m.isOnline && m.onlineSince) parts.push(`online for ${fmtDuration(now - m.onlineSince)}`);
   if (m.isOnline && !m.isAlive && m.deathTime) parts.push(`dead for ${fmtDuration(now - m.deathTime)}`);
+  if (!m.isOnline && m.lastOnlineAt) parts.push(`last online ${fmtDuration(now - m.lastOnlineAt)} ago`);
   return parts.join(" · ");
 };
 
@@ -33,7 +36,12 @@ const TeamRoster: React.FC<TeamRosterProps> = ({ team, mapSize, now }) => {
     <div className="lv-team-grid">
       {members.map((m) => {
         const dot = !m.isOnline ? "off" : m.isAlive ? "ok" : "dead";
-        const pos = m.isOnline && mapSize ? gridRef(m.x, m.y, mapSize) : "—";
+        const pos =
+          m.isOnline && mapSize
+            ? gridRef(m.x, m.y, mapSize)
+            : !m.isOnline && m.lastOnlineAt
+              ? `${fmtDuration(now - m.lastOnlineAt)} ago`
+              : "—";
         return (
           <div
             key={m.steamId}

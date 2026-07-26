@@ -138,6 +138,16 @@ public class BotController {
                 String.valueOf(name), String.valueOf(query));
     }
 
+    // Remove a flat !track'd player (tracked panel X) — proxied like the
+    // group actions; the node-bot owns the tracker state.
+    @PostMapping("/dashboard/untrackPlayer")
+    public ResponseEntity<String> dashboardUntrackPlayer(Authentication authentication, @RequestParam String botId,
+                                                         @RequestBody java.util.Map<String, Object> body) {
+        Object bmId = body.get("bmId");
+        if (bmId == null) return ResponseEntity.badRequest().build();
+        return rustplusService.dashboardUntrackPlayer(authentication, botId, String.valueOf(bmId));
+    }
+
     @PostMapping("/dashboard/removeGroupMember")
     public ResponseEntity<String> dashboardRemoveGroupMember(Authentication authentication, @RequestParam String botId,
                                                              @RequestBody java.util.Map<String, Object> body) {
@@ -229,6 +239,13 @@ public class BotController {
     @PostMapping("/setLastTeamOnline")
     public ResponseEntity<?> setLastTeamOnline(Authentication authentication, @RequestParam String botId, @RequestParam long at) {
         return rustplusService.setLastTeamOnline(authentication, botId, at);
+    }
+
+    // Per-member last-online map push from the node-bot (steamId -> epoch ms)
+    // — full-set replace like trackedPlayers; see RustPlusBot.teamLastOnline.
+    @PostMapping("/setTeamLastOnline")
+    public ResponseEntity<?> setTeamLastOnline(Authentication authentication, @RequestParam String botId, @RequestBody java.util.HashMap<String, Long> teamLastOnline) {
+        return rustplusService.setTeamLastOnline(authentication, botId, teamLastOnline);
     }
 
     @PostMapping("/updateName")

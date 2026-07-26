@@ -246,6 +246,12 @@ test("team members merge teamTimesState and normalize proto timestamps", () => {
 			],
 		},
 		teamTimesState: state,
+		// Marlo has a persisted last-online stamp from before this restart;
+		// Nils' rides the live poll.
+		teamLastOnline: new Map([
+			["76500000000000001", NOW],
+			["76500000000000002", NOW - 86_400_000],
+		]),
 	};
 	const team = buildDashboardSnapshot(bot, NOW).team;
 	assert.equal(team.leaderSteamId, "76500000000000001");
@@ -260,6 +266,7 @@ test("team members merge teamTimesState and normalize proto timestamps", () => {
 		deathTime: null,
 		onlineSince: NOW - 3_600_000,
 		lastMovedAt: NOW - 60_000,
+		lastOnlineAt: NOW,
 		isAfk: false,
 	});
 	assert.deepEqual(team.members[1], {
@@ -273,6 +280,7 @@ test("team members merge teamTimesState and normalize proto timestamps", () => {
 		deathTime: 1_752_980_000_000,
 		onlineSince: null,
 		lastMovedAt: null,
+		lastOnlineAt: NOW - 86_400_000,
 		isAfk: false,
 	});
 });

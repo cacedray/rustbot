@@ -29,6 +29,7 @@ module.exports = function (botManager) {
 			discordChannelId,
 			teamTimesEnabled,
 			lastTeamOnlineAt,
+			teamLastOnline,
 		} = req.body;
 		if (!id || !ip || !port || !steam || !token) {
 			return res.status(400).json({ error: "Incomplete Json/Bot data" });
@@ -43,6 +44,7 @@ module.exports = function (botManager) {
 				discordChannelId,
 				teamTimesEnabled,
 				lastTeamOnlineAt,
+				teamLastOnline,
 				// Why the backend is starting this bot: ?origin=ui|fcm|restore.
 				// Absent (older backend) logs as "unknown" rather than guessing.
 				req.query.origin,
@@ -211,6 +213,22 @@ module.exports = function (botManager) {
 			res.json(result);
 		} catch (err) {
 			res.status(500).json({ error: "couldnt add group member" });
+		}
+	});
+
+	// Remove a flat !track'd player (tracked panel X). Same 404 contract as
+	// the group actions: tracker state lives on the running bot instance.
+	router.post("/untrackPlayer", (req, res) => {
+		const { botId, bmId } = req.body || {};
+		if (!botId || !bmId) {
+			return res.status(400).json({ error: "botId and bmId required" });
+		}
+		try {
+			const result = botManager.untrackPlayer(botId, bmId);
+			if (!result) return res.status(404).json({ error: "bot not running" });
+			res.json(result);
+		} catch (err) {
+			res.status(500).json({ error: "couldnt untrack player" });
 		}
 	});
 

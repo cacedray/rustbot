@@ -511,7 +511,13 @@ const ServerDashboard = () => {
               stays out here and the head lives in the component. Group
               member editing is on the map (marker click opens GroupPanel). */}
           <section className="panel">
-            <TrackedTeams groups={trackedGroups} players={trackedPlayers} now={now} />
+            <TrackedTeams
+              botId={botId}
+              token={token}
+              groups={trackedGroups}
+              players={trackedPlayers}
+              now={now}
+            />
           </section>
         </div>
 

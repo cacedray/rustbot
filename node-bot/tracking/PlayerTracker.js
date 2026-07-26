@@ -500,6 +500,16 @@ class PlayerTracker {
 		this.reply(`Not tracking "${arg}".`);
 	}
 
+	// Web-dashboard remove (tracked panel X): silent — no team-chat line, the
+	// page confirms in its own UI and the next snapshot push drops the row.
+	untrackById(bmId) {
+		const key = String(bmId || "");
+		if (!this.tracked.has(key)) return false;
+		this.tracked.delete(key);
+		this.persist();
+		return true;
+	}
+
 	list() {
 		if (this.tracked.size === 0) {
 			this.reply("Not tracking anyone.");

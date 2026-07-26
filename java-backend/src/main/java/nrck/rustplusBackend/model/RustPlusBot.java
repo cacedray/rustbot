@@ -41,6 +41,11 @@ public class RustPlusBot {
     // Long (not long): docs predating the field must read as null/unknown,
     // not as epoch 0 (which would boot every legacy bot into hibernation).
     Long lastTeamOnlineAt;
+    // Per-TEAM-MEMBER last-seen-online stamps (steamId -> epoch ms) for the
+    // web team panel's "last online 2d5h ago" — node-bot pushes the whole map
+    // (throttled like the clock above). NOT @JsonIgnore: rides the
+    // /bots/start payload so the stamps survive node-bot redeploys.
+    HashMap<String, Long> teamLastOnline;
 
     // findByAllowedUsersContaining ran as a full collection scan on every
     // dashboard load, every login, every status fan-out and every FCM route —

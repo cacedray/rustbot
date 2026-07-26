@@ -2626,19 +2626,47 @@
   background: var(--bg-inset);
 }
 
-/* Whole card head is the expand/collapse hit target. */
+/* Head = the expand/collapse hit target (toggle button) + the delete X.
+   Two separate buttons — a nested button would be invalid markup. */
 .lv-tt-card-head {
   width: 100%;
   display: flex;
   align-items: center;
+}
+
+.lv-tt-card-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
   gap: 8px;
-  padding: 6px 9px;
+  padding: 6px 0 6px 9px;
   background: transparent;
   border: 0;
   cursor: pointer;
   text-align: left;
   font-family: inherit;
 }
+
+/* Delete X (group cards + tracked player rows): quiet until hovered. */
+.lv-tt-x {
+  flex: none;
+  padding: 4px 8px;
+  background: none;
+  border: 0;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--text-muted);
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.lv-tt-x:hover {
+  color: var(--danger-bright);
+  opacity: 1;
+}
+
+.lv-tt-player .lv-tt-x { padding: 2px 4px; }
 
 .lv-tt-tag {
   font-family: var(--font-mono);

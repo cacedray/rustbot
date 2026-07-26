@@ -198,7 +198,7 @@ class BotManager {
 	// way to tell a user pressing Start from a pairing landing. Working out which of
 	// the two happened on 2026-07-22 took a full forensic pass over Mongo and still
 	// ended ambiguous.
-	startServer(botId, serverIp, serverPort, steam, token, discordChannelId, teamTimesEnabled, lastTeamOnlineAt, origin) {
+	startServer(botId, serverIp, serverPort, steam, token, discordChannelId, teamTimesEnabled, lastTeamOnlineAt, teamLastOnline, origin) {
 		const why = origin || "unknown";
 		const existing = this.runningServers[botId];
 		if (existing) {
@@ -219,10 +219,10 @@ class BotManager {
 				if (teamTimesEnabled !== undefined) {
 					existing.teamTimesEnabled = !!teamTimesEnabled;
 				}
-				// lastTeamOnlineAt is deliberately NOT re-applied: the running
-				// instance's in-memory hibernation clock is fresher than the doc
-				// (the doc's stamp is throttled to 30-min heartbeats, and this
-				// re-push happens on every backend reconnect).
+				// lastTeamOnlineAt and teamLastOnline are deliberately NOT
+				// re-applied: the running instance's in-memory clocks are fresher
+				// than the doc (its stamps are throttled to 30-min heartbeats,
+				// and this re-push happens on every backend reconnect).
 				this.sendStatusUpdate();
 				return;
 			}
@@ -249,6 +249,7 @@ class BotManager {
 			discordChannelId,
 			teamTimesEnabled,
 			lastTeamOnlineAt,
+			teamLastOnline,
 		);
 		this.sendStatusUpdate();
 	}
@@ -380,6 +381,12 @@ class BotManager {
 	// throttled by the caller — see RustPlusBot.persistLastTeamOnline).
 	setLastTeamOnline(botId, atMs) {
 		if (this.rest && botId) this.rest.setLastTeamOnline(botId, atMs);
+	}
+
+	// Persist the per-member last-online map (web team panel "last online X
+	// ago") — best-effort, throttled by the caller like the stamp above.
+	saveTeamLastOnline(botId, map) {
+		if (this.rest && botId) this.rest.saveTeamLastOnline(botId, map);
 	}
 
 	// FCM listener control. `desired` "on"/"off" is explicit and idempotent — the
@@ -665,6 +672,13 @@ class BotManager {
 		const bot = this.runningServers[botId];
 		if (!bot || !bot.groupTracker) return null;
 		return { success: bot.groupTracker.removeMember(name, bmId) };
+	}
+
+	// Flat !track list remove (tracked panel X) — silent, unlike !untrack.
+	untrackPlayer(botId, bmId) {
+		const bot = this.runningServers[botId];
+		if (!bot || !bot.playerTracker) return null;
+		return { success: bot.playerTracker.untrackById(bmId) };
 	}
 
 	// Web dashboard chat: a "!command" dispatches exactly like Discord input,

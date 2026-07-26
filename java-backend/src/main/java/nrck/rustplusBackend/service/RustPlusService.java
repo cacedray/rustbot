@@ -556,6 +556,16 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
+    // Per-member last-online stamps (steamId -> epoch ms) for the web team
+    // panel — full-set replace pushed by the node-bot (throttled there); rides
+    // back on the /bots/start payload so the stamps survive its redeploys.
+    public ResponseEntity<String> setTeamLastOnline(Authentication authentication, String botId, HashMap<String, Long> teamLastOnline) {
+        return botForServiceOrAccess(authentication, botId).map(bot -> {
+            setBotField(botId, "teamLastOnline", teamLastOnline == null ? new HashMap<>() : teamLastOnline);
+            return ResponseEntity.ok("success");
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
     // Full-set replace of this bot's tracked players (BM playerId -> name); the node-bot
     // tracker owns the list and pushes the whole map on every change.
     public ResponseEntity<String> setTrackedPlayers(Authentication authentication, String botId, HashMap<String, String> trackedPlayers) {
@@ -682,6 +692,12 @@ public class RustPlusService {
 
     public ResponseEntity<String> dashboardRemoveGroupMember(Authentication auth, String botId, String name, String bmId) {
         return proxyGroupAction(auth, botId, "/bots/removeGroupMember", Map.of("name", name, "bmId", bmId));
+    }
+
+    // Flat !track list remove (tracked panel X) — same proxy contract as the
+    // group actions; the node-bot owns the tracker state and its persistence.
+    public ResponseEntity<String> dashboardUntrackPlayer(Authentication auth, String botId, String bmId) {
+        return proxyGroupAction(auth, botId, "/bots/untrackPlayer", Map.of("bmId", bmId));
     }
 
     // One vending machine's sell orders, proxied on demand (map panel click).

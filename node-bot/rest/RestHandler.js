@@ -405,6 +405,17 @@ class RestHandler {
 		);
 	}
 
+	// Per-member last-online map ({ steamId: epoch ms }) for the web team
+	// panel — full-set replace like trackedPlayers, rides back on /bots/start.
+	saveTeamLastOnline(botId, map) {
+		return this.tryBool(
+			"POST",
+			"/bots/setTeamLastOnline?botId=" + botId,
+			map || {},
+			"saveTeamLastOnline",
+		);
+	}
+
 	// One line of the bot's chat transcript for the admin panel
 	// ({kind, sender, steamId, message}). Strictly best-effort: a down backend
 	// only warn-logs, the chat flow itself must never notice.

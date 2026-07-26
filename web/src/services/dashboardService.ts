@@ -30,6 +30,10 @@ export interface DashboardTeamMember {
   deathTime: number | null;
   onlineSince: number | null;
   lastMovedAt: number | null;
+  // Last poll that saw them online (persisted bot-side, so it survives
+  // restarts). null = never observed online; optional: older node-bots
+  // simply don't send it.
+  lastOnlineAt?: number | null;
   isAfk: boolean;
 }
 
@@ -408,6 +412,28 @@ export const addGroupMember = async (
   } catch (err) {
     console.error("addGroupMember failed:", err);
     return { status: "failed" };
+  }
+};
+
+// Stop tracking a flat !track'd player (tracked panel X). The row disappears
+// with the next snapshot push (≤2s); silent on the bot side — no chat line.
+export const untrackPlayer = async (
+  botId: string,
+  bmId: string,
+  token: TOKEN,
+): Promise<boolean> => {
+  try {
+    const res = await authedFetch(`/bots/dashboard/untrackPlayer?botId=${botId}`, token, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bmId }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return data?.success === true;
+  } catch (err) {
+    console.error("untrackPlayer failed:", err);
+    return false;
   }
 };
 
