@@ -64,13 +64,22 @@ export const linkRustPlus = async (authToken: string, token: TOKEN): Promise<boo
   }
 };
 
-export const savedJson = async (token: TOKEN): Promise<string> => {
+// Linked-state only. This endpoint used to return the whole credentials
+// document — Rust+ auth token, Expo token, FCM secrets — even though the UI only
+// ever wanted the device tail. It now answers {linked, deviceTail} and the
+// tokens never leave the backend.
+export interface CredentialStatus {
+  linked: boolean;
+  deviceTail: string | null;
+}
+
+export const savedJson = async (token: TOKEN): Promise<CredentialStatus> => {
   try {
     const res = await authedFetch("/user/getCred", token, { method: "GET" });
-    if (!res.ok) throw new Error("Failed to fetch saved JSON");
-    return await res.json();
+    if (!res.ok) throw new Error("Failed to fetch credential status");
+    return (await res.json()) as CredentialStatus;
   } catch (err) {
-    console.error("Fetch saved JSON failed:", err);
+    console.error("Fetch credential status failed:", err);
     throw err;
   }
 };

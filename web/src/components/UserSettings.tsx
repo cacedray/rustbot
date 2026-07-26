@@ -107,10 +107,10 @@ const UserSettings: React.FC = () => {
     // Pull the stored credentials (if any) and listening state from the backend.
     const loadSaved = useCallback(async () => {
         try {
-            const raw: unknown = await savedJson(token);
-            const cfg = typeof raw === "string" ? JSON.parse(raw) : raw;
-            const androidId: string | undefined = cfg?.fcm_credentials?.gcm?.androidId;
-            setSavedConfig({ deviceTail: androidId ? androidId.slice(-4) : null });
+            // The backend derives the tail now — it no longer sends the credentials
+            // themselves, so there is nothing here to pick apart.
+            const status = await savedJson(token);
+            setSavedConfig(status.linked ? { deviceTail: status.deviceTail } : null);
         } catch {
             setSavedConfig(null);
         }

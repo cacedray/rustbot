@@ -1,6 +1,7 @@
 package nrck.rustplusBackend.controller;
 
 import nrck.rustplusBackend.model.RustPlusCredentials;
+import nrck.rustplusBackend.model.RustPlusCredentialsStatus;
 import nrck.rustplusBackend.model.RustPlusLinkRequest;
 import nrck.rustplusBackend.service.UserService;
 import org.springframework.http.ResponseEntity;
@@ -45,8 +46,10 @@ public class UserController {
         return userService.linkRustPlus(authentication, request.getAuthToken());
     }
 
+    // Linked-state only. This used to hand the browser the full credentials
+    // document, Rust+ auth token included — see RustPlusCredentialsStatus.
     @GetMapping("/getCred")
-    public ResponseEntity<RustPlusCredentials> getRustPlusCred(Authentication authentication) {
+    public ResponseEntity<RustPlusCredentialsStatus> getRustPlusCred(Authentication authentication) {
         return userService.getFcmCred(authentication);
     }
 

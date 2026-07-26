@@ -9,7 +9,8 @@ import {
   uploadJson as uploadJsonService,
   savedJson as savedJsonService,
   startListen as startListenService,
-  getFcmState as getFcmStateService
+  getFcmState as getFcmStateService,
+  type CredentialStatus
 } from '../services/botservices';
 
 type BotsContextType = {
@@ -31,7 +32,7 @@ type BotsContextType = {
   addUser: (botId: string, username: string, token: TOKEN) => Promise<void>;
   setSystemStatus: React.Dispatch<React.SetStateAction<boolean>>;
   uploadJson: (jsonData: string, token: TOKEN) => Promise<void>;
-  savedJson: (token: TOKEN) => Promise<string>;
+  savedJson: (token: TOKEN) => Promise<CredentialStatus>;
   startListen: (token: TOKEN) => Promise<boolean>;
   getFcmState: (token: TOKEN) => Promise<boolean>;
 };

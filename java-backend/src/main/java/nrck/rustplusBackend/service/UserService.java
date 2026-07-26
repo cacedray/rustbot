@@ -5,6 +5,7 @@ import nrck.rustplusBackend.BackendConfig;
 import nrck.rustplusBackend.UsrDetails;
 import nrck.rustplusBackend.model.FCMCredentials;
 import nrck.rustplusBackend.model.RustPlusCredentials;
+import nrck.rustplusBackend.model.RustPlusCredentialsStatus;
 import nrck.rustplusBackend.model.RustPlusLinkRequest;
 import nrck.rustplusBackend.model.User;
 import nrck.rustplusBackend.repo.RustPlusCredentialsRepository;
@@ -72,14 +73,39 @@ public class UserService {
         credentials.setId(credId);
         rustPlusCredentialsRepository.save(credentials);
         return userRepository.findById(usrDetails.usrId()).map(user -> {
+            String previousCredId = user.getCredId();
             user.setCredId(credId);
             // Fresh credentials imply the user wants alerts: listener is always-on
             // unless they explicitly turn it off later.
             user.setFcmListening(true);
             userRepository.save(user);
+            discardSupersededCredentials(previousCredId, credId);
             restartFCMListenerOnNode(user.getId(), credentials);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
+
+    /**
+     * Delete the credentials document a re-link just replaced.
+     *
+     * <p>Without this, every re-link left its predecessor behind forever: a new
+     * document was written and {@code credId} repointed, and the old one — holding
+     * a live Rust+ auth token in plain text — became unreferenced. Unreferenced
+     * matters more than the disk: nothing can find those documents afterwards, so
+     * no cleanup and no account-deletion cascade can ever reach them. Re-linking is
+     * a routine thing users do.
+     *
+     * <p>Called AFTER the user document is saved, so a failure here leaves a
+     * harmless orphan rather than a user pointing at a document that is gone.
+     */
+    private void discardSupersededCredentials(String previousCredId, String newCredId) {
+        if (previousCredId == null || previousCredId.equals(newCredId)) return;
+        try {
+            rustPlusCredentialsRepository.deleteById(previousCredId);
+            log.info("deleted superseded credentials document {}", previousCredId);
+        } catch (RuntimeException e) {
+            log.warn("could not delete superseded credentials {}: {}", previousCredId, e.getMessage());
+        }
     }
 
     /**
@@ -110,11 +136,13 @@ public class UserService {
         credentials.setId(credId);
         return userRepository.findById(usrDetails.usrId()).map(user -> {
             rustPlusCredentialsRepository.save(credentials);
+            String previousCredId = user.getCredId();
             user.setCredId(credId);
             // Linking (or re-linking) means the user wants alerts: always-on unless
             // they explicitly turn the listener off later.
             user.setFcmListening(true);
             userRepository.save(user);
+            discardSupersededCredentials(previousCredId, credId);
             restartFCMListenerOnNode(user.getId(), credentials);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
@@ -203,12 +231,20 @@ public class UserService {
         });
     }
 
-    public ResponseEntity<RustPlusCredentials> getFcmCred(Authentication authentication) {
+    /**
+     * Linked-state only — never the credentials themselves. See
+     * {@link RustPlusCredentialsStatus} for why.
+     *
+     * <p>Also no longer 500s on a user who has never linked: {@code getCredId()}
+     * is null for them, and passing null to {@code findById} threw.
+     */
+    public ResponseEntity<RustPlusCredentialsStatus> getFcmCred(Authentication authentication) {
         UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
 
-        return userRepository.findById(usrDetails.usrId()).map(user ->
-                        rustPlusCredentialsRepository.findById(user.getCredId()).map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build()))
+        return userRepository.findById(usrDetails.usrId())
+                .filter(user -> user.getCredId() != null)
+                .flatMap(user -> rustPlusCredentialsRepository.findById(user.getCredId()))
+                .map(credentials -> ResponseEntity.ok(RustPlusCredentialsStatus.of(credentials)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
     }
 
