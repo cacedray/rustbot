@@ -1,5 +1,6 @@
 import { useState, useCallback, createContext, useContext } from 'react';
 import { BotFormData, BotData, TOKEN } from '../types';
+import ConfirmDialog from '../components/ConfirmDialog';
 import {
   addBot as addBotService,
   deleteBot as deleteBotService,
@@ -50,6 +51,10 @@ export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [systemStatus, setSystemStatus] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  // A refused bot start (409 + reason, e.g. the one-Rustbot-per-team rule).
+  // Rendered here in the provider so BOTH toggle surfaces (dashboard table and
+  // live-view header) get the dialog without wiring it up themselves.
+  const [startRefusal, setStartRefusal] = useState<string | null>(null);
 
   // The list lives here, above the router, so it survives page navigation —
   // pages read it, they don't re-seed it. Stable identity: it is handed to
@@ -70,8 +75,13 @@ export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const toggleBot = async (bot: BotData, token: TOKEN) => {
-    const ok = await toggleBotService(bot.botId, bot.running ? "stop" : "start", token);
-    if (!ok) return; // request failed — leave the switch as-is
+    const result = await toggleBotService(bot.botId, bot.running ? "stop" : "start", token);
+    if (!result.ok) {
+      // A 409 explains itself (one-Rustbot-per-team); anything else stays the
+      // old silent no-op — the switch simply doesn't flip.
+      if (result.refusal) setStartRefusal(result.refusal);
+      return;
+    }
     // Reflect the confirmed action immediately instead of waiting for the
     // websocket push (which can lag or, on a silently-dead socket, never come).
     // The next push still wins and corrects if reality differs.
@@ -110,6 +120,15 @@ export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSettingsState, addBot, removeBot, toggleBot, setBots, removeUser, addUser, setSystemStatus, uploadJson, savedJson, startListen, getFcmState
     }}>
       {children}
+      {startRefusal && (
+        <ConfirmDialog
+          title="Bot not started"
+          detail={startRefusal}
+          confirmLabel="OK"
+          onConfirm={() => setStartRefusal(null)}
+          onCancel={() => setStartRefusal(null)}
+        />
+      )}
     </BotsContext.Provider>
   );
 

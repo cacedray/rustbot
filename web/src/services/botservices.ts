@@ -137,13 +137,25 @@ export const deleteBot = async (botId: string, token: TOKEN): Promise<boolean> =
   }
 };
 
-export const toggleBot = async (botId: string, toggle: string, token: TOKEN): Promise<boolean> => {
+// A refused start (409, one-Rustbot-per-team rule) carries its explanation as
+// the plain-text body — pass it up so the UI can show it instead of a switch
+// that silently snaps back.
+export const toggleBot = async (
+  botId: string,
+  toggle: string,
+  token: TOKEN,
+): Promise<{ ok: boolean; refusal?: string }> => {
   try {
     const res = await authedFetch(`/bots/${toggle}?botId=${enc(botId)}`, token, { method: "POST" });
-    return res.ok;
+    if (res.ok) return { ok: true };
+    if (res.status === 409) {
+      const refusal = await res.text().catch(() => "");
+      return { ok: false, refusal: refusal || "The bot could not be started." };
+    }
+    return { ok: false };
   } catch (err) {
     console.error("Toggle bot failed:", err);
-    return false;
+    return { ok: false };
   }
 };
 

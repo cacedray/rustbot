@@ -1,5 +1,6 @@
 package nrck.rustplusBackend.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import nrck.rustplusBackend.BackendConfig;
 import nrck.rustplusBackend.RustPlusEventHandler;
 import nrck.rustplusBackend.UsrDetails;
@@ -27,6 +28,7 @@ import org.springframework.web.client.RestTemplate;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -142,11 +144,31 @@ public class RustPlusService {
 
     // Shared tail of both create paths: persist with running=true (so a backend
     // restart recovers it), seed the cache, start it on the node, fetch the name.
+    // One-per-team rule: pairing still creates the document, but it stays
+    // STOPPED when the user's team already has a running bot on this server —
+    // the UI start explains; auto-starting here would put a second bot in the
+    // same team chat.
     private void persistAndStartNewBot(RustPlusBot bot, String ownerId, String ownerName) {
         bot.setAllowedUsers(new ArrayList<>());
         bot.setOwnerId(ownerId);
         bot.setOwnerName(ownerName);
         bot.setId(new ObjectId().toString());
+
+        Optional<RustPlusBot> blocker = teamRuleBlocker(ownerId, bot.getIp(), bot.getPort(), bot.getId());
+        if (blocker.isPresent()) {
+            // The name normally arrives via the started bot's socket; a bot that
+            // never starts would sit unnamed, so borrow the running twin's.
+            if (bot.getName() == null || bot.getName().isBlank()) bot.setName(blocker.get().getName());
+            bot.setRunning(false);
+            botRepository.save(bot);
+            log.info("new bot {} created from pairing ({}:{} owner {}) but NOT auto-started: " +
+                            "running bot {} already covers this team (one Rustbot per team)",
+                    bot.getId(), bot.getIp(), bot.getPort(), ownerName, blocker.get().getId());
+            // No node start -> no status push -> tell dashboards ourselves.
+            webSocketUpdate();
+            return;
+        }
+
         bot.setRunning(true);
         botRepository.save(bot);
         cacheService.addRunningBot(bot.getId());
@@ -175,6 +197,24 @@ public class RustPlusService {
                             incoming.getIp(), incoming.getPort(), existing.getId(), ownerId);
                     existing.setSteam(incoming.getSteam());
                     existing.setToken(incoming.getToken());
+
+                    // One-per-team rule, but only for a bot that is NOT already
+                    // running: a re-pair of a running bot is a credential
+                    // refresh of the team's existing presence, not a second one.
+                    if (!getRunningBots().contains(existing.getId())) {
+                        Optional<RustPlusBot> blocker =
+                                teamRuleBlocker(ownerId, existing.getIp(), existing.getPort(), existing.getId());
+                        if (blocker.isPresent()) {
+                            existing.setRunning(false);
+                            botRepository.save(existing);
+                            log.info("re-pairing refreshed credentials of bot {} but did NOT start it: " +
+                                            "running bot {} already covers this team (one Rustbot per team)",
+                                    existing.getId(), blocker.get().getId());
+                            webSocketUpdate();
+                            return true;
+                        }
+                    }
+
                     existing.setRunning(true);
                     botRepository.save(existing);
                     cacheService.addRunningBot(existing.getId());
@@ -184,6 +224,64 @@ public class RustPlusService {
                 .orElse(false);
     }
 
+
+    /**
+     * One-Rustbot-per-team rule: a bot must not START while another RUNNING bot
+     * on the same game server already has this user's Steam account in its live
+     * team — two bots in one team chat double every announcement and reply.
+     *
+     * <p>Pairing/creation stays allowed (the document is persisted, credentials
+     * refresh), only the start is withheld; the UI start answers 409 with the
+     * reason. Returns the blocking bot, or empty when the start may proceed.
+     *
+     * <p>Deliberately FAIL-OPEN: no steamId on the account (legacy password
+     * users — allowed to bypass for now), no candidates, an unreachable
+     * node-bot, or a candidate without a team poll yet all mean "don't block".
+     * A wrongly-refused start locks a user out; a wrongly-allowed one merely
+     * recreates today's status quo.
+     */
+    private Optional<RustPlusBot> teamRuleBlocker(String userId, String ip, String port, String excludeBotId) {
+        String steamId = userRepository.findById(userId).map(User::getSteamId).orElse(null);
+        if (steamId == null || steamId.isBlank()) return Optional.empty();
+        List<String> running = getRunningBots();
+        return botRepository.findByIpAndPort(ip, port).stream()
+                .filter(bot -> !bot.getId().equals(excludeBotId))
+                .filter(bot -> running.contains(bot.getId()))
+                .filter(bot -> teamContainsSteamId(bot.getId(), steamId))
+                .findFirst();
+    }
+
+    /** Reads the running bot's live team roster off the node (same endpoint the admin panel uses). */
+    private boolean teamContainsSteamId(String botId, String steamId) {
+        try {
+            JsonNode team = restTemplate.getForObject(
+                    botConfig.REST_URL() + "/bots/team?botId=" + botId, JsonNode.class);
+            if (team == null || team.isNull() || !team.has("members")) return false;
+            for (JsonNode member : team.get("members")) {
+                if (steamId.equals(member.path("steamId").asText())) return true;
+            }
+        } catch (Exception e) {
+            log.warn("team check against bot {} failed ({}) - not blocking the start", botId, e.getMessage());
+        }
+        return false;
+    }
+
+    // The 409 body IS the user-facing dialog text — say what to do, not just no.
+    private String teamRuleMessage(RustPlusBot runningBot, String userId) {
+        String name = runningBot.getName() != null && !runningBot.getName().isBlank()
+                ? runningBot.getName()
+                : runningBot.getIp() + ":" + runningBot.getPort();
+        boolean shared = userId.equals(runningBot.getOwnerId())
+                || (runningBot.getAllowedUsers() != null && runningBot.getAllowedUsers().contains(userId));
+        if (shared) {
+            return "Your team already has a running Rustbot on \"" + name + "\" (owner "
+                    + runningBot.getOwnerName() + ") and you have access to it. "
+                    + "Two bots in one team chat double every announcement - use that one.";
+        }
+        return "Someone in your team is already running a Rustbot on \"" + name + "\" (owner "
+                + runningBot.getOwnerName() + "). Ask them to share it with you, "
+                + "or start yours once theirs is stopped or you left the team.";
+    }
 
     /**
      * The bot only knows the server's name once its Rust+ socket is up, so fetch it
@@ -233,6 +331,18 @@ public class RustPlusService {
 
     public ResponseEntity<?> startBot(Authentication auth, String botId) {
         return hasBotAccessNew(auth, botId).map(bot -> {
+            UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
+            // One-per-team rule: refuse with the reason in the body — the web
+            // shows this text verbatim. Checked on every UI start (not just
+            // creation) so "their bot stopped / I left the team" self-resolves.
+            Optional<RustPlusBot> blocker =
+                    teamRuleBlocker(usrDetails.usrId(), bot.getIp(), bot.getPort(), bot.getId());
+            if (blocker.isPresent()) {
+                log.info("start bot {} refused for {}: running bot {} already covers this team",
+                        botId, usrDetails.getUsername(), blocker.get().getId());
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .body(teamRuleMessage(blocker.get(), usrDetails.usrId()));
+            }
             // origin rides along so the node-bot log can name the cause of a start.
             // Every start looks the same in team chat ("Rustbot started!"), and telling
             // a dashboard press from an arriving pairing is exactly what a pairing
@@ -833,12 +943,19 @@ public class RustPlusService {
             // host (common with rented instances) used to route every raid alarm
             // to whichever bot happened to sort first — the wrong team's chat.
             // Port-less callers keep the old ip-only behavior.
+            //
+            // Among matches, a RUNNING bot wins: since the one-per-team rule, a
+            // teammate's own paired-but-stopped document coexists with the
+            // team's running shared bot on the same server — resolving to the
+            // stopped one would drop every alarm and device pairing that the
+            // running bot could have handled.
+            List<String> running = getRunningBots();
             String botId = accessibleBots(userId).stream()
                     .filter(bot -> bot.getIp().equals(serverIp))
                     .filter(bot -> serverPort == null || serverPort.isBlank()
                             || serverPort.equals(bot.getPort()))
+                    .min(Comparator.comparing(bot -> !running.contains(bot.getId())))
                     .map(RustPlusBot::getId)
-                    .findFirst()
                     .orElse(null);
             return ResponseEntity.ok(botId);
         }).orElseGet(() -> ResponseEntity.notFound().build());
