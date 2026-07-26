@@ -31,6 +31,12 @@ public class StartupBootstrap implements ApplicationRunner {
     // Public because it is a reserved name (see ReservedUsernames) — this account
     // bypasses every per-bot access check, so nobody else may ever hold it.
     public static final String SERVICE_ACCOUNT_USERNAME = "server";
+    /**
+     * Marks the node-bot's own account. Used to gate the machine-to-machine
+     * routes (/discord/**) on something the security layer can actually see,
+     * instead of matching a username string in each service.
+     */
+    public static final String SERVICE_AUTHORITY = "service";
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -49,6 +55,7 @@ public class StartupBootstrap implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         ensureServiceAccount();
+        ensureServiceAuthority();
         ensureAdmins();
     }
 
@@ -62,6 +69,22 @@ public class StartupBootstrap implements ApplicationRunner {
         user.setGrantedAuthorities(new ArrayList<>());
         userRepository.save(user);
         System.out.println("Bootstrap: created service account '" + SERVICE_ACCOUNT_USERNAME + "'");
+    }
+
+    /**
+     * Grant-only and idempotent, and deliberately NOT inside ensureServiceAccount:
+     * that one returns early when the account already exists (the normal case on a
+     * live database), which would leave the long-standing prod service account
+     * without the authority the /discord routes are now gated on.
+     */
+    private void ensureServiceAuthority() {
+        userRepository.findByUsername(SERVICE_ACCOUNT_USERNAME).ifPresent(user -> {
+            if (hasAuthority(user, SERVICE_AUTHORITY)) return;
+            user.addAuthority(SERVICE_AUTHORITY);
+            userRepository.save(user);
+            System.out.println("Bootstrap: granted '" + SERVICE_AUTHORITY + "' to "
+                    + SERVICE_ACCOUNT_USERNAME);
+        });
     }
 
     private void ensureAdmins() {

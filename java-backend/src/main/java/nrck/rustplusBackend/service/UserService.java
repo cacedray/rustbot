@@ -15,7 +15,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
@@ -44,30 +43,18 @@ public class UserService {
         this.cacheService = cacheService;
     }
 
-    public String generateRegistrationToken(Authentication authentication) {
-        if (AuthUtils.hasAuthOrAdmin(authentication, "generateRegistrationToken")) {
-            try {
-                return registerTokenService.generateToken();
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
+    // Answers a real 403 on denial. It used to return 200 with the body
+    // "Forbidden", so a caller checking the status code read a refusal as a
+    // successfully minted invite code.
+    public ResponseEntity<String> generateRegistrationToken(Authentication authentication) {
+        if (!AuthUtils.hasAuthOrAdmin(authentication, "generateRegistrationToken")) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Forbidden");
         }
-        return "Forbidden";
-    }
-
-    public String addAuthorities(Authentication authentication, String authority) {
-        if (AuthUtils.hasAuth(authentication, "addAuthorities")) {
-            UserDetails userDetails = (UserDetails) authentication.getPrincipal();
-            Optional<User> userOpt = userRepository.findByUsername(userDetails.getUsername());
-            if (userOpt.isPresent()) {
-                User user = userOpt.get();
-                user.addAuthority(authority);
-                userRepository.save(user);
-                return "Authority added";
-            }
-            return "Failed to find User";
+        try {
+            return ResponseEntity.ok(registerTokenService.generateToken());
+        } catch (Exception e) {
+            throw new RuntimeException(e);
         }
-        return "Forbidden";
     }
 
     public String testToken(String token) {

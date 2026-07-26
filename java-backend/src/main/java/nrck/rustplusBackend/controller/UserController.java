@@ -19,13 +19,16 @@ public class UserController {
 
     @GetMapping("/genToken")
     public ResponseEntity<String> genToken(Authentication authentication) {
-        return ResponseEntity.ok(userService.generateRegistrationToken(authentication));
+        return userService.generateRegistrationToken(authentication);
     }
 
-    @PostMapping("/addAuthority")
-    public ResponseEntity<String> addAuthority(Authentication authentication, @RequestBody String authority) {
-        return ResponseEntity.ok(userService.addAuthorities(authentication, authority));
-    }
+    // POST /user/addAuthority is gone. It let any holder of the "addAuthorities"
+    // permission grant THEMSELVES any authority, including "admin", against no
+    // allowlist and with no target parameter — a one-request path from operator
+    // to full admin. Nothing in the SPA or node-bot ever called it. Authorities
+    // are granted by the deployment instead: ADMIN_USERS in the environment,
+    // applied idempotently by StartupBootstrap, so becoming an admin needs access
+    // to the server rather than an API call.
 
     @GetMapping("/testToken")
     public ResponseEntity<String> testToken(Authentication authentication, @RequestParam String token) {

@@ -42,14 +42,30 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/auth/**").permitAll()
-                        .requestMatchers("/dev/**").permitAll()
                         .requestMatchers("/ws**").permitAll()
                         // Liveness only (no details without auth) — for the compose
                         // healthcheck and uptime monitors.
                         .requestMatchers("/actuator/health").permitAll()
+                        // /dev/** was permitAll. Those endpoints create privileged
+                        // accounts with known passwords and can wipe data; they were
+                        // inert only because DEV_ENDPOINTS defaults to false, so one
+                        // env flip turned a drive-by GET /dev/setup into an anonymous
+                        // database wipe. StartupBootstrap (SERVICE_ACCOUNT_PASSWORD +
+                        // ADMIN_USERS) is the supported bootstrap path now, so there
+                        // is no reason for these to be reachable without an admin.
+                        .requestMatchers("/dev/**").hasAuthority(StartupBootstrap.ADMIN_AUTHORITY)
                         // Admin panel API — requires the "admin" authority
                         // (granted via ADMIN_USERS / StartupBootstrap).
-                        .requestMatchers("/admin/**").hasAuthority("admin")
+                        .requestMatchers("/admin/**").hasAuthority(StartupBootstrap.ADMIN_AUTHORITY)
+                        // Machine-to-machine: /discord/pair and /discord/getIdByName
+                        // take the discordId as a plain parameter, so ANY logged-in
+                        // user could consume someone else's pairing token or
+                        // enumerate their bots. Only node-bot has business calling
+                        // them — it is the thing holding the Discord side. The one
+                        // exception is /discord/pairToken, which a user calls for
+                        // themselves and which derives identity from their session.
+                        .requestMatchers("/discord/pairToken").authenticated()
+                        .requestMatchers("/discord/**").hasAuthority(StartupBootstrap.SERVICE_AUTHORITY)
                         .requestMatchers("/bots/**").authenticated()
                         .anyRequest().authenticated()
                 )
