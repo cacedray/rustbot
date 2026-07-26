@@ -7,14 +7,19 @@ import Admin from './pages/Admin';
 import AdminBotLog from './pages/AdminBotLog';
 import ServerDashboard from './pages/ServerDashboard';
 import ProtectedRoute from './components/ProtectedRoute';
+import ErrorBoundary from './components/ErrorBoundary';
 import { AuthProvider } from './context/AuthContext';
 import { BotsProvider } from './context/BotsContext';
 import './App.css'
 
+// The boundary sits INSIDE the providers so its fallback can still be rendered
+// with the app's context available, and outside the router so a crash in any
+// route lands on it rather than unmounting the whole tree to a blank page.
 const App: React.FC = () => {
   return (
     <AuthProvider>
       <BotsProvider>
+      <ErrorBoundary>
       <Router>
         <Routes>
           <Route path="/" element={<Navigate to="/login" replace />} />
@@ -65,6 +70,7 @@ const App: React.FC = () => {
           />
         </Routes>
       </Router>
+      </ErrorBoundary>
       </BotsProvider>
     </AuthProvider>
   );

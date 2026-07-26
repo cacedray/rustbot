@@ -7,6 +7,14 @@ interface FCMSTATUS {
 }
 
 /**
+ * Query-string values were interpolated raw — `encodeURIComponent` appeared
+ * nowhere in this file. A username containing `&`, `#` or `=` silently became
+ * extra parameters, so "add user" on a name like `bob&botId=x` sent something
+ * other than what it read as.
+ */
+const enc = (value: string) => encodeURIComponent(value ?? "");
+
+/**
  * Thin wrapper around fetch that attaches the auth header and the API base URL.
  * Every bot/user endpoint goes through here so the boilerplate lives in one place.
  */
@@ -120,7 +128,7 @@ export const getFcmState = async (token: TOKEN): Promise<boolean> => {
 
 export const deleteBot = async (botId: string, token: TOKEN): Promise<boolean> => {
   try {
-    const res = await authedFetch(`/bots/delete?botId=${botId}`, token, { method: "POST" });
+    const res = await authedFetch(`/bots/delete?botId=${enc(botId)}`, token, { method: "POST" });
     return res.ok;
   } catch (err) {
     console.error("Delete bot failed:", err);
@@ -130,7 +138,7 @@ export const deleteBot = async (botId: string, token: TOKEN): Promise<boolean> =
 
 export const toggleBot = async (botId: string, toggle: string, token: TOKEN): Promise<boolean> => {
   try {
-    const res = await authedFetch(`/bots/${toggle}?botId=${botId}`, token, { method: "POST" });
+    const res = await authedFetch(`/bots/${toggle}?botId=${enc(botId)}`, token, { method: "POST" });
     return res.ok;
   } catch (err) {
     console.error("Toggle bot failed:", err);
@@ -140,7 +148,7 @@ export const toggleBot = async (botId: string, toggle: string, token: TOKEN): Pr
 
 export const removeUser = async (botId: string, username: string, token: TOKEN): Promise<boolean> => {
   try {
-    const res = await authedFetch(`/bots/removeUser?botId=${botId}&username=${username}`, token, {
+    const res = await authedFetch(`/bots/removeUser?botId=${enc(botId)}&username=${enc(username)}`, token, {
       method: "POST",
     });
     return res.ok;
@@ -194,7 +202,7 @@ export const getSystemStatus = async (token: TOKEN): Promise<boolean> => {
 
 export const addUser = async (botId: string, username: string, token: TOKEN): Promise<boolean> => {
   try {
-    const res = await authedFetch(`/bots/addUser?botId=${botId}&username=${username}`, token, {
+    const res = await authedFetch(`/bots/addUser?botId=${enc(botId)}&username=${enc(username)}`, token, {
       method: "POST",
     });
     return res.ok;

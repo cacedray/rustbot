@@ -68,10 +68,19 @@ export const isHiddenMonument = (token: string): boolean =>
   HIDDEN.has(token) || (looksLikeAssetPath(token) && !isUnderwaterLab(token));
 
 export const monumentName = (token: string): string => {
-  const known = NAMES[token];
-  if (known) return known;
+  // hasOwnProperty + typeof, not a bare NAMES[token]. Monument tokens come from
+  // the game server's getMap response, so a modded server can send anything —
+  // and a plain object literal answers "constructor", "__proto__" or "toString"
+  // from its prototype. Those lookups returned FUNCTIONS, which are truthy, so
+  // this returned a function that React then tried to render as a child. That
+  // white-screened the whole dashboard for anyone who paired such a server.
+  const safeToken = typeof token === "string" ? token : "";
+  const known = Object.prototype.hasOwnProperty.call(NAMES, safeToken)
+    ? NAMES[safeToken]
+    : undefined;
+  if (typeof known === "string" && known) return known;
   // "water_well_display_name" -> "Water Well"
-  return token
+  return safeToken
     .replace(/_display_name$/, "")
     .replace(/_monument.*$/, "")
     .split("_")
