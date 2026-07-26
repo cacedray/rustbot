@@ -66,13 +66,44 @@ public class JwtService {
     }
 
     public String generateToken(Map<String, Object> extraClaims, UserDetails userDetails) {
+        // Subject = the account's PRINCIPAL: steamId for Steam-linked accounts,
+        // username otherwise. CustomUserDetailsService resolves either back to
+        // the same user, so both kinds of subject authenticate identically.
+        String subject = userDetails instanceof UsrDetails details
+                ? details.principal()
+                : userDetails.getUsername();
         return Jwts.builder()
                 .setClaims(extraClaims)
-                .setSubject(userDetails.getUsername())
+                .setSubject(subject)
                 .setIssuedAt(new Date(System.currentTimeMillis()))
                 .setExpiration(new Date(System.currentTimeMillis() + 1000L * 60 * 60 * 24)) // 24h
                 .signWith(getSigningKey(), SignatureAlgorithm.HS256)
                 .compact();
+    }
+
+    /**
+     * Short-lived, single-purpose token (e.g. the Steam registration ticket).
+     * Carries NO token-version claim on purpose: {@link #isTokenValid} requires
+     * one for real accounts, so a purpose ticket can never pass as a session
+     * token no matter where it leaks.
+     */
+    public String generatePurposeToken(Map<String, Object> claims, String subject, long ttlMs) {
+        return Jwts.builder()
+                .setClaims(claims)
+                .setSubject(subject)
+                .setIssuedAt(new Date(System.currentTimeMillis()))
+                .setExpiration(new Date(System.currentTimeMillis() + ttlMs))
+                .signWith(getSigningKey(), SignatureAlgorithm.HS256)
+                .compact();
+    }
+
+    /** Parse + verify signature/expiry; null instead of an exception on any failure. */
+    public Claims tryParseClaims(String token) {
+        try {
+            return extractAllClaims(token);
+        } catch (JwtException | IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     /**
@@ -89,7 +120,12 @@ public class JwtService {
         try {
             final Claims claims = extractAllClaims(token);
 
-            if (!userDetails.getUsername().equals(claims.getSubject())) return false;
+            // Subject must match the account's principal (steamId or username —
+            // whatever generateToken minted for it).
+            String expectedSubject = userDetails instanceof UsrDetails details
+                    ? details.principal()
+                    : userDetails.getUsername();
+            if (!expectedSubject.equals(claims.getSubject())) return false;
 
             Date expiration = claims.getExpiration();
             if (expiration == null || expiration.before(new Date())) return false;

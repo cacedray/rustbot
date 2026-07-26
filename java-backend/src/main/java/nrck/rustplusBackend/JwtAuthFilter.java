@@ -36,7 +36,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getServletPath();
-        return path.startsWith("/auth/login") || path.startsWith("/auth/register");
+        // /auth/steam/** is the login flow itself (redirects + ticket POSTs) —
+        // a stale Authorization header the SPA still carries must not 401 the
+        // very requests that establish the new session. /auth/me is NOT here:
+        // it exists to turn a bearer token into a session, so it needs the filter.
+        return path.startsWith("/auth/login")
+                || path.startsWith("/auth/register")
+                || path.startsWith("/auth/steam");
     }
 
     @Override

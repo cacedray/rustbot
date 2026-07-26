@@ -27,6 +27,9 @@ interface AuthContextType {
   isSystemAdmin: boolean;
   getBotsFromLogin: () => BotData[];
   login: (userName: string, password: string) => Promise<AuthResult>;
+  /** Store a ready-made session (the Steam flow ends with a LoginResponse,
+   *  not a username/password pair). Same storage as login(). */
+  adoptSession: (result: import("../types").LoginApiResult) => void;
   register: (userName: string, password: string, authCode: string) => Promise<AuthResult>;
   logout: () => void;
   /** Drop this browser's session WITHOUT calling the backend. For the case where
@@ -46,18 +49,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loginBots, setLoginBots] = useState<BotData[]>([]);
 
 
+  // One place a session gets stored, whether it came from a password login or
+  // from the Steam flow (which ends with the same LoginResponse payload).
+  const adoptSession = (result: { token: string; username: string; bots: BotData[]; permissions?: string[] }) => {
+    setLoginBots(result.bots);
+    setUser(result.username);
+    setToken(result.token as TOKEN);
+    setPermissions(result.permissions ?? []);
+    setAuthenticated(true);
+    localStorage.setItem("authToken", result.token);
+    localStorage.setItem("userName", result.username);
+    localStorage.setItem("permissions", JSON.stringify(result.permissions ?? []));
+  };
+
   const login = async (userName: string, password: string): Promise<AuthResult> => {
     const logResult = await loginApi(userName, password);
     if (logResult) {
-      setLoginBots(logResult.bots);
-      setUser(userName);
-      setToken(logResult.token as TOKEN);
-      setPermissions(logResult.permissions ?? []);
-      setAuthenticated(true);
-      localStorage.setItem("authToken", logResult.token);
-      localStorage.setItem("userName", userName);
-      localStorage.setItem("permissions", JSON.stringify(logResult.permissions ?? []));
-
+      adoptSession({ ...logResult, username: logResult.username ?? userName });
       return { success: true, error: "" };
     } else if (logResult === null) {
       return { success: false, error: "api" };
@@ -143,7 +151,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isAdmin = isSystemAdmin || permissions.includes(ADMIN_PERMISSION);
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, restoring, token, user, permissions, isAdmin, isSystemAdmin, getBotsFromLogin, login, register, logout, clearLocalSession }}>
+    <AuthContext.Provider value={{ isAuthenticated, restoring, token, user, permissions, isAdmin, isSystemAdmin, getBotsFromLogin, login, adoptSession, register, logout, clearLocalSession }}>
       {children}
     </AuthContext.Provider>
   );

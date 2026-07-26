@@ -1,28 +1,35 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { meApi, steamRegisterApi, steamLinkApi } from '../services/authService';
+
+// Sign-in is Steam-first: the backend runs Steam OpenID and comes back to
+// /login with a URL FRAGMENT — #steam_token=<jwt> for a known account,
+// #steam_ticket=<ticket>&steam_name=<persona> for a first visit (then the
+// user picks a username + enters an invite code, or links an existing
+// password account). The password form stays as a small fallback: the
+// service account and any not-yet-linked legacy account still need it.
+
+type Mode = 'signin' | 'steam-finish';
 
 const Login: React.FC = () => {
-  const [isRegister, setIsRegister] = useState(false);
+  const [mode, setMode] = useState<Mode>('signin');
   const [loading, setLoading] = useState(false);
-
-  const [userName, setUserName] = useState('');
-  const [password, setPassword] = useState('');
-  const [verifyPassword, setVerifyPassword] = useState('');
-  const [authCode, setAuthCode] = useState('');
   const [errorMessage, setError] = useState('');
 
-  const { isAuthenticated, restoring, login, register } = useAuth();
-  const navigate = useNavigate();
+  // Steam finish-setup state (from the callback fragment).
+  const [steamTicket, setSteamTicket] = useState('');
+  const [steamName, setSteamName] = useState('');
+  const [linkExisting, setLinkExisting] = useState(false);
 
-  const doLogin = async () => {
-    const loginResult = await login(userName, password);
-    if (loginResult.success) {
-      navigate('/dashboard', { replace: true });
-    } else {
-      setError(loginResult.error);
-    }
-  }
+  // Shared form fields (finish-setup AND the password fallback).
+  const [userName, setUserName] = useState('');
+  const [password, setPassword] = useState('');
+  const [authCode, setAuthCode] = useState('');
+  const [showPasswordLogin, setShowPasswordLogin] = useState(false);
+
+  const { isAuthenticated, restoring, login, adoptSession } = useAuth();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -30,49 +37,96 @@ const Login: React.FC = () => {
     }
   }, [isAuthenticated, navigate]);
 
-  // Mirrors the constraints on the backend's RegisterRequest. Kept in sync by
-  // hand — the backend is the one that enforces them; this only saves a round
-  // trip and tells the user the rule before they pick a password.
-  const registerProblem = (): string | null => {
+  // Consume the Steam callback fragment exactly once, then strip it from the
+  // URL so the token/ticket doesn't linger in the address bar or history.
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash || hash.length < 2) return;
+    const params = new URLSearchParams(hash.slice(1));
+    const token = params.get('steam_token');
+    const ticket = params.get('steam_ticket');
+    const steamError = params.get('steam_error');
+    if (!token && !ticket && !steamError) return;
+    window.history.replaceState(null, '', window.location.pathname);
+
+    if (steamError) {
+      setError(
+        steamError === 'verify_failed'
+          ? 'Steam sign-in could not be verified. Try again.'
+          : 'Steam sign-in failed. Try again.',
+      );
+      return;
+    }
+    if (token) {
+      setLoading(true);
+      void meApi(token).then((session) => {
+        setLoading(false);
+        if (session) {
+          adoptSession(session);
+          navigate('/dashboard', { replace: true });
+        } else {
+          setError('Steam sign-in worked but the session could not be loaded. Try again.');
+        }
+      });
+      return;
+    }
+    if (ticket) {
+      setSteamTicket(ticket);
+      setSteamName(params.get('steam_name') ?? '');
+      setMode('steam-finish');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const startSteamLogin = () => {
+    window.location.href =
+      '/api/auth/steam/login?o=' + encodeURIComponent(window.location.origin);
+  };
+
+  const usernameProblem = (): string | null => {
     if (userName.length < 3 || userName.length > 32) {
-      return "Username must be between 3 and 32 characters.";
+      return 'Username must be between 3 and 32 characters.';
     }
     if (!/^[A-Za-z0-9_-]+$/.test(userName)) {
-      return "Username may only contain letters, digits, underscores and hyphens.";
-    }
-    if (password.length < 12) {
-      return "Password must be at least 12 characters.";
-    }
-    if (password.length > 72) {
-      return "Password must be 72 characters or fewer.";
-    }
-    if (verifyPassword !== password) {
-      return "Passwords dont match";
+      return 'Username may only contain letters, digits, underscores and hyphens.';
     }
     return null;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSteamFinish = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError('');
     setLoading(true);
-    if (isRegister) {
-      const problem = registerProblem();
-      if (problem) {
-        setError(problem);
-        setLoading(false);
-        return
-      }
-
-      const result = await register(userName, password, authCode);
-      if (result.success) {
-        await doLogin();
-      } else {
-        setError(result.error);
-      }
-      setLoading(false);
+    const result = linkExisting
+      ? await steamLinkApi(steamTicket, userName, password)
+      : await (async () => {
+          const problem = usernameProblem();
+          if (problem) return { ok: false as const, error: problem };
+          return steamRegisterApi(steamTicket, userName, authCode);
+        })();
+    setLoading(false);
+    if (result.ok) {
+      adoptSession(result.data);
+      navigate('/dashboard', { replace: true });
     } else {
-      await doLogin();
-      setLoading(false);
+      setError(result.error);
+    }
+  };
+
+  const handlePasswordLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    const loginResult = await login(userName, password);
+    setLoading(false);
+    if (loginResult.success) {
+      navigate('/dashboard', { replace: true });
+    } else {
+      setError(
+        loginResult.error === 'api'
+          ? 'Wrong username or password.'
+          : loginResult.error,
+      );
     }
   };
 
@@ -89,69 +143,131 @@ const Login: React.FC = () => {
         </div>
       </div>
 
-      <section className='panel login-card'>
-        <div className='panel-head'>
-          <span className='panel-title'>{isRegister ? 'Create account' : 'Sign in'}</span>
-          {isRegister && <span className='panel-meta'>invite only</span>}
-        </div>
-        <form onSubmit={handleSubmit}>
-          <input
-            className="field"
-            type="text"
-            value={userName}
-            onChange={e => setUserName(e.target.value)}
-            placeholder="Username"
-            required
-          />
-          <input
-            className="field"
-            type="password"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-            placeholder="Password"
-            required
-          />
+      {mode === 'signin' && (
+        <section className='panel login-card'>
+          <div className='panel-head'>
+            <span className='panel-title'>Sign in</span>
+            <span className='panel-meta'>invite only</span>
+          </div>
 
-          {isRegister && (
-            <>
+          <button
+            className='btn accent block'
+            type='button'
+            onClick={startSteamLogin}
+            disabled={loading}
+          >
+            Sign in through Steam
+          </button>
+          <p className='login-hint'>
+            First time here? Sign in through Steam - you can pick a username
+            and enter your invite code right after.
+          </p>
+
+          {showPasswordLogin && (
+            <form onSubmit={handlePasswordLogin}>
               <input
-                className="field"
-                type="password"
-                value={verifyPassword}
-                onChange={e => setVerifyPassword(e.target.value)}
-                placeholder="Verify Password"
+                className='field'
+                type='text'
+                value={userName}
+                onChange={e => setUserName(e.target.value)}
+                placeholder='Username'
                 required
               />
               <input
-                className="field"
-                type="password"
+                className='field'
+                type='password'
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder='Password'
+                required
+              />
+              <button className='btn block' type='submit' disabled={loading}>
+                Log in with password
+              </button>
+            </form>
+          )}
+          {errorMessage && <p className='login-error'>{errorMessage}</p>}
+        </section>
+      )}
+
+      {mode === 'steam-finish' && (
+        <section className='panel login-card'>
+          <div className='panel-head'>
+            <span className='panel-title'>
+              {linkExisting ? 'Link your account' : 'Finish setup'}
+            </span>
+            <span className='panel-meta'>invite only</span>
+          </div>
+          <p className='login-hint'>
+            Signed in through Steam{steamName ? ` as ${steamName}` : ''}.{' '}
+            {linkExisting
+              ? 'Enter your existing username and password to attach this Steam account to it.'
+              : 'Pick a username and enter your invite code to create your account.'}
+          </p>
+          <form onSubmit={handleSteamFinish}>
+            <input
+              className='field'
+              type='text'
+              value={userName}
+              onChange={e => setUserName(e.target.value)}
+              placeholder='Username'
+              required
+            />
+            {linkExisting ? (
+              <input
+                className='field'
+                type='password'
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder='Password'
+                required
+              />
+            ) : (
+              <input
+                className='field'
+                type='password'
                 value={authCode}
                 onChange={e => setAuthCode(e.target.value)}
-                placeholder="Auth Code"
+                placeholder='Auth Code'
                 required
               />
-              <p className='login-hint'>
-                At least 12 characters. Username: 3–32 letters, digits, underscores or hyphens.
-              </p>
-            </>
-          )}
-          <button className='btn accent block' type="submit" disabled={loading}>
-            {isRegister ? "Register" : "Log in"}
-          </button>
-          {errorMessage && <p className='login-error'>{errorMessage}</p>}
-        </form>
-      </section>
+            )}
+            <button className='btn accent block' type='submit' disabled={loading}>
+              {linkExisting ? 'Link account' : 'Create account'}
+            </button>
+            {errorMessage && <p className='login-error'>{errorMessage}</p>}
+          </form>
+        </section>
+      )}
+
       <p className='login-register-switch'>
-        {isRegister ? "Already got an Acc?" : "Dont have an Acc?"}
-        <button
-          type="button"
-          onClick={() => {
-            setIsRegister(!isRegister);
-            setError('');
-          }}
-        >
-          {isRegister ? "Log in" : "Register now"}
-        </button>
+        {mode === 'signin' ? (
+          <>
+            Service or legacy account?
+            <button
+              type='button'
+              onClick={() => {
+                setShowPasswordLogin(!showPasswordLogin);
+                setError('');
+              }}
+            >
+              {showPasswordLogin ? 'Hide password login' : 'Log in with password'}
+            </button>
+          </>
+        ) : (
+          <>
+            {linkExisting ? 'No account here yet?' : 'Already have an account?'}
+            <button
+              type='button'
+              onClick={() => {
+                setLinkExisting(!linkExisting);
+                setError('');
+              }}
+            >
+              {linkExisting ? 'Create a new one' : 'Link an existing account'}
+            </button>
+          </>
+        )}
       </p>
     </div>
   );

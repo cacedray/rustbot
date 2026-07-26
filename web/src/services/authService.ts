@@ -38,6 +38,76 @@ export const logoutApi = async (token: string | null): Promise<void> => {
   }
 };
 
+// Hydrate a session from a bare JWT — what the Steam callback leaves in the
+// URL fragment. Answers the same shape as /auth/login.
+export const meApi = async (token: string): Promise<LoginApiResult | null> => {
+  try {
+    const res = await fetch(`${BASE_URL}/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (err) {
+    console.error("Session hydrate failed:", err);
+    return null;
+  }
+};
+
+export type SteamAuthResult =
+  | { ok: true; data: LoginApiResult }
+  | { ok: false; error: string };
+
+// Finish a first-time Steam sign-in: the short-lived ticket proves which
+// SteamID was verified; the invite code is what actually admits the account.
+export const steamRegisterApi = async (
+  ticket: string,
+  username: string,
+  oneTimeToken: string,
+): Promise<SteamAuthResult> => {
+  try {
+    const res = await fetch(`${BASE_URL}/steam/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket, username, oneTimeToken }),
+    });
+    if (res.ok) return { ok: true, data: await res.json() };
+    const body = (await res.text().catch(() => "")).trim();
+    if (res.status === 401) {
+      return {
+        ok: false,
+        error: body || "That auth code is invalid, expired, or already used.",
+      };
+    }
+    return { ok: false, error: body || `Registration failed (${res.status}).` };
+  } catch (err) {
+    console.error("Steam register failed:", err);
+    return { ok: false, error: "Could not reach the server." };
+  }
+};
+
+// Attach the verified SteamID to an existing password account (migration).
+export const steamLinkApi = async (
+  ticket: string,
+  username: string,
+  password: string,
+): Promise<SteamAuthResult> => {
+  try {
+    const res = await fetch(`${BASE_URL}/steam/link`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket, username, password }),
+    });
+    if (res.ok) return { ok: true, data: await res.json() };
+    const body = (await res.text().catch(() => "")).trim();
+    if (res.status === 401) return { ok: false, error: "Wrong username or password." };
+    if (res.status === 429) return { ok: false, error: "Too many attempts - wait a minute." };
+    return { ok: false, error: body || `Linking failed (${res.status}).` };
+  } catch (err) {
+    console.error("Steam link failed:", err);
+    return { ok: false, error: "Could not reach the server." };
+  }
+};
+
 export type RegisterResult = { ok: true } | { ok: false; error: string };
 
 // /auth/register answers in PLAIN TEXT ("User registered successfully"), not

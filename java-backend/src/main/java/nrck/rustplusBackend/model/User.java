@@ -33,7 +33,17 @@ public class User {
     @Indexed(unique = true)
     public String username;
     public String password;
+    // Steam login identity (SteamID64). Was a declared-but-never-written field;
+    // since Steam OpenID login it is THE auth key: the JWT subject is the
+    // steamId whenever an account has one (see UsrDetails.principal). Unique so
+    // one Steam account can never map to two users; sparse because service
+    // accounts (`server`) and legacy password-only users have none.
+    @Indexed(unique = true, sparse = true)
     public String steamId;
+    // Steam persona (display) name as of the LAST Steam login — captured so
+    // in-game chat names can be mapped to accounts later. Not unique, not an
+    // identity: personas change freely; steamId is the key.
+    public String steamName;
     // Resolved on every Discord interaction (findByDiscordId) and was unindexed.
     // Sparse because it is null for everyone who has not paired Discord, and a
     // non-sparse index on a mostly-null field is mostly wasted.

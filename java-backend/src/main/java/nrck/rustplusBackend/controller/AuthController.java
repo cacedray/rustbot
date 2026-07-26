@@ -118,6 +118,22 @@ public class AuthController {
     }
 
     /**
+     * Hydrate a session from a bare token: the same payload /auth/login answers
+     * with, for a client that HAS a valid JWT but nothing else. The Steam
+     * callback delivers exactly that (a token in the URL fragment), and the SPA
+     * calls this to get its username/bots/permissions.
+     */
+    @GetMapping("/me")
+    public ResponseEntity<LoginResponse> me(Authentication authentication,
+                                            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        if (authentication == null || authHeader == null || !authHeader.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        // Echo the token back as the session token — it already passed the filter.
+        return rustPlusService.loginResponse(authHeader.substring(7), authentication.getName());
+    }
+
+    /**
      * Sign out of every device. Bumps the account's token version, so the token
      * in this browser AND any copy of it elsewhere stops working immediately —
      * which is the point: the reason to end a session is usually not knowing

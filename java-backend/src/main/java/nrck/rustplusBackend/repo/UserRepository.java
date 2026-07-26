@@ -11,5 +11,7 @@ public interface UserRepository extends MongoRepository<User, String> {
 
     Optional<User> findByDiscordId(String discordId);
 
+    Optional<User> findBySteamId(String steamId);
+
     boolean existsByUsername(String username);
 }
