@@ -158,148 +158,154 @@ const Login: React.FC = () => {
 
   return (
     <div className='content login-page'>
-      <div id='login-header'>
-        <div className='brand-mark lg'>R</div>
-        <div>
-          <div className='brand-word lg'>RUSTBOT</div>
-          <div className='login-sub'>rust+ bot hosting</div>
+      <div className='login-column'>
+        <div id='login-header'>
+          <div className='brand-mark lg'>R</div>
+          <div>
+            <div className='brand-word lg'>RUSTBOT</div>
+            <div className='login-sub'>rust+ bot hosting</div>
+          </div>
         </div>
-      </div>
 
-      {mode === 'signin' && (
-        <section className='panel login-card'>
-          <div className='panel-head'>
-            <span className='panel-title'>Sign in</span>
-            <span className='panel-meta'>invite only</span>
-          </div>
+        {mode === 'signin' && (
+          <section className='panel login-card'>
+            <div className='panel-head'>
+              <span className='panel-title'>Sign in</span>
+              <span className='panel-meta'>invite only</span>
+            </div>
 
-          <button
-            className='btn accent block'
-            type='button'
-            onClick={startSteamLogin}
-            disabled={loading}
-          >
-            Sign in through Steam
-          </button>
-          <p className='login-hint'>
-            First time here? Sign in through Steam - you can pick a username
-            and enter your invite code right after.
-          </p>
-
-          {showPasswordLogin && (
-            <form onSubmit={handlePasswordLogin}>
-              <input
-                className='field'
-                type='text'
-                value={userName}
-                onChange={e => setUserName(e.target.value)}
-                placeholder='Username'
-                required
-              />
-              <input
-                className='field'
-                type='password'
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder='Password'
-                required
-              />
-              <button className='btn block' type='submit' disabled={loading}>
-                Log in with password
+            <div className='login-body'>
+              <button
+                className='btn accent block'
+                type='button'
+                onClick={startSteamLogin}
+                disabled={loading}
+              >
+                Sign in through Steam
               </button>
-            </form>
-          )}
-          {errorMessage && <p className='login-error'>{errorMessage}</p>}
-        </section>
-      )}
+              <p className='login-hint'>
+                First time here? Sign in through Steam — you can pick a username
+                and enter your invite code right after.
+              </p>
 
-      {mode === 'steam-finish' && (
-        <section className='panel login-card'>
-          <div className='panel-head'>
-            <span className='panel-title'>
-              {linkExisting ? 'Link your account' : 'Finish setup'}
-            </span>
-            <span className='panel-meta'>invite only</span>
-          </div>
-          <p className='login-hint'>
-            Signed in through Steam{steamName ? ` as ${steamName}` : ''}.{' '}
-            {linkExisting
-              ? 'This PERMANENTLY attaches your Steam to the account below - from then on that account signs in through Steam. Only do this for your own existing account.'
-              : 'Pick a username and enter your invite code to create your account.'}
-          </p>
-          <form onSubmit={handleSteamFinish}>
-            <input
-              className='field'
-              type='text'
-              value={userName}
-              onChange={e => setUserName(e.target.value)}
-              placeholder='Username'
-              required
-            />
-            {linkExisting ? (
-              <input
-                className='field'
-                type='password'
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder='Password'
-                required
-              />
-            ) : (
-              <input
-                className='field'
-                type='password'
-                value={authCode}
-                onChange={e => setAuthCode(e.target.value)}
-                placeholder='Auth Code'
-                required
-              />
-            )}
-            <button className='btn accent block' type='submit' disabled={loading}>
-              {linkExisting ? 'Attach Steam to this account' : 'Create account'}
-            </button>
-            {errorMessage && <p className='login-error'>{errorMessage}</p>}
-          </form>
-        </section>
-      )}
+              {showPasswordLogin && (
+                <form onSubmit={handlePasswordLogin}>
+                  <input
+                    className='field'
+                    type='text'
+                    value={userName}
+                    onChange={e => setUserName(e.target.value)}
+                    placeholder='Username'
+                    required
+                  />
+                  <input
+                    className='field'
+                    type='password'
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    placeholder='Password'
+                    required
+                  />
+                  <button className='btn block' type='submit' disabled={loading}>
+                    Log in with password
+                  </button>
+                </form>
+              )}
+              {errorMessage && <p className='login-error'>{errorMessage}</p>}
+            </div>
+          </section>
+        )}
 
-      {mode === 'signin' ? (
-        <p className='login-register-switch'>
-          Service or legacy account?
-          <button
-            type='button'
-            onClick={() => {
-              setShowPasswordLogin(!showPasswordLogin);
-              setError('');
-            }}
-          >
-            {showPasswordLogin ? 'Hide password login' : 'Log in with password'}
-          </button>
-        </p>
-      ) : (
-        <>
+        {mode === 'steam-finish' && (
+          <section className='panel login-card'>
+            <div className='panel-head'>
+              <span className='panel-title'>
+                {linkExisting ? 'Link your account' : 'Finish setup'}
+              </span>
+              <span className='panel-meta'>invite only</span>
+            </div>
+            <div className='login-body'>
+              <p className='login-hint'>
+                Signed in through Steam{steamName ? ` as ${steamName}` : ''}.{' '}
+                {linkExisting
+                  ? 'This PERMANENTLY attaches your Steam to the account below - from then on that account signs in through Steam. Only do this for your own existing account.'
+                  : 'Pick a username and enter your invite code to create your account.'}
+              </p>
+              <form onSubmit={handleSteamFinish}>
+                <input
+                  className='field'
+                  type='text'
+                  value={userName}
+                  onChange={e => setUserName(e.target.value)}
+                  placeholder='Username'
+                  required
+                />
+                {linkExisting ? (
+                  <input
+                    className='field'
+                    type='password'
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    placeholder='Password'
+                    required
+                  />
+                ) : (
+                  <input
+                    className='field'
+                    type='password'
+                    value={authCode}
+                    onChange={e => setAuthCode(e.target.value)}
+                    placeholder='Auth Code'
+                    required
+                  />
+                )}
+                <button className='btn accent block' type='submit' disabled={loading}>
+                  {linkExisting ? 'Attach Steam to this account' : 'Create account'}
+                </button>
+                {errorMessage && <p className='login-error'>{errorMessage}</p>}
+              </form>
+            </div>
+          </section>
+        )}
+
+        {mode === 'signin' ? (
           <p className='login-register-switch'>
-            {linkExisting
-              ? 'No existing account to attach?'
-              : 'Already have an account here and want it on Steam?'}
+            Service or legacy account?
             <button
               type='button'
               onClick={() => {
-                setLinkExisting(!linkExisting);
+                setShowPasswordLogin(!showPasswordLogin);
                 setError('');
               }}
             >
-              {linkExisting ? 'Create a new account' : 'Attach it to this Steam'}
+              {showPasswordLogin ? 'Hide password login' : 'Log in with password'}
             </button>
           </p>
-          <p className='login-register-switch'>
-            Just want to sign in normally?
-            <button type='button' onClick={backToSignIn}>
-              Back to sign in
-            </button>
-          </p>
-        </>
-      )}
+        ) : (
+          <div className='login-switch-stack'>
+            <p className='login-register-switch'>
+              {linkExisting
+                ? 'No existing account to attach?'
+                : 'Already have an account here and want it on Steam?'}
+              <button
+                type='button'
+                onClick={() => {
+                  setLinkExisting(!linkExisting);
+                  setError('');
+                }}
+              >
+                {linkExisting ? 'Create a new account' : 'Attach it to this Steam'}
+              </button>
+            </p>
+            <p className='login-register-switch'>
+              Just want to sign in normally?
+              <button type='button' onClick={backToSignIn}>
+                Back to sign in
+              </button>
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
