@@ -189,7 +189,13 @@ class MarkerFeed {
 			try {
 				bot.rustplus.getMap((msg) => {
 					const map = msg && msg.response && msg.response.map;
-					if (map) this.map = map;
+					// Keep ONLY the monuments. The full AppMap response carries
+					// jpgImage — the rendered map image, around 1 MB — and holding
+					// the whole thing per game server was pure retention: oil-call
+					// detection reads monuments and nothing else touches this
+					// object. At 1,000 tracked servers that was roughly a gigabyte
+					// of heap doing nothing.
+					if (map) this.map = { monuments: map.monuments };
 				});
 			} catch (err) {
 				/* map is only needed for oil calls; retry next tick */

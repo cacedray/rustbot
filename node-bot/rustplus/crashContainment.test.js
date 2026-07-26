@@ -71,9 +71,8 @@ test("guard returns the callback's value when nothing throws", () => {
 });
 
 test("guardResponse swallows a throw and reports the message as handled", () => {
-	// rustplus.js reads a truthy return as "handled": it then skips decoding and
-	// re-emitting the payload a second time, and it only frees the seq->callback
-	// entry after the callback returns — so a throw used to leak that entry too.
+	// rustplus.js only frees the seq->callback entry after the callback returns,
+	// so a throw used to leak that entry as well as killing the process.
 	const bot = makeBot();
 	const wrapped = bot.guardResponse(() => {
 		throw new TypeError("cannot read properties of undefined");
@@ -87,20 +86,29 @@ test("guardResponse swallows a throw and reports the message as handled", () => 
 	assert.match(bot.logged[0], /rust\+ getInfo response handler threw/);
 });
 
-test("guardResponse passes a healthy callback's return value straight through", () => {
+test("guardResponse reports EVERY response as handled, so nothing is decoded twice", () => {
+	// rustplus.js reads a falsy return as "not handled" and then decodes the whole
+	// payload a second time to re-emit it as a 'message' event. No callback in the
+	// repo returned true, so every response was decoded twice — the 1.5s marker
+	// poll being the hottest. The wrapper answers for all of them.
 	const bot = makeBot();
 
-	// Falsy must stay falsy: returning true here would change the library's
-	// decode path for every well-behaved callback in the repo.
-	assert.equal(
-		bot.guardResponse(() => undefined, "getTeamInfo")({}),
-		undefined,
-	);
-	assert.equal(
-		bot.guardResponse(() => true, "getInfo")({}),
-		true,
-	);
-	assert.equal(bot.logged.length, 0);
+	assert.equal(bot.guardResponse(() => undefined, "getTeamInfo")({}), true);
+	assert.equal(bot.guardResponse(() => false, "getMapMarkers")({}), true);
+	assert.equal(bot.guardResponse(() => true, "getInfo")({}), true);
+	assert.equal(bot.logged.length, 0, "healthy callbacks must not log");
+});
+
+test("guardResponse still runs the callback with the message", () => {
+	// The return value is fixed now, so the thing worth asserting is that the real
+	// handler still receives the payload.
+	const bot = makeBot();
+	const seen = [];
+	const payload = { response: { info: { mapSize: 4000 } } };
+
+	bot.guardResponse((msg) => seen.push(msg), "getInfo")(payload);
+
+	assert.deepEqual(seen, [payload]);
 });
 
 test("guardedInterval contains a throwing body", (t, done) => {

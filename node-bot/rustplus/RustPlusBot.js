@@ -1,5 +1,4 @@
 const RustPlus = require("@liamcottle/rustplus.js");
-const fs = require("fs");
 const RustCommandHandler = require("./RustCommandHandler.js");
 const PlayerTracker = require("../tracking/PlayerTracker.js");
 const GroupTracker = require("../tracking/GroupTracker.js");
@@ -51,8 +50,30 @@ const {
 } = require("./competeLookup.js");
 const { makeLog } = require("../util/log.js");
 const { clearInterval } = require("timers");
-const itemPath = "./rustItems.json";
-const paymentPath = "./paymentIds.json";
+
+// Loaded ONCE per process and shared by every bot.
+//
+// startUp() runs on every 'connected' event, so these were readFileSync +
+// JSON.parse of a ~340 KB table per bot per RECONNECT, each bot then keeping its
+// own parsed copy — roughly 350 MB of heap at 1,000 bots, for identical data.
+// Every use is a read (matchItemId / find), so one shared table is correct.
+//
+// require() also resolves relative to THIS file, where readFileSync("./…") was
+// relative to the process working directory — it only worked because the
+// container happens to start in node-bot/.
+const tableLog = makeLog("bot");
+let ALL_ITEMS = [];
+let PAYMENT_ITEMS = [];
+try {
+	ALL_ITEMS = require("../rustItems.json");
+} catch (e) {
+	tableLog.error("rustItems.json missing - item lookups will match nothing");
+}
+try {
+	PAYMENT_ITEMS = require("../paymentIds.json");
+} catch (e) {
+	tableLog.error("paymentIds.json missing - currency lookups will match nothing");
+}
 
 class RustPlusBot {
 	serverName = "undefined";
@@ -243,14 +264,28 @@ class RustPlusBot {
 	guardResponse(callback, kind) {
 		return (message) => {
 			try {
-				return callback(message);
+				callback(message);
 			} catch (err) {
 				this.log.error(
 					`rust+ ${kind} response handler threw (contained - other bots unaffected):`,
 					err && err.stack ? err.stack : err,
 				);
-				return true;
 			}
+			// ALWAYS report the message as handled. rustplus.js otherwise decodes
+			// the entire payload a SECOND time and re-emits it:
+			//
+			//   var result = callback(message);
+			//   delete this.seqCallbacks[seq];
+			//   if (result) return;
+			//   this.emit('message', this.AppMessage.decode(data));   // <- full re-decode
+			//
+			// No callback in this repo returned true, so every Rust+ response was
+			// protobuf-decoded twice — the hottest being the 1.5s getMapMarkers
+			// poll, which is the single biggest CPU line in the process. The only
+			// consumer of the 'message' event is the team-chat broadcast handler,
+			// and broadcasts carry no response.seq, so they never take this path
+			// at all and are unaffected.
+			return true;
 		};
 	}
 
@@ -417,8 +452,10 @@ class RustPlusBot {
 	}
 
 	startUp() {
-		this.allItems = this.initItems();
-		this.paymentItems = this.initPayment();
+		// Shared module-level tables — see ALL_ITEMS. startUp() runs on every
+		// reconnect, so these used to be re-read and re-parsed per bot per redial.
+		this.allItems = ALL_ITEMS;
+		this.paymentItems = PAYMENT_ITEMS;
 
 		this.handleTeamCommands();
 		if (this.feed) this.feed.subscribe(this); // idempotent across reconnects
@@ -1638,26 +1675,6 @@ class RustPlusBot {
 				},
 			);
 		});
-	}
-
-	initItems() {
-		try {
-			const raw = fs.readFileSync(itemPath, "utf8");
-			return JSON.parse(raw);
-		} catch (e) {
-			this.log.error("No item file found.");
-			return {};
-		}
-	}
-
-	initPayment() {
-		try {
-			const raw = fs.readFileSync(paymentPath, "utf8");
-			return JSON.parse(raw);
-		} catch (e) {
-			this.log.error("No item file found.");
-			return {};
-		}
 	}
 
 	// Event history for these lives in the shared per-server feed — a bot
