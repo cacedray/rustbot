@@ -1,7 +1,13 @@
-<!-- Tab icon = the in-app .brand-mark (App.css): --accent square, sharp corners
-     like everything else in the system, white bold R. Kept as SVG so it stays
-     crisp at every tab size and tracks the same brand values as the top bar and
-     login mark. Bump index.html's ?v= whenever this changes. -->
+<!-- Tab icon = the in-app .brand-mark (App.css): accent-coloured square, sharp
+     corners like everything else in the system, white bold R. Kept as SVG so it
+     stays crisp at every tab size and tracks the same brand values as the top
+     bar and login mark. Bump index.html's ?v= whenever this changes.
+
+     NEVER write a double hyphen in this comment. It is illegal inside an XML
+     comment, and it does not degrade gracefully: the whole file fails to parse,
+     the browser renders no icon at all, and the tab silently keeps showing
+     whatever it had cached before. Naming the CSS token in the usual way cost
+     the icon exactly that, unnoticed, until 2026-07-27. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <rect width="32" height="32" fill="#cd412b"/>
   <text x="16" y="16" fill="#fff" text-anchor="middle" dominant-baseline="central"
