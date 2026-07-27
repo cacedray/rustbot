@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { meApi, steamRegisterApi, steamLinkApi } from '../services/authService';
+import AppFooter from '../components/AppFooter';
 
 // Sign-in is Steam-first: the backend runs Steam OpenID and comes back to
 // /login with a URL FRAGMENT — #steam_token=<jwt> for a known account,
@@ -306,6 +307,7 @@ const Login: React.FC = () => {
           </div>
         )}
       </div>
+      <AppFooter />
     </div>
   );
 };

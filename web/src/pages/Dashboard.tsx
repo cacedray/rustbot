@@ -1,4 +1,5 @@
 import AppHeader from '../components/AppHeader';
+import AppFooter from '../components/AppFooter';
 import BotTable from '../components/BotTable';
 import BotSettings from '../components/BotSettings';
 import { useBots } from '../context/BotsContext';
@@ -84,11 +85,9 @@ const Dashboard = () => {
           showOwner
           showSettings={false}
         />
-        <footer className="page-footer">
-          <span>Rustbot · Rust+ bot hosting</span>
-        </footer>
       </main>
       <BotSettings />
+      <AppFooter />
     </div>
   )
 };

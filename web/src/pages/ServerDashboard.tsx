@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import AppHeader from "../components/AppHeader";
+import AppFooter from "../components/AppFooter";
 import { useAuth } from "../context/AuthContext";
 import { useBots } from "../context/BotsContext";
 import {
@@ -609,6 +610,7 @@ const ServerDashboard = () => {
           <CommandLog rows={chatRows} botId={botId} token={token} disabled={actionsDisabled} />
         </section>
       </main>
+      <AppFooter />
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import AppHeader from "../components/AppHeader";
+import AppFooter from "../components/AppFooter";
 import { useAuth } from "../context/AuthContext";
 import {
   ConsoleSnapshot,
@@ -172,10 +173,8 @@ const AdminConsole = () => {
           )}
         </section>
 
-        <footer className="page-footer">
-          <span>Rustbot · Rust+ bot hosting</span>
-        </footer>
       </main>
+      <AppFooter />
     </div>
   );
 };

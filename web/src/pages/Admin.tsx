@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import AppHeader from "../components/AppHeader";
+import AppFooter from "../components/AppFooter";
 import { useAuth } from "../context/AuthContext";
 import {
   AdminOverview,
@@ -475,10 +476,8 @@ const Admin = () => {
         </section>
       </div>
 
-      <footer className="page-footer">
-        <span>Rustbot · Rust+ bot hosting</span>
-      </footer>
       </main>
+      <AppFooter />
     </div>
   );
 };

@@ -1,5 +1,6 @@
 import React from "react";
 import AppHeader from "../components/AppHeader";
+import AppFooter from "../components/AppFooter";
 
 // Static documentation page — what the bot can do and how to use it.
 // Rendered like a markdown file: short intro per section, command tables,
@@ -342,10 +343,8 @@ const Docs = () => {
           </ul>
         </section>
 
-        <footer className="page-footer">
-          <span>Rustbot · Rust+ bot hosting</span>
-        </footer>
       </main>
+      <AppFooter />
     </div>
   );
 };

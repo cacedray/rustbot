@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
 import AppHeader from "../components/AppHeader";
+import AppFooter from "../components/AppFooter";
 import RateChip from "../components/RateChip";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -329,10 +330,8 @@ const AdminBotLog = () => {
           )}
         </section>
 
-        <footer className="page-footer">
-          <span>Rustbot · Rust+ bot hosting</span>
-        </footer>
       </main>
+      <AppFooter />
     </div>
   );
 };
