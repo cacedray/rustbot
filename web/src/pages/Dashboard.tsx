@@ -70,7 +70,7 @@ const Dashboard = () => {
           toggleBot={toggleBot}
           onOpenSettings={setSettingsState}
           botSystemOn={systemStatus}
-          emptyMessage="No bots yet — pair a server through Rust+ and it will show up here."
+          emptyMessage="No bots yet, pair a server through Rust+ and it will show up here."
           showOwner={false}
           showSettings
         />

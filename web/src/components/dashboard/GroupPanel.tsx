@@ -29,19 +29,19 @@ const noteFor = (r: AddMemberResult): string => {
     case "exists":
       return `${r.member?.name ?? "player"} is already in the group`;
     case "candidates":
-      return "several online players match — pick one:";
+      return "several online players match, pick one:";
     case "not-online":
-      return "no one online by that name — offline players need their BM id";
+      return "no one online by that name, offline players need their BM id";
     case "not-found":
       return "no BattleMetrics player with that id";
     case "blocked":
-      return r.detail || "BattleMetrics is blocked right now — try again later";
+      return r.detail || "BattleMetrics is blocked right now, try again later";
     case "no-bm-server":
-      return "server not found on BattleMetrics — can't look up players";
+      return "server not found on BattleMetrics, can't look up players";
     case "no-group":
       return "this group no longer exists";
     default:
-      return "lookup failed — try again";
+      return "lookup failed, try again";
   }
 };
 
@@ -100,7 +100,7 @@ const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose })
     setBusy(false);
     setConfirmDelete(false);
     if (ok) onClose();
-    else setNote("delete failed — try again");
+    else setNote("delete failed, try again");
   };
 
   const online = group.members.filter((m) => m.online).length;
@@ -135,7 +135,7 @@ const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose })
           </div>
         ))}
         {group.members.length === 0 && (
-          <p className="lv-map-panel-note">nobody yet — add a player below</p>
+          <p className="lv-map-panel-note">nobody yet, add a player below</p>
         )}
         <form
           className="lv-group-add"

@@ -47,7 +47,7 @@ const Docs = () => {
       <main className="docs-page">
         <h1>What the bot can do</h1>
         <p className="docs-intro">
-          The bot sits in your team chat. Type commands right there — or in the
+          The bot sits in your team chat. Type commands right there, or in the
           bound Discord channel, both work the same. Multi-word names go in{" "}
           <code className="docs-cmd">"quotes"</code>.
         </p>
@@ -69,7 +69,7 @@ const Docs = () => {
             </li>
             <li>
               <strong>Pair your server.</strong> In game: <em>ESC → Rust+ →
-              Pair</em>. The server shows up on your dashboard — flip it on.
+              Pair</em>. The server shows up on your dashboard, flip it on.
             </li>
             <li>
               <strong>Say hi.</strong> Type{" "}
@@ -109,7 +109,7 @@ const Docs = () => {
           <h3>Smart devices</h3>
           <p className="docs-note">
             Pair the device in game first. Smart Alarms register themselves on
-            pairing — their alerts use the title and message you set in game,
+            pairing: their alerts use the title and message you set in game,
             nothing else to do.
           </p>
           <CmdTable
@@ -123,7 +123,7 @@ const Docs = () => {
                   </>
                 ),
               },
-              { cmd: "!t <name>", alt: "!toggle", desc: "Flip a switch — or a whole group — on/off." },
+              { cmd: "!t <name>", alt: "!toggle", desc: "Flip a switch, or a whole group, on/off." },
               { cmd: "!toggleh <id>", desc: "Flip a switch by its raw entity id." },
               { cmd: "!devices", desc: "List every saved device." },
               { cmd: "!remove <name>", desc: "Forget a device." },
@@ -134,7 +134,7 @@ const Docs = () => {
           <p className="docs-note">
             Toggling a group sets every member to the same state, so mixed
             switches converge. If a device and a group share a name,{" "}
-            <code className="docs-cmd">!t</code> flips the device —{" "}
+            <code className="docs-cmd">!t</code> flips the device,{" "}
             <code className="docs-cmd">!togglegroup &lt;group&gt;</code> is the
             explicit group form.
           </p>
@@ -161,7 +161,7 @@ const Docs = () => {
 
           <h3>Player tracking</h3>
           <p className="docs-note">
-            Powered by BattleMetrics — works on servers that expose a player
+            Powered by BattleMetrics, works on servers that expose a player
             list (most community and modded servers; Facepunch officials hide
             it). Players are tracked by their stable id, so renaming doesn't
             shake them off.
@@ -169,7 +169,7 @@ const Docs = () => {
           <CmdTable
             rows={[
               { cmd: "!track <name>", desc: "Track an online player by name; joins and leaves are announced in team chat." },
-              { cmd: "!tracki <id>", desc: "Track by BattleMetrics id — also works while the player is offline." },
+              { cmd: "!tracki <id>", desc: "Track by BattleMetrics id, also works while the player is offline." },
               { cmd: "!untrack <name>", alt: "!tracklist", desc: "Stop tracking / list who's tracked." },
               {
                 cmd: "!online <name>",
@@ -180,7 +180,7 @@ const Docs = () => {
 
           <h3>Track groups</h3>
           <p className="docs-note">
-            Pin an enemy team to a spot on the live map — the same groups you
+            Pin an enemy team to a spot on the live map, the same groups you
             place with <em>+ Group</em> on the dashboard. Members' online
             status refreshes every couple of minutes and shows in the map
             page's Tracked panel; <code className="docs-cmd">!online</code>{" "}
@@ -193,7 +193,7 @@ const Docs = () => {
                 alt: "!tgnew <grid>",
                 desc: (
                   <>
-                    Drop a track group where you're standing — stand at their
+                    Drop a track group where you're standing, stand at their
                     base and type it. Or name a grid cell:{" "}
                     <code className="docs-cmd">!tgnew F5</code>. Groups are
                     named after their grid cell.
@@ -223,36 +223,36 @@ const Docs = () => {
         <section id="dashboard" className="docs-section">
           <h2>Live dashboard</h2>
           <p className="docs-note">
-            Every running server has a live map page — open it by clicking the
+            Every running server has a live map page, open it by clicking the
             server's name on the dashboard. It updates itself every couple of
             seconds.
           </p>
           <ul className="docs-alerts">
             <li>
-              <strong>Live map</strong> — teammates (with grid positions),
+              <strong>Live map</strong>: teammates (with grid positions),
               patrol heli, cargo, heli crash sites, oil rig calls, monuments
               and shops. Click a shop dot for its current sell orders; stacked
               shops open as a list.
             </li>
             <li>
-              <strong>Tracked panel</strong> — every track group and tracked
+              <strong>Tracked panel</strong>: every track group and tracked
               player in one place, alphabetical, with an ALL / ONLINE filter.
               Group cards show who's on (click to expand the full roster);
               offline entries show when they were last seen.
             </li>
             <li>
-              <strong>+ Group</strong> — click the chip, then a spot on the
+              <strong>+ Group</strong>: click the chip, then a spot on the
               map, to place a track group there. Clicking a group's map marker
-              opens its member editor — the same list the{" "}
+              opens its member editor, the same list the{" "}
               <code className="docs-cmd">!tg</code> commands manage.
             </li>
             <li>
-              <strong>Smart switches &amp; TC upkeep</strong> — flip saved
+              <strong>Smart switches &amp; TC upkeep</strong>: flip saved
               switches and whole device groups from the browser; monitored
               TCs show their remaining upkeep and material stock.
             </li>
             <li>
-              <strong>Command log</strong> — live team chat in the browser.
+              <strong>Command log</strong>: live team chat in the browser.
               Type into it to talk in team chat, or run any{" "}
               <code className="docs-cmd">!command</code> from there.
             </li>
@@ -262,38 +262,38 @@ const Docs = () => {
         <section id="alerts" className="docs-section">
           <h2>Automatic alerts</h2>
           <p className="docs-note">
-            No setup beyond pairing — the bot announces these on its own.
+            No setup beyond pairing, the bot announces these on its own.
           </p>
           <ul className="docs-alerts">
             <li>
-              <strong>Raid alarms</strong> — a triggered Smart Alarm posts
+              <strong>Raid alarms</strong>: a triggered Smart Alarm posts
               “Raid Alert” with your alarm's title and message, in team chat
               and Discord. Works even while the bot hibernates.
             </li>
             <li>
-              <strong>Map events</strong> — patrol heli and cargo arriving,
+              <strong>Map events</strong>: patrol heli and cargo arriving,
               leaving or going down (with grid), oil rig calls, and new
               vending machines.
             </li>
             <li>
-              <strong>Deaths</strong> — a teammate dying is announced with the
+              <strong>Deaths</strong>: a teammate dying is announced with the
               grid it happened in.
             </li>
             <li>
-              <strong>Join / leave</strong> — teammates going online or
+              <strong>Join / leave</strong>: teammates going online or
               offline are posted to the bound Discord channel.
             </li>
             <li>
-              <strong>Upkeep</strong> — “LOW UPKEEP” when a monitored TC drops
+              <strong>Upkeep</strong>: “LOW UPKEEP” when a monitored TC drops
               under an hour, “UPKEEP EXPIRED” when it runs dry.
             </li>
             <li>
-              <strong>Housekeeping</strong> — destroyed devices are removed
+              <strong>Housekeeping</strong>: destroyed devices are removed
               automatically; a server wipe clears devices, groups and tracked
               players on its own.
             </li>
             <li>
-              <strong>Hibernation</strong> — after 24h with no teammate online
+              <strong>Hibernation</strong>: after 24h with no teammate online
               the bot goes quiet to save resources, and wakes the moment
               someone returns. Raid alarms still come through.
             </li>
@@ -309,7 +309,7 @@ const Docs = () => {
             </li>
             <li>
               <strong>Bind a channel.</strong> Type{" "}
-              <code className="docs-cmd">!discord</code> in team chat — the bot
+              <code className="docs-cmd">!discord</code> in team chat, the bot
               answers with the exact <code className="docs-cmd">!bind</code>{" "}
               line to paste into the Discord channel you want. One server per
               channel; <code className="docs-cmd">!switch &lt;server&gt;</code>{" "}
@@ -319,7 +319,7 @@ const Docs = () => {
           <p className="docs-note">
             Once bound, chat flows both ways: team chat mirrors into the
             channel, plain Discord messages are relayed into team chat as{" "}
-            <em>name: text</em> — and every <code className="docs-cmd">!command</code>{" "}
+            <em>name: text</em>, and every <code className="docs-cmd">!command</code>{" "}
             works from Discord too.
           </p>
         </section>
@@ -328,7 +328,7 @@ const Docs = () => {
           <h2>Good to know</h2>
           <ul className="docs-alerts">
             <li>
-              Rust chat only renders ASCII — fancy characters in names show up
+              Rust chat only renders ASCII, fancy characters in names show up
               as <code className="docs-cmd">?</code> in game. The Discord side
               always gets the real name.
             </li>

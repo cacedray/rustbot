@@ -133,7 +133,7 @@ const AdminBotLog = () => {
               {rt?.hibernating && (
                 <div
                   className="status-pill warn"
-                  title="24h without a teammate online — map/BM scans released, team poll 1/min until someone returns"
+                  title="24h without a teammate online, map/BM scans released, team poll 1/min until someone returns"
                 >
                   <span className="status-pill-dot" />
                   HIBERNATING
@@ -160,7 +160,7 @@ const AdminBotLog = () => {
               <h2 className="panel-title">Bot</h2>
             </div>
             <p className="empty-note">
-              No bot with this id in the system — it may have been deleted.
+              No bot with this id in the system, it may have been deleted.
             </p>
           </section>
         )}
@@ -179,7 +179,7 @@ const AdminBotLog = () => {
             </div>
             {!team ? (
               <p className="empty-note">
-                No team data — {bot && !bot.running
+                No team data, {bot && !bot.running
                   ? "the bot isn't running."
                   : "waiting for the bot's team poll."}
               </p>
@@ -222,7 +222,7 @@ const AdminBotLog = () => {
             </div>
             {!api ? (
               <p className="empty-note">
-                No API data — {bot && !bot.running
+                No API data, {bot && !bot.running
                   ? "the bot isn't running."
                   : "waiting for the node-bot runtime."}
               </p>

@@ -88,7 +88,7 @@ const VendyPanel: React.FC<VendyPanelProps> = ({ botId, token, shops, onClose })
               {!details ? (
                 <p className="lv-map-panel-note">loading listing…</p>
               ) : d === "gone" || !d ? (
-                <p className="lv-map-panel-note">listing unavailable — reopen from the map</p>
+                <p className="lv-map-panel-note">listing unavailable, reopen from the map</p>
               ) : (
                 orderRows(d)
               )}

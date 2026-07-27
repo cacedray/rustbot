@@ -45,7 +45,7 @@ class ErrorBoundary extends React.Component<Props, State> {
             <span className="panel-title">Something broke on this page</span>
           </div>
           <p className="error-boundary-text">
-            The page hit an unexpected error and stopped rendering. Your bots are unaffected —
+            The page hit an unexpected error and stopped rendering. Your bots are unaffected:
             this is the dashboard, not the runtime.
           </p>
           <p className="error-boundary-detail">{this.state.error.message}</p>

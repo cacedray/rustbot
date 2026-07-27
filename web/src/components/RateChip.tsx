@@ -11,7 +11,7 @@ const RateChip = ({ s, onClick }: { s: RustplusApiStats; onClick?: () => void })
   const cls = pct >= 0.9 ? "err" : pct >= 0.7 ? "warn" : "ok";
   const title =
     `estimated server bucket ~${s.bucket.tokens}/${s.bucket.cap} tokens` +
-    (onClick ? " — click for breakdown" : "");
+    (onClick ? ", click for breakdown" : "");
   return (
     <button className={`admin-rate ${cls}`} onClick={onClick} title={title}>
       {s.lastMinTokens}/{ceiling}

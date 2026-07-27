@@ -29,7 +29,7 @@ const BmBanner = ({ bm }: { bm: BmStats | null }) => {
   if (!b.blocked)
     return (
       <div className="admin-banner ok">
-        BattleMetrics upstream healthy — {bm.upstreamLastMin}/{bm.config.maxRpm} req in the
+        BattleMetrics upstream healthy, {bm.upstreamLastMin}/{bm.config.maxRpm} req in the
         last minute, {bm.upstreamLastHour} in the last hour
       </div>
     );
@@ -37,15 +37,15 @@ const BmBanner = ({ bm }: { bm: BmStats | null }) => {
     b.kind === "ip-ban"
       ? `IP-BANNED by BattleMetrics until ${fmtUntil(b.until)}`
       : b.kind === "disabled"
-        ? "Gateway disabled by config (BM_DISABLED) — zero upstream calls"
+        ? "Gateway disabled by config (BM_DISABLED), zero upstream calls"
         : b.kind === "no-token"
-          ? "No BattleMetrics token configured — zero upstream calls"
+          ? "No BattleMetrics token configured, zero upstream calls"
           : `Blocked (${b.kind}) until ${fmtUntil(b.until)}`;
   const cls = b.kind === "ip-ban" ? "err" : "warn";
   return (
     <div className={`admin-banner ${cls}`}>
       {label}
-      {b.detail ? ` — ${b.detail}` : ""}
+      {b.detail ? `, ${b.detail}` : ""}
     </div>
   );
 };
@@ -116,7 +116,7 @@ const Admin = () => {
     setCodeCopied(false);
     const code = await generateRegistrationToken(token);
     if (code) setAuthCode(code);
-    else setCodeError("could not mint a code — check the backend");
+    else setCodeError("could not mint a code, check the backend");
     setMinting(false);
   };
 
@@ -220,7 +220,7 @@ const Admin = () => {
                     {bm.recentCalls.length === 0 && (
                       <tr>
                         <td colSpan={4} className="admin-empty">
-                          none — nothing has left for BattleMetrics
+                          none, nothing has left for BattleMetrics
                         </td>
                       </tr>
                     )}
@@ -433,7 +433,7 @@ const Admin = () => {
           <div className="admin-body">
             <div className="chip-row">
               <button className="ghost-btn" onClick={mintAuthCode} disabled={minting}>
-                {minting ? "Minting…" : "New auth code"}
+                {minting ? "Minting…" : "New invite code"}
               </button>
               {authCode && (
                 <button
@@ -449,7 +449,7 @@ const Admin = () => {
                   ? codeCopied
                     ? "copied to clipboard ✓"
                     : codeCopyHint
-                  : codeError || "for Create account on the login page — invite only"}
+                  : codeError || "for Create account on the login page, invite only"}
               </span>
             </div>
           </div>

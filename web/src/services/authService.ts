@@ -107,7 +107,7 @@ export const steamRegisterApi = async (
     if (res.status === 401) {
       return {
         ok: false,
-        error: body || "That auth code is invalid, expired, or already used.",
+        error: body || "That invite code is invalid, expired, or already used.",
       };
     }
     return { ok: false, error: body || `Registration failed (${res.status}).` };
@@ -163,7 +163,7 @@ export const registerApi = async (
 
     const body = (await res.text().catch(() => "")).trim();
     if (res.status === 401) {
-      return { ok: false, error: "That auth code is invalid, expired, or already used." };
+      return { ok: false, error: "That invite code is invalid, expired, or already used." };
     }
     return { ok: false, error: body || `Registration failed (${res.status}).` };
   } catch (err) {

@@ -92,7 +92,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
                         title={
                             systemStatus
                                 ? "Bot service is up and reachable"
-                                : "Bot service is down — bots can't run right now"
+                                : "Bot service is down, bots can't run right now"
                         }
                     >
                         <span className="status-pill-dot" />

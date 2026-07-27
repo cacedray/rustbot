@@ -165,7 +165,7 @@ const UserSettings: React.FC = () => {
             await loadSaved();
         } else {
             setLinkState("error");
-            setLinkError("Registration failed — try again (a token is only valid for a short while).");
+            setLinkError("Registration failed, try again (a token is only valid for a short while).");
         }
     }, [token, loadSaved]);
 
@@ -217,7 +217,7 @@ const UserSettings: React.FC = () => {
         const popup = window.open(`${RUSTPLUS_LOGIN_ORIGIN}/login`, "rustplus-login", "width=800,height=760");
         if (!popup) {
             setLinkState("error");
-            setLinkError("Popup blocked — allow popups for this site and try again.");
+            setLinkError("Popup blocked, allow popups for this site and try again.");
             return;
         }
         loginPopup.current = popup;
@@ -258,7 +258,7 @@ const UserSettings: React.FC = () => {
                                     >
                                         <code>{regToken}</code>
                                         <span className="token-hint">
-                                            {regCopied ? "Copied to clipboard ✓" : "Share with the new user — click to copy."}
+                                            {regCopied ? "Copied to clipboard ✓" : "Share with the new user, click to copy."}
                                         </span>
                                     </div>
                                 )}
@@ -281,7 +281,7 @@ const UserSettings: React.FC = () => {
                                     <span className="token-hint">
                                         {pairCopied
                                             ? "Copied to clipboard ✓"
-                                            : <>In Discord, send <code>!pair {pairToken}</code> — expires in 10 min, one use.</>}
+                                            : <>In Discord, send <code>!pair {pairToken}</code>, expires in 10 min, one use.</>}
                                     </span>
                                 </div>
                             )}
@@ -328,12 +328,12 @@ const UserSettings: React.FC = () => {
                             </button>
                             {linkState === "waiting" && extPresence === "absent" && (
                                 <p className="settings-error">
-                                    Extension didn't answer — add it from the Chrome Web Store (button below),
+                                    Extension didn't answer, add it from the Chrome Web Store (button below),
                                     then try again.
                                 </p>
                             )}
                             {linkState === "success" && (
-                                <div className="cred-sub">✔ Linked — credentials saved and listener started.</div>
+                                <div className="cred-sub">✔ Linked, credentials saved and listener started.</div>
                             )}
                             {linkState === "error" && linkError && (
                                 <p className="settings-error">{linkError}</p>
@@ -361,14 +361,14 @@ const UserSettings: React.FC = () => {
                             </div>
                             {extPresence === "unknown" && (
                                 <div className="cred-sub">
-                                    Couldn't detect it from this page — if you have it, “Link with Rust+” still
+                                    Couldn't detect it from this page, if you have it, “Link with Rust+” still
                                     works and confirms it during login.
                                 </div>
                             )}
 
                             {/* Always reachable, in every state. Hiding this behind a cached
                                 "installed" flag is exactly what left an uninstalled extension
-                                with no way back to the download. Collapsed, not absent — and
+                                with no way back to the download. Collapsed, not absent, and
                                 deliberately NOT the headline: the store link above is. */}
                             <details className="install-fold">
                                 <summary>Manual install (no Web Store)</summary>
@@ -395,14 +395,14 @@ const UserSettings: React.FC = () => {
                                         ? "Link Rust+ to enable"
                                         : listenState
                                             ? "Listening for pairings & alarms (stays on, survives restarts)"
-                                            : "Off — no pairing or raid alerts until turned back on"}
+                                            : "Off, no pairing or raid alerts until turned back on"}
                                 </div>
                             </div>
                             <Switch isOn={listenState} onToggle={toggleListen} disabled={!savedConfig} />
                         </section>
 
                         {/* Self-serve erasure. Required for a service holding Steam ids,
-                            chat transcripts and live Rust+ credentials — and it has to be
+                            chat transcripts and live Rust+ credentials, and it has to be
                             reachable by the user, not only by asking an operator. Guarded
                             by typing the username rather than an "are you sure?": this
                             deletes every server, transcript and credential, permanently. */}

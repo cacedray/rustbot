@@ -51,7 +51,7 @@ const CommandLog: React.FC<CommandLogProps> = ({ rows, botId, token, disabled })
         <p className="empty-note">waiting for the chat feed…</p>
       ) : shown.length === 0 ? (
         <p className="empty-note">
-          Nothing logged yet — team chat and bot replies show up here.
+          Nothing logged yet, team chat and bot replies show up here.
         </p>
       ) : (
         <div className="lv-chat-rows" ref={scrollRef}>

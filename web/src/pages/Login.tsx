@@ -146,9 +146,9 @@ const Login: React.FC = () => {
         loginResult.error === 'pw'
           ? 'Wrong username or password.'
           : loginResult.error === 'locked'
-            ? 'Too many attempts — this account is locked for a few minutes.'
+            ? 'Too many attempts. This account is locked for a few minutes.'
             : loginResult.error === 'api'
-              ? 'Could not reach the server — try again in a moment.'
+              ? 'Could not reach the server. Try again in a moment.'
               : loginResult.error || 'Sign-in failed.',
       );
     }
@@ -185,8 +185,8 @@ const Login: React.FC = () => {
                 Sign in through Steam
               </button>
               <p className='login-hint'>
-                First time here? Sign in through Steam — you can pick a username
-                and enter your invite code right after.
+                First time here? Sign in through Steam, then pick a username and
+                enter your invite code.
               </p>
 
               {showPasswordLogin && (
@@ -256,7 +256,7 @@ const Login: React.FC = () => {
                     type='password'
                     value={authCode}
                     onChange={e => setAuthCode(e.target.value)}
-                    placeholder='Auth Code'
+                    placeholder='Invite Code'
                     required
                   />
                 )}

@@ -296,7 +296,7 @@ const ServerDashboard = () => {
           kind: "event-crash",
           label: "CRASH",
           title:
-            `Heli went down${at(crash)} · ${fmtDuration(since)} ago — ` +
+            `Heli went down${at(crash)} · ${fmtDuration(since)} ago, ` +
             (since < HELI_BURN_MS
               ? `crates still burning (${fmtDuration(HELI_BURN_MS - since)} left)`
               : "crates lootable"),
@@ -343,7 +343,7 @@ const ServerDashboard = () => {
                 label: m.name,
                 dead: !m.isAlive,
                 jump,
-                title: `${m.name}${at({ x: m.x, y: m.y })}${m.isAlive ? "" : " — dead"}`,
+                title: `${m.name}${at({ x: m.x, y: m.y })}${m.isAlive ? "" : ", dead"}`,
               };
             }),
         });
@@ -381,7 +381,7 @@ const ServerDashboard = () => {
       : push.error === "node-unreachable"
         ? "bot service unreachable"
         : push.error === "bot-offline"
-          ? "bot is not running — hit Start bot on the left"
+          ? "bot is not running, hit Start bot on the left"
           : null;
 
   const team = snapshot?.team ?? null;
@@ -462,7 +462,7 @@ const ServerDashboard = () => {
             <span className="hdr-sub-text">
               {(players !== null && maxPlayers !== null ? "· " : "") +
                 (botOff
-                  ? "bot is off — hit Start bot to bring it up"
+                  ? "bot is off, hit Start bot to bring it up"
                   : identSub(
                       snapshot?.server?.wipeTime,
                       mapSize,

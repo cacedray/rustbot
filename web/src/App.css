@@ -1246,12 +1246,26 @@
   gap: 15px;
 }
 
+/* Justified to the wordmark above it, so the two line up as one block instead
+   of a wide word with a short caption floating under its left half. The parent
+   is shrink-to-fit, so its width IS the wordmark's; text-align-last is what
+   stretches the subline, since a single line is otherwise left alone by
+   ordinary justification. The wordmark itself is untouched. */
 .login-sub {
   margin-top: 6px;
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--text-muted);
   line-height: 1;
+  text-align: justify;
+  text-align-last: justify;
+}
+
+/* letter-spacing adds its gap AFTER the final letter too, so the wordmark's box
+   runs 0.2em past the T you can see. Without pulling that back, the justified
+   subline lines up with the box and visibly overshoots the word. */
+.brand-word.lg {
+  margin-right: -0.2em;
 }
 
 .login-card .panel-head {
