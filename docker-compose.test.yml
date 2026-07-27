@@ -23,6 +23,9 @@
 # Secrets come from a sibling .env (gitignored, created on the server):
 #   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD, BOT_CONTROL_KEY
 #     (fresh random values — not prod's)
+#   MONGO_ROOT_USER, MONGO_ROOT_PASSWORD, MONGO_APP_USER, MONGO_APP_PASSWORD
+#     (new 2026-07-27 — mongod now runs with --auth; run ops/mongo-enable-auth.sh
+#      BEFORE the first deploy that carries this)
 #   BATTLEMETRICS (optional; only used once BM_DISABLED is flipped off)
 #
 # BOT_CONTROL_KEY is new and REQUIRED — it authenticates the backend to node-bot's
@@ -49,9 +52,21 @@ services:
     logging: *default-logging
     volumes:
       - mongo_data:/data/db
-    command: ["--bind_ip_all"]
+      # Only fires on an EMPTY volume (image convention). This stack's volume has
+      # data, so the users are made in place by ops/mongo-enable-auth.sh first —
+      # The hook is here for the day the volume is recreated.
+      - ./ops/mongo/init-users.sh:/docker-entrypoint-initdb.d/init-users.sh:ro
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?set MONGO_ROOT_USER in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env - openssl rand -hex 24}
+      MONGO_INITDB_DATABASE: rustplusbot
+      MONGO_APP_USER: ${MONGO_APP_USER:?set MONGO_APP_USER in .env}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env - openssl rand -hex 24}
+    # ⚠ Run ops/mongo-enable-auth.sh BEFORE the first deploy carrying this line,
+    # or the backend cannot authenticate against its own database.
+    command: ["--auth", "--bind_ip_all"]
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet --eval \"db.adminCommand('ping')\" || exit 1"]
+      test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval \"db.adminCommand('ping')\" || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -76,7 +91,8 @@ services:
       retries: 3
       start_period: 60s
     environment:
-      MONGODB_URI: mongodb://test-mongodb:27017/rustplusbot
+      # Scoped credential, this stack's own values (never prod's).
+      MONGODB_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@test-mongodb:27017/rustplusbot?authSource=rustplusbot
       MONGODB_DATABASE: rustplusbot
       BOT_REST_URL: http://test-app:2266
       BOT_WS_URL: ws://test-app:7090/ws

@@ -12,7 +12,12 @@
 #
 # Secrets are read from a sibling .env file (gitignored, created on the server):
 #   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD, BOT_CONTROL_KEY,
-#   DISCORD_TOKEN, DISCORD_BOT_TOKEN, DISCORD_BOT_ID, BATTLEMETRICS
+#   DISCORD_TOKEN, DISCORD_BOT_TOKEN, DISCORD_BOT_ID, BATTLEMETRICS,
+#   MONGO_ROOT_USER, MONGO_ROOT_PASSWORD, MONGO_APP_USER, MONGO_APP_PASSWORD
+#
+# MongoDB now runs with --auth (2026-07-27). On a stack that already holds data
+# the users must be created BEFORE this file is deployed:
+#   ops/mongo-enable-auth.sh.
 #
 # BOT_CONTROL_KEY is new and REQUIRED: it authenticates the backend to node-bot's
 # control surface, which can otherwise be driven by anything on this network.
@@ -36,9 +41,27 @@ services:
     logging: *default-logging
     volumes:
       - mongo_data:/data/db
-    command: ["--bind_ip_all"]
+      # Creates the scoped application user — but ONLY on an empty data volume
+      # (the image's init hook convention). An existing deployment makes the same
+      # users with ops/mongo-enable-auth.sh.
+      - ./ops/mongo/init-users.sh:/docker-entrypoint-initdb.d/init-users.sh:ro
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?set MONGO_ROOT_USER in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env - openssl rand -hex 24}
+      MONGO_INITDB_DATABASE: rustplusbot
+      MONGO_APP_USER: ${MONGO_APP_USER:?set MONGO_APP_USER in .env}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env - openssl rand -hex 24}
+    # --auth: mongod ran completely unauthenticated until 2026-07-27. It is not
+    # published to the host, but "inside the compose network" is not a security
+    # boundary — a foothold in ANY container (nginx, gateway, node-bot) read and
+    # wrote every user's plaintext Rust+ credentials.
+    # ⚠ The users must exist BEFORE this lands on a stack that already has data:
+    # run ops/mongo-enable-auth.sh first, or the backend cannot connect.
+    command: ["--auth", "--bind_ip_all"]
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet --eval \"db.adminCommand('ping')\" || exit 1"]
+      # Authenticated on purpose: it now proves the credentials work, not merely
+      # that a process is listening.
+      test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval \"db.adminCommand('ping')\" || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -66,7 +89,11 @@ services:
       retries: 3
       start_period: 60s
     environment:
-      MONGODB_URI: mongodb://mongodb:27017/rustplusbot
+      # Scoped credential (readWrite on this database only) — NOT the root user,
+      # so a leaked backend credential cannot read admin or drop other databases.
+      # Passwords are hex by convention: they ride inside this URI, where +, /
+      # and = would each need percent-encoding.
+      MONGODB_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongodb:27017/rustplusbot?authSource=rustplusbot
       MONGODB_DATABASE: rustplusbot
       BOT_REST_URL: http://rustplusapp:2266
       BOT_WS_URL: ws://rustplusapp:7090/ws
