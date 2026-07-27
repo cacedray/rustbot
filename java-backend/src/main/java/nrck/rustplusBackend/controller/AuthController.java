@@ -134,6 +134,41 @@ public class AuthController {
     }
 
     /**
+     * Slide the session forward: mint a fresh 24h token for the caller's already
+     * valid one. Answers the same payload as /auth/login, so the SPA can adopt
+     * the whole thing (bots and permissions come back fresh too).
+     *
+     * <p>Why this exists: tokens are fixed 24h with no refresh-token rotation,
+     * so a user who did not happen to open the dashboard within one day was
+     * logged out — including through Steam, where "log in again" is a full
+     * OpenID round trip. Calling this whenever the app loads turns that into a
+     * rolling window: use it at least once a day and you stay signed in.
+     *
+     * <p>What it deliberately does NOT do is bypass revocation. It runs behind
+     * {@code JwtAuthFilter}, so the presented token has already been checked for
+     * signature, expiry, account-enabled and token VERSION — a revoked or
+     * disabled account cannot refresh its way back in, and the new token carries
+     * the account's current version, not the old one's.
+     */
+    @PostMapping("/refresh")
+    public ResponseEntity<LoginResponse> refresh(Authentication authentication) {
+        if (authentication == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        UserDetails user;
+        try {
+            user = userDetailsService.loadUserByUsername(authentication.getName());
+        } catch (UsernameNotFoundException e) {
+            // The account was deleted while the tab was open.
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        if (!user.isEnabled()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return rustPlusService.loginResponse(jwtService.generateToken(user), user.getUsername());
+    }
+
+    /**
      * Sign out of every device. Bumps the account's token version, so the token
      * in this browser AND any copy of it elsewhere stops working immediately —
      * which is the point: the reason to end a session is usually not knowing

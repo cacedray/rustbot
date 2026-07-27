@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
-import { loginApi, logoutApi, registerApi } from "../services/authService";
+import React, { createContext, useContext, useState, useEffect, useRef } from "react";
+import { loginApi, logoutApi, refreshApi, registerApi } from "../services/authService";
 import { closeWebSocket } from "../backendConnection/websocket";
 import { SESSION_EXPIRED_EVENT } from "../services/session";
 import { BotData, TOKEN } from "../types";
@@ -14,6 +14,30 @@ const ADMIN_PERMISSION = "generateRegistrationToken";
 // Authority for the system admin panel (/admin) — granted via the backend's
 // ADMIN_USERS bootstrap.
 const SYSTEM_ADMIN_PERMISSION = "admin";
+
+// --- Rolling session ---------------------------------------------------------
+// Tokens are a fixed 24h with no refresh-token rotation, so anyone who did not
+// happen to open the dashboard within a day was logged out — and for a Steam
+// account "log in again" is a full OpenID round trip, not a saved password.
+// Opening the app slides the token forward, so the rule becomes "use it once a
+// day and you stay signed in". Revocation is unaffected: the backend refuses to
+// refresh a token whose version was bumped or whose account was disabled.
+//
+// Not on EVERY load: a reload two minutes later would spend a request for one
+// minute of extra life. Only a token that has already been carried for a while
+// is worth replacing.
+const REFRESH_AFTER_MS = 60 * 60 * 1000;
+// A tab left open for days never remounts, so it re-checks on its own clock.
+const REFRESH_CHECK_MS = 30 * 60 * 1000;
+
+const tokenIssuedAt = (token: string): number | null => {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]));
+    return typeof payload.iat === "number" ? payload.iat * 1000 : null;
+  } catch {
+    return null;
+  }
+};
 
 interface AuthContextType {
   isAuthenticated: boolean;
@@ -107,6 +131,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return loginBots;
   }
 
+  // Exchange the stored token for a fresh 24h one. Reads localStorage rather
+  // than state so the interval and visibility handlers below can't act on a
+  // stale closure. Deliberately does NOT touch loginBots: that list is only a
+  // seed for the dashboard's first paint, and overwriting it out of band is how
+  // the dashboard used to blank itself.
+  const refreshInFlight = useRef(false);
+  const slideSession = async (force = false) => {
+    const current = localStorage.getItem("authToken");
+    if (!current || refreshInFlight.current) return;
+    // Already dead: the 401 path owns that case, and a refresh could only 401.
+    if (isTokenExpired(current)) return;
+    const issued = tokenIssuedAt(current);
+    if (!force && issued !== null && Date.now() - issued < REFRESH_AFTER_MS) return;
+
+    refreshInFlight.current = true;
+    try {
+      const result = await refreshApi(current);
+      // "expired" = revoked/disabled/deleted account. Anything else falsy is a
+      // network problem, and the token we hold is still perfectly good.
+      if (result === "expired") {
+        clearLocalSession();
+        return;
+      }
+      if (!result) return;
+      setToken(result.token as TOKEN);
+      setPermissions(result.permissions ?? []);
+      localStorage.setItem("authToken", result.token);
+      localStorage.setItem("permissions", JSON.stringify(result.permissions ?? []));
+    } finally {
+      refreshInFlight.current = false;
+    }
+  };
+
   const isTokenExpired = (token: string): boolean => {
   try {
     const payload = JSON.parse(atob(token.split(".")[1]));
@@ -138,7 +195,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPermissions([]);
     }
     setRestoring(false);
+    // The whole point of the rolling session: opening the app is what keeps it
+    // alive. Fire-and-forget — nothing here blocks the first render.
+    void slideSession();
 
+  }, []);
+
+  // Long-lived tabs: a dashboard left open over a weekend never remounts, so
+  // the periodic check is what carries it. The visibility/focus hooks cover the
+  // laptop-lid case, where timers are throttled or suspended entirely and the
+  // token can be hours past due the moment the machine wakes.
+  useEffect(() => {
+    const tick = () => void slideSession();
+    const timer = setInterval(tick, REFRESH_CHECK_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", tick);
+    };
   }, []);
 
   // Any service call answering 401 means this token is dead (expired, revoked,

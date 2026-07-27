@@ -62,6 +62,29 @@ export const meApi = async (token: string): Promise<LoginApiResult | null> => {
   }
 };
 
+// Slide the session forward: hand in the current token, get a fresh 24h one
+// (plus an up-to-date bot list and permissions — same payload as /auth/login).
+// "expired" is distinguished from null so the caller can tell "this session is
+// genuinely over, log out" from "the backend is unreachable, keep what we have".
+export type RefreshOutcome = LoginApiResult | "expired" | null;
+
+export const refreshApi = async (token: string): Promise<RefreshOutcome> => {
+  try {
+    const res = await fetch(`${BASE_URL}/refresh`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.status === 401 || res.status === 403) return "expired";
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (err) {
+    // Offline, backend down, tab woken with no network — none of those mean the
+    // session ended, so the existing token is kept until it actually expires.
+    console.warn("Session refresh failed; keeping the current token:", err);
+    return null;
+  }
+};
+
 export type SteamAuthResult =
   | { ok: true; data: LoginApiResult }
   | { ok: false; error: string };
