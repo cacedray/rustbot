@@ -1216,8 +1216,6 @@
   box-sizing: border-box;
 }
 
-/* Sits a touch above true center: reads as centered while leaving room for
-   the taller finish-setup card to grow downward without the page jumping. */
 .login-column {
   width: 100%;
   max-width: 384px;
@@ -1225,7 +1223,20 @@
   flex-direction: column;
   align-items: stretch;
   gap: 36px;
-  margin-top: -6vh;
+}
+
+/* The column OWNS the free vertical space and centers the card inside it.
+   It used to be centered by the page's justify-content with a -6vh nudge, but
+   that shares the free space with every other child — and once the footer
+   arrived with margin-top:auto, the auto margin took all of it and pinned the
+   card to the top of the screen. Giving the column flex:1 leaves nothing for an
+   auto margin to steal, so the two cannot fight.
+   padding-bottom is that same nudge, re-expressed: content centers in the area
+   above it, so 12vh of padding lifts the card by 6vh. */
+.content.login-page > .login-column {
+  flex: 1;
+  justify-content: center;
+  padding-bottom: 12vh;
 }
 
 #login-header {
