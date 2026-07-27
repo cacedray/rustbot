@@ -1,7 +1,12 @@
-<!-- Tab icon = the in-app .brand-mark (App.css): accent-coloured square, sharp
-     corners like everything else in the system, white bold R. Kept as SVG so it
-     stays crisp at every tab size and tracks the same brand values as the top
-     bar and login mark. Bump index.html's ?v= whenever this changes.
+<!-- Tab icon: accent-coloured tile, white bold R. Kept as SVG so it stays crisp
+     at every tab size and tracks the same brand values as the top bar and login
+     mark. Bump index.html's ?v= whenever this changes.
+
+     The corners are rounded here and ONLY here. rx=4 in a 32-unit viewBox is
+     12.5%, the same proportion as the footer badge's 2px on 16px
+     (.brand-mark.sm), so the tab reads like the footer mark. The in-app
+     .brand-mark on the header and login stays square by request — full-bleed
+     sharp corners are the house style, but at 16px in a tab they read as harsh.
 
      NEVER write a double hyphen in this comment. It is illegal inside an XML
      comment, and it does not degrade gracefully: the whole file fails to parse,
@@ -9,7 +14,7 @@
      whatever it had cached before. Naming the CSS token in the usual way cost
      the icon exactly that, unnoticed, until 2026-07-27. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" fill="#cd412b"/>
+  <rect width="32" height="32" rx="4" fill="#cd412b"/>
   <text x="16" y="16" fill="#fff" text-anchor="middle" dominant-baseline="central"
         font-family="Archivo, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
         font-size="19" font-weight="700">R</text>
