@@ -99,7 +99,11 @@ public class SteamAuthController {
             return ResponseEntity.badRequest().body("origin not allowed");
         }
 
-        String steamId = steamAuthService.verifyAssertion(request.getParameterMap());
+        // The assertion must be one Steam issued for THIS origin's callback —
+        // see SteamAuthService.verifyAssertion for why "Steam signed it" alone
+        // is not an answer to "may this person have a session here".
+        String steamId = steamAuthService.verifyAssertion(
+                request.getParameterMap(), steamAuthService.returnToFor(origin));
         if (steamId == null) {
             return redirect(origin + "/login#steam_error=verify_failed");
         }

@@ -39,7 +39,9 @@ class JwtHandshakeInterceptorTest {
         // the interceptor reuses it for the websocket Origin check.
         interceptor = new JwtHandshakeInterceptor(jwtService, userDetailsService,
                 new SteamAuthService(
-                        "^https?://(localhost|127\\.0\\.0\\.1|\\d{1,3}(\\.\\d{1,3}){3}|[A-Za-z0-9-]+|rustbot\\.ccdray\\.com|home\\.example\\.net)(:\\d+)?$"));
+                        "^https?://(localhost|127\\.0\\.0\\.1|\\[::1]|10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}"
+                                + "|192\\.168\\.\\d{1,3}\\.\\d{1,3}|172\\.(1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}"
+                                + "|[A-Za-z0-9-]+|rustbot\\.ccdray\\.com|home\\.example\\.net)(:\\d+)?$"));
     }
 
     private UsrDetails steamUser() {
