@@ -579,6 +579,31 @@ class BotManager {
 		};
 	}
 
+	// "Which of these bots has this Steam account in its live team?" — the
+	// one-Rustbot-per-team rule and the FCM teammate routing both need this, and
+	// both used to ask it ONE BOT AT A TIME over HTTP from the backend's request
+	// thread (up to 20 sequential calls per alarm on a busy server — audit
+	// 2026-07-27). Answered here from the team poll's in-memory state, so the
+	// whole candidate list costs one call and zero Rust+ traffic.
+	//
+	// Candidate ORDER is preserved: the backend takes the first match as "the
+	// team's bot", so the answer must not reshuffle its list. An empty/absent
+	// list means "consider every running bot".
+	botsWithTeamMember(steamId, botIds) {
+		const wanted = String(steamId || "");
+		if (!wanted) return [];
+		const candidates =
+			Array.isArray(botIds) && botIds.length > 0
+				? botIds
+				: Object.keys(this.runningServers);
+		return candidates.filter((botId) => {
+			const bot = this.runningServers[botId];
+			const members = bot && bot.teamInfo && bot.teamInfo.members;
+			if (!members) return false; // down, or no team poll landed yet
+			return members.some((m) => String(m.steamId) === wanted);
+		});
+	}
+
 	// Live-dashboard reads (web "live map" page) — read-throughs of in-memory
 	// state, same zero-Rust+-traffic contract as getTeamSnapshot above. The
 	// read also KICKS the bot's lazy caches (game time, device scan) — that's
@@ -715,11 +740,13 @@ class BotManager {
 
 	// Map JPEG fetched on demand from the game server (the feed retains only
 	// the small geometry fields — see MarkerFeed.retainMapGeometry). Resolves
-	// null while the bot/feed is down or the fetch times out.
+	// null while the bot/feed is down, the fetch times out, or a cold fetch is
+	// cooling down. The wipe fingerprint goes in as the cache key, so viewers
+	// after the first are answered without touching the game server at all.
 	fetchMapImage(botId) {
 		const bot = this.runningServers[botId];
 		if (!bot || !bot.feed) return Promise.resolve(null);
-		return bot.feed.fetchMapImage();
+		return bot.feed.fetchMapImage(mapVersionOf(bot.serverInfo));
 	}
 
 	getBotByChannel(channelId) {

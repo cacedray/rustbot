@@ -5,6 +5,7 @@ const {
 	isIdReshuffle,
 } = require("../rustplus/markerDiff.js");
 const { isOffMap } = require("../rustplus/mapCoords.js");
+const { mapImageCache } = require("./mapImageCache.js");
 const { makeLog } = require("../util/log.js");
 
 // Rust marker type 1 is a PLAYER — a team's live positions. This feed is SHARED
@@ -60,6 +61,13 @@ class MarkerFeed {
 	// (socket died mid-request) must not hold the dashboard's image request
 	// open forever — resolve null and let the client retry.
 	static MAP_IMAGE_TIMEOUT_MS = 10 * 1000;
+	// Floor on the gap between COLD map fetches for this game server. A hit in
+	// mapImageCache never reaches this, so the only thing it throttles is a miss
+	// that keeps missing — a caller looping without If-None-Match, or an image
+	// that simply isn't arriving. Without it, one authenticated session could
+	// spend 5 Rust+ tokens per request out of the bucket EVERY bot on this
+	// server shares (readiness audit, 2026-07-27).
+	static MAP_IMAGE_COOLDOWN_MS = 30 * 1000;
 
 	// opts.restore    — event state a previous process persisted (feedStateStore)
 	// opts.onEventState — callback handed every changed event-state snapshot
@@ -88,6 +96,7 @@ class MarkerFeed {
 		this.lastSmall = null;
 		this.map = null; // map geometry (monuments/width/height/oceanMargin) — oil calls + dashboard mapMeta
 		this.mapImageFetch = null; // in-flight on-demand getMap for the JPEG (concurrent viewers share it)
+		this.mapImageCooldownUntil = 0; // no cold JPEG fetch before this (MAP_IMAGE_COOLDOWN_MS)
 		this.latestMarkers = null; // last snapshot, type-1 filtered (for !price/!find/!watch)
 		this.initialized = false; // seed pass done
 		this.interval = null;
@@ -382,15 +391,36 @@ class MarkerFeed {
 		};
 	}
 
-	// The map JPEG for the live dashboard, fetched fresh (getMap, 5 tokens)
-	// each time a viewer misses their browser cache — never retained here.
-	// Concurrent viewers share one in-flight request. Resolves null (route
-	// answers 404, client retries) when no subscriber has a live socket or
-	// the response never lands.
-	fetchMapImage() {
+	// The map JPEG for the live dashboard. Three gates in front of the game
+	// server, cheapest first:
+	//
+	//   1. the shared mapImageCache, keyed by WIPE FINGERPRINT — the image only
+	//      changes on wipe, so every viewer after the first is free, including
+	//      one that never sends If-None-Match;
+	//   2. the in-flight slot, so concurrent viewers share one request;
+	//   3. a cold-fetch cooldown, so a miss that keeps missing still costs at
+	//      most one getMap per MAP_IMAGE_COOLDOWN_MS for this game server.
+	//
+	// Only this path populates the cache — the feed's own geometry getMap in
+	// tick() deliberately does not, or every server that merely EXISTS would
+	// hold a megabyte again (see mapImageCache.js). Resolves null (route answers
+	// 404, client retries) when nothing is connected, the fetch is cooling down,
+	// or the response never lands.
+	//
+	// `version` is the wipe fingerprint from the caller's serverInfo; without
+	// one (serverInfo not landed yet) the fetch still works, just uncached.
+	fetchMapImage(version) {
+		const key = version ? `${this.serverKey}|${version}` : null;
+		const cached = mapImageCache.get(key);
+		if (cached) return Promise.resolve(cached);
 		if (this.mapImageFetch) return this.mapImageFetch;
 		const bot = this.pickDelegate();
 		if (!bot) return Promise.resolve(null);
+		const now = Date.now();
+		if (now < this.mapImageCooldownUntil) return Promise.resolve(null);
+		// Armed BEFORE the request, not after it: a fetch that hangs for the full
+		// 10s timeout must not let a caller queue another one behind it.
+		this.mapImageCooldownUntil = now + MarkerFeed.MAP_IMAGE_COOLDOWN_MS;
 		this.mapImageFetch = new Promise((resolve) => {
 			const timer = setTimeout(
 				() => resolve(null),
@@ -413,9 +443,14 @@ class MarkerFeed {
 				clearTimeout(timer);
 				resolve(null);
 			}
-		}).finally(() => {
-			this.mapImageFetch = null;
-		});
+		})
+			.then((jpg) => {
+				if (jpg) mapImageCache.set(key, jpg);
+				return jpg;
+			})
+			.finally(() => {
+				this.mapImageFetch = null;
+			});
 		return this.mapImageFetch;
 	}
 

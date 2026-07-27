@@ -812,3 +812,95 @@ test("fetchMapImage: response without a jpg resolves null (route 404s, client re
 	feed.subscribeQuiet(a);
 	assert.equal(await feed.fetchMapImage(), null);
 });
+
+// --- map JPEG: per-wipe cache + cold-fetch cooldown (readiness audit
+// 2026-07-27: "any logged-in user can drain the Rust+ budget for a whole game
+// server" — a cold getMap costs 5 tokens and a client that omits If-None-Match
+// in a loop paid them over and over) ---
+
+const { mapImageCache } = require("./mapImageCache.js");
+
+// Every feed in this file shares one serverKey, and the cache is process-wide —
+// so a version string per test keeps them from reading each other's entries.
+function countingMapBot(id) {
+	const bot = fakeBot(id, () => []);
+	bot.getMapCalls = 0;
+	bot.rustplus.getMap = (cb) => {
+		bot.getMapCalls++;
+		cb(mapResponse());
+	};
+	return bot;
+}
+
+test("fetchMapImage: the second viewer is served from the cache, no getMap", async () => {
+	mapImageCache.clear();
+	const a = countingMapBot("A");
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	const first = await feed.fetchMapImage("seed1:3000:1000");
+	const second = await feed.fetchMapImage("seed1:3000:1000");
+
+	assert.equal(a.getMapCalls, 1, "only the cold fetch reached the game server");
+	assert.equal(first.toString(), "jpegbytes");
+	assert.equal(second.toString(), "jpegbytes");
+	// A cached answer must not be gated by the cooldown — otherwise ordinary
+	// viewers would 404 for 30s after anyone else loaded the page.
+	feed.mapImageCooldownUntil = Date.now() + 60_000;
+	assert.equal((await feed.fetchMapImage("seed1:3000:1000")).toString(), "jpegbytes");
+});
+
+test("fetchMapImage: a wipe changes the fingerprint and refetches", async () => {
+	mapImageCache.clear();
+	const a = countingMapBot("A");
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	await feed.fetchMapImage("seed2:3000:1000");
+	feed.mapImageCooldownUntil = 0; // the wipe's server restart is minutes later
+	await feed.fetchMapImage("seed2:3000:2000"); // new wipeTime = new map
+
+	assert.equal(a.getMapCalls, 2, "the post-wipe map is genuinely refetched");
+});
+
+test("fetchMapImage: a miss that keeps missing costs ONE getMap per cooldown", async () => {
+	mapImageCache.clear();
+	const a = fakeBot("A", () => []);
+	let calls = 0;
+	// The server answers, but with no image — nothing to cache, so without the
+	// cooldown every retry in the loop would be another 5 tokens.
+	a.rustplus.getMap = (cb) => {
+		calls++;
+		cb(mapResponse({ jpgImage: Buffer.alloc(0) }));
+	};
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	assert.equal(await feed.fetchMapImage("seed3:3000:1000"), null);
+	for (let i = 0; i < 20; i++) {
+		assert.equal(await feed.fetchMapImage("seed3:3000:1000"), null);
+	}
+	assert.equal(calls, 1, "20 further requests spent nothing");
+
+	feed.mapImageCooldownUntil = 0; // window elapsed
+	assert.equal(await feed.fetchMapImage("seed3:3000:1000"), null);
+	assert.equal(calls, 2, "the next window allows exactly one more attempt");
+});
+
+test("fetchMapImage: the cooldown is armed before the request, not after", async () => {
+	mapImageCache.clear();
+	const a = fakeBot("A", () => []);
+	a.rustplus.getMap = () => {}; // hangs until the timeout
+	const feed = makeFeed();
+	feed.subscribeQuiet(a);
+
+	const saved = MarkerFeed.MAP_IMAGE_TIMEOUT_MS;
+	MarkerFeed.MAP_IMAGE_TIMEOUT_MS = 20;
+	try {
+		const pending = feed.fetchMapImage("seed4:3000:1000");
+		assert.ok(feed.mapImageCooldownUntil > Date.now(), "armed while in flight");
+		assert.equal(await pending, null);
+	} finally {
+		MarkerFeed.MAP_IMAGE_TIMEOUT_MS = saved;
+	}
+});
