@@ -68,6 +68,22 @@ module.exports = function (botManager) {
 		}
 	});
 
+	// Batched team-membership question for the backend's one-Rustbot-per-team
+	// rule and its FCM teammate routing: "which of these bot ids has this
+	// steamId in its live team?", answered in ONE call instead of a blocking
+	// /bots/team fetch per candidate. Pure read of the 1.5s team poll's state —
+	// no Rust+ traffic. POST rather than GET so a 20-bot candidate list can't
+	// run into a URL length limit.
+	router.post("/teamMatch", (req, res) => {
+		const { steamId, botIds } = req.body || {};
+		if (!steamId) return res.status(400).json({ error: "steamId required" });
+		try {
+			res.json({ matches: botManager.botsWithTeamMember(steamId, botIds) });
+		} catch (err) {
+			res.status(500).json({ error: "couldnt read team info" });
+		}
+	});
+
 	// Live-dashboard snapshot (backend DashboardStreamService polls this every
 	// 2s while a web viewer is subscribed) — read-through of in-memory state,
 	// no Rust+ traffic. Body is null while the bot is down; null sub-fields

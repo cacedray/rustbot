@@ -29,10 +29,12 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -243,26 +245,49 @@ public class RustPlusService {
         String steamId = userRepository.findById(userId).map(User::getSteamId).orElse(null);
         if (steamId == null || steamId.isBlank()) return Optional.empty();
         List<String> running = getRunningBots();
-        return botRepository.findByIpAndPort(ip, port).stream()
+        List<RustPlusBot> candidates = botRepository.findByIpAndPort(ip, port).stream()
                 .filter(bot -> !bot.getId().equals(excludeBotId))
                 .filter(bot -> running.contains(bot.getId()))
-                .filter(bot -> teamContainsSteamId(bot.getId(), steamId))
+                .toList();
+        Set<String> inTeam = botsWithTeamMember(steamId, candidates);
+        return candidates.stream()
+                .filter(bot -> inTeam.contains(bot.getId()))
                 .findFirst();
     }
 
-    /** Reads the running bot's live team roster off the node (same endpoint the admin panel uses). */
-    private boolean teamContainsSteamId(String botId, String steamId) {
+    /**
+     * "Which of these running bots has this Steam account in its live team?" —
+     * ONE call to the node-bot for the whole candidate list.
+     *
+     * <p>This used to be a per-candidate {@code GET /bots/team}: a blocking HTTP
+     * call each, on the request thread, with a 15s read timeout apiece. On a
+     * busy game server that was up to twenty sequential calls for a single FCM
+     * alarm — and alarms are precisely what users want to be instant. The node
+     * answers from the team poll's in-memory state either way, so batching costs
+     * it nothing and removes the fan-out entirely.
+     *
+     * <p>Still FAIL-OPEN, deliberately: an unreachable node-bot returns "nobody
+     * matched", which lets the start proceed and the FCM event fall back to the
+     * owner path. A wrongly-refused start locks a user out; a wrongly-allowed
+     * one merely recreates the status quo from before the rule existed.
+     */
+    private Set<String> botsWithTeamMember(String steamId, List<RustPlusBot> candidates) {
+        if (candidates.isEmpty()) return Set.of();
+        List<String> botIds = candidates.stream().map(RustPlusBot::getId).toList();
         try {
-            JsonNode team = restTemplate.getForObject(
-                    botConfig.REST_URL() + "/bots/team?botId=" + botId, JsonNode.class);
-            if (team == null || team.isNull() || !team.has("members")) return false;
-            for (JsonNode member : team.get("members")) {
-                if (steamId.equals(member.path("steamId").asText())) return true;
-            }
+            JsonNode answer = restTemplate.postForObject(
+                    botConfig.REST_URL() + "/bots/teamMatch",
+                    Map.of("steamId", steamId, "botIds", botIds),
+                    JsonNode.class);
+            if (answer == null || !answer.has("matches")) return Set.of();
+            Set<String> matches = new LinkedHashSet<>();
+            for (JsonNode id : answer.get("matches")) matches.add(id.asText());
+            return matches;
         } catch (Exception e) {
-            log.warn("team check against bot {} failed ({}) - not blocking the start", botId, e.getMessage());
+            log.warn("team match against {} bot(s) failed ({}) - treating as no match",
+                    botIds.size(), e.getMessage());
+            return Set.of();
         }
-        return false;
     }
 
     /**
@@ -277,12 +302,19 @@ public class RustPlusService {
     private Optional<String> teamBotFor(User user, String serverIp, String serverPort) {
         String steamId = user.getSteamId();
         if (steamId == null || steamId.isBlank()) return Optional.empty();
-        return botRepository.findByRunningTrue().stream()
-                .filter(bot -> bot.getIp().equals(serverIp))
-                .filter(bot -> serverPort == null || serverPort.isBlank()
-                        || serverPort.equals(bot.getPort()))
-                .filter(bot -> teamContainsSteamId(bot.getId(), steamId))
+        // Was findByRunningTrue() — every running bot in the system, dragged back
+        // and filtered in Java on the alarm path. The server is the selective
+        // part of the question and is now indexed, so ask Mongo for it.
+        List<RustPlusBot> candidates = (serverPort == null || serverPort.isBlank()
+                ? botRepository.findByIp(serverIp)
+                : botRepository.findByIpAndPort(serverIp, serverPort))
+                .stream()
+                .filter(RustPlusBot::isRunning)
+                .toList();
+        Set<String> inTeam = botsWithTeamMember(steamId, candidates);
+        return candidates.stream()
                 .map(RustPlusBot::getId)
+                .filter(inTeam::contains)
                 .findFirst();
     }
 

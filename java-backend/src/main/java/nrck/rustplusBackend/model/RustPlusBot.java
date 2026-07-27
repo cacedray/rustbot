@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
@@ -17,6 +18,13 @@ import java.util.List;
 @AllArgsConstructor
 @NoArgsConstructor
 @Document(collection = "rustplusbots")
+// "Which bots are on this game server" — asked by the one-Rustbot-per-team rule
+// on every start AND by the FCM teammate routing on every smart-alarm trigger,
+// which is a hot path (alarms are the thing users most want to be instant). It
+// was a full collection scan. Compound, not two singles: the pair is how the
+// server is identified, and an {ip,port} index also covers an ip-only lookup
+// (FCM payloads that carry no port) because ip is its prefix.
+@CompoundIndex(name = "ip_port", def = "{'ip': 1, 'port': 1}")
 public class RustPlusBot {
 
     @Id

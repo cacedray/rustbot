@@ -20,8 +20,13 @@ public interface BotRepository extends MongoRepository<RustPlusBot, String> {
     long countByOwnerId(String ownerId);
 
     // One-bot-per-team rule: candidates for "is another bot already running in
-    // this user's team on this game server". Unindexed collection scan, but it
-    // only runs on bot start/creation — never on a hot read path.
+    // this user's team on this game server". Covered by the {ip, port} compound
+    // index on RustPlusBot — it stopped being start-only when the FCM teammate
+    // routing started resolving alarms through the same question.
     List<RustPlusBot> findByIpAndPort(String ip, String port);
+
+    // Same lookup for an FCM payload that carries no port. The compound index
+    // above serves this too (ip is its prefix).
+    List<RustPlusBot> findByIp(String ip);
 
 }
