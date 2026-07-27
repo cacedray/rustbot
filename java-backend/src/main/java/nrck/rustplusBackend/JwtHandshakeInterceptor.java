@@ -1,12 +1,10 @@
 package nrck.rustplusBackend;
 
-import jakarta.servlet.http.HttpServletRequest;
 import nrck.rustplusBackend.service.SteamAuthService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
-import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.stereotype.Component;
@@ -53,28 +51,29 @@ public class JwtHandshakeInterceptor implements HandshakeInterceptor {
             return false;
         }
 
+        // The ONLY accepted carrier: Sec-WebSocket-Protocol "bearer, <jwt>".
+        //
+        // A ?token=<jwt> query parameter was accepted as a fallback while the SPA
+        // was migrated onto the header. It is gone now, and the removal is the
+        // point: a token in a query string is written verbatim into nginx's
+        // access log, Cloudflare's edge log, and — since the console viewer
+        // shipped — into a page an admin reads in a browser. Nothing else in the
+        // repo sends it; the SPA has used the subprotocol since the carrier
+        // landed, and a stale tab holding the old code is refused and reconnects.
+        //
+        // Header values may arrive as one comma-joined line or as repeated lines.
         String jwt = null;
-
-        if (request instanceof ServletServerHttpRequest servletRequest) {
-            HttpServletRequest req = servletRequest.getServletRequest();
-            jwt = req.getParameter("token");
-        }
-        // Preferred carrier: Sec-WebSocket-Protocol "bearer, <jwt>". The query
-        // parameter above stays as a fallback for clients not yet updated.
-        // Header values may arrive as one comma-joined line or repeated lines.
-        if (jwt == null) {
-            List<String> headerValues = request.getHeaders()
-                    .getOrDefault("Sec-WebSocket-Protocol", List.of());
-            for (String value : headerValues) {
-                for (String protocol : value.split(",")) {
-                    String candidate = protocol.trim();
-                    if (!candidate.isEmpty() && !TOKEN_SUBPROTOCOL_PREFIX.equals(candidate)) {
-                        jwt = candidate;
-                        break;
-                    }
+        List<String> headerValues = request.getHeaders()
+                .getOrDefault("Sec-WebSocket-Protocol", List.of());
+        for (String value : headerValues) {
+            for (String protocol : value.split(",")) {
+                String candidate = protocol.trim();
+                if (!candidate.isEmpty() && !TOKEN_SUBPROTOCOL_PREFIX.equals(candidate)) {
+                    jwt = candidate;
+                    break;
                 }
-                if (jwt != null) break;
             }
+            if (jwt != null) break;
         }
 
         if (jwt == null) return false;

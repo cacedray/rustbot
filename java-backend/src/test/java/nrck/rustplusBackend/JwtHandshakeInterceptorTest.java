@@ -53,16 +53,17 @@ class JwtHandshakeInterceptorTest {
         return new UsrDetails("id-2", "Marlo", "irrelevant", List.of(), 0, true, "Marlo");
     }
 
+    /** The only supported carrier: Sec-WebSocket-Protocol "bearer, &lt;jwt&gt;". */
     private Map<String, Object> handshake(String token) throws Exception {
         MockHttpServletRequest servletRequest = new MockHttpServletRequest();
-        if (token != null) servletRequest.setParameter("token", token);
+        if (token != null) servletRequest.addHeader("Sec-WebSocket-Protocol", "bearer, " + token);
         return run(servletRequest);
     }
 
-    /** Token offered the way the SPA now sends it: Sec-WebSocket-Protocol "bearer, <jwt>". */
-    private Map<String, Object> handshakeViaSubprotocol(String token) throws Exception {
+    /** The retired carrier. Kept in the tests precisely to assert it no longer works. */
+    private Map<String, Object> handshakeViaQueryParam(String token) throws Exception {
         MockHttpServletRequest servletRequest = new MockHttpServletRequest();
-        servletRequest.addHeader("Sec-WebSocket-Protocol", "bearer, " + token);
+        servletRequest.setParameter("token", token);
         return run(servletRequest);
     }
 
@@ -95,14 +96,33 @@ class JwtHandshakeInterceptorTest {
         assertEquals("Marlo", attrs.get("user"));
     }
 
+    /**
+     * The ?token= carrier is retired: a JWT in a query string is written verbatim
+     * into nginx's access log, which is now rendered in the admin console. A token
+     * that would otherwise be perfectly valid must be refused when it arrives that
+     * way — otherwise removing it from the SPA achieves nothing, since anyone can
+     * still put it there.
+     */
     @Test
-    void tokenRidesTheSubprotocolHeader() throws Exception {
+    void queryParameterCarrierIsNoLongerAccepted() throws Exception {
         UsrDetails details = steamUser();
         when(userDetailsService.loadUserByUsername(STEAM_ID)).thenReturn(details);
-        Map<String, Object> attrs = handshakeViaSubprotocol(jwtService.generateToken(details));
+        String validToken = jwtService.generateToken(details);
 
-        assertEquals(Boolean.TRUE, attrs.get("__accepted"));
-        assertEquals("Nils2", attrs.get("user"));
+        // same token, same everything — only the carrier differs
+        assertEquals(Boolean.TRUE, handshake(validToken).get("__accepted"));
+
+        Map<String, Object> attrs = handshakeViaQueryParam(validToken);
+        assertEquals(Boolean.FALSE, attrs.get("__accepted"));
+        assertNull(attrs.get("user"));
+    }
+
+    /** "bearer" alone, with no JWT after it, is not a credential. */
+    @Test
+    void subprotocolWithoutATokenRefuses() throws Exception {
+        MockHttpServletRequest servletRequest = new MockHttpServletRequest();
+        servletRequest.addHeader("Sec-WebSocket-Protocol", "bearer");
+        assertEquals(Boolean.FALSE, run(servletRequest).get("__accepted"));
     }
 
     @Test
@@ -123,7 +143,7 @@ class JwtHandshakeInterceptorTest {
         UsrDetails details = steamUser();
         when(userDetailsService.loadUserByUsername(STEAM_ID)).thenReturn(details);
         MockHttpServletRequest servletRequest = new MockHttpServletRequest();
-        servletRequest.setParameter("token", jwtService.generateToken(details));
+        servletRequest.addHeader("Sec-WebSocket-Protocol", "bearer, " + jwtService.generateToken(details));
         servletRequest.addHeader("Origin", "https://evil.example.com");
         Map<String, Object> attrs = run(servletRequest);
 

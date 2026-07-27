@@ -22,6 +22,71 @@ map $http_x_forwarded_proto $client_proto {
     ''      $scheme;
 }
 
+# ---------------------------------------------------------------------------
+# Redacting credentials out of the access log.
+#
+# nginx's stock "main" format logs $request, which is the RAW request line —
+# query string included. Two things arrive there that are worth an account:
+#
+#   * the Steam OpenID callback (`/api/auth/steam/callback?openid.ns=...&
+#     openid.sig=...`). A complete, signed assertion. Entry 28's nonce store
+#     bounds a recovered one to ten minutes, but ten minutes of a log file is
+#     still a login.
+#   * the websocket's legacy `?token=<jwt>` carrier — a 24h session token.
+#
+# These logs are no longer just files on a box: they are mirrored onto the
+# shared web_logs volume and rendered in the admin panel at /admin/console/web.
+# Anything logged here is readable through a browser, so it must not be a
+# credential.
+#
+# The redaction works on $args (the query string alone) rather than trying to
+# split the raw request line: pattern-matching a path out of $request is the
+# kind of regex that fails open on the one request shape nobody tested.
+# Non-sensitive queries are left fully intact — ?lines=200 on the console poll
+# is worth reading.
+map $args $safe_args {
+    default                                                              $args;
+    '~*(^|&)(openid\.|token=|access_token=|refresh_token=|password=|secret=)'  '[redacted]';
+}
+
+# Re-attach the "?" only when something survived, so an ordinary request logs
+# as "GET /dashboard HTTP/1.1" and not "GET /dashboard? HTTP/1.1".
+map $safe_args $logged_query {
+    default  '?$safe_args';
+    ''       '';
+}
+
+# The path as the CLIENT asked for it. $uri is no good here: try_files rewrites
+# it, so every SPA route ($uri == /index.html after the fallback) logged as the
+# same line and the console viewer could not tell /dashboard from /admin.
+#
+# This regex cannot fail open. The default branch keeps $request_uri whole, and
+# it is only reached when the URI contains no "?" at all — i.e. when there is no
+# query string to leak. Anything with a "?" matches, because [^?]* also matches
+# the empty string.
+map $request_uri $logged_path {
+    default        $request_uri;
+    '~^([^?]*)\?'  $1;
+}
+
+# A Referer can carry the same secrets one page later. Same rule, blunter:
+# there is no reason to keep the interesting half of a referer that contains a
+# token.
+map $http_referer $safe_referer {
+    default                                                              $http_referer;
+    '~*[?&](openid\.|token=|access_token=|refresh_token=|password=|secret=)'   '[redacted]';
+    ''                                                                   '-';
+}
+
+# Same fields and order as the stock "main" format — the admin console's parser
+# reads the timestamp and status positionally (ConsoleService.ACCESS_LINE), so
+# the shape has to stay recognisable. nginx escapes control characters on the
+# way out, so an encoded newline in the path cannot forge a second log line.
+log_format redacted '$remote_addr - $remote_user [$time_local] '
+                    '"$request_method $logged_path$logged_query $server_protocol" '
+                    '$status $body_bytes_sent "$safe_referer" '
+                    '"$http_user_agent" "$http_x_forwarded_for"';
+
 server {
     listen 5173;
 
@@ -31,8 +96,15 @@ server {
     # here because a server-level access_log/error_log otherwise REPLACES the
     # inherited one, and `docker logs` must keep seeing everything. Rotation:
     # /docker-entrypoint.d/90-rotate-logs.sh (size-capped, keeps one generation).
-    access_log /var/log/nginx/access.log main;
-    access_log /var/log/rustweb/access.log main;
+    #
+    # Both access logs use the "redacted" format defined above, NOT "main" —
+    # these files are readable through the admin panel, so credentials must not
+    # reach them. Known residual: nginx's ERROR log embeds the raw request line
+    # ("request: GET /...?openid.sig=..."), and its format is not configurable
+    # in OSS nginx. That only happens on an upstream failure during such a
+    # request, and the nonce store limits a recovered assertion to ten minutes.
+    access_log /var/log/nginx/access.log redacted;
+    access_log /var/log/rustweb/access.log redacted;
     error_log /var/log/nginx/error.log warn;
     error_log /var/log/rustweb/error.log warn;
 
