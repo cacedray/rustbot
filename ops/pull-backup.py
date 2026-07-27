@@ -115,9 +115,17 @@ def main() -> int:
         f"docker exec {container} sh -c \"mongosh $AUTH --quiet --eval '"
         "const out={};"
         "db.adminCommand({listDatabases:1}).databases.forEach(function(d){"
-        '  if(d.name===\\\"local\\\")return;'
+        # Mongo's own databases, none of which hold anything of ours. `config`
+        # has to be skipped explicitly since --auth: not even root may aggregate
+        # config.system.sessions, and that one refusal used to abort the whole
+        # backup after a perfectly good dump.
+        '  if(d.name===\\\"local\\\"||d.name===\\\"config\\\"||d.name===\\\"admin\\\")return;'
         "  const x=db.getSiblingDB(d.name);const m={};"
-        "  x.getCollectionNames().forEach(function(c){m[c]=x.getCollection(c).countDocuments({})});"
+        "  x.getCollectionNames().forEach(function(c){"
+        # One uncountable collection must degrade to a marked entry, never take
+        # the census — and with it the backup — down with it.
+        "    try{m[c]=x.getCollection(c).countDocuments({})}"
+        '    catch(e){m[c]=\\\"uncountable\\\"}});'
         "  out[d.name]=m;});"
         "print(JSON.stringify(out,null,2))'\"")
     print("== document census\n" + census)
