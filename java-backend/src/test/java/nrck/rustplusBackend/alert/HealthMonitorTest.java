@@ -1,0 +1,218 @@
+package nrck.rustplusBackend.alert;
+
+import nrck.rustplusBackend.BackendConfig;
+import nrck.rustplusBackend.RustPlusAppWebsocketConnector;
+import nrck.rustplusBackend.repo.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.client.RestTemplate;
+
+import java.time.Duration;
+import java.time.Instant;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+/**
+ * What is tested here is the judgement, not the plumbing: when the monitor stays
+ * quiet. A monitor that fires on every transient blip trains its reader to
+ * ignore it, at which point it is worse than nothing — it looks like coverage.
+ */
+class HealthMonitorTest {
+
+    private AlertRouter router;
+    private RustPlusAppWebsocketConnector connector;
+    private RestTemplate restTemplate;
+    private UserRepository userRepository;
+
+    /** Lets a test move the clock past a grace period without sleeping for 20 minutes. */
+    private Instant now = Instant.parse("2026-07-27T12:00:00Z");
+
+    private HealthMonitor monitor;
+
+    private static final String HEALTHY_STATS = """
+            {"bots":[{"botId":"a","serverName":"Rustafied","wsConnected":true,"chatMuted":false}],
+             "fcmConnections":2,
+             "discord":{"enabled":true,"ready":true}}
+            """;
+
+    @BeforeEach
+    void setUp() {
+        router = spy(new AlertRouter(java.util.List.of()));
+        connector = mock(RustPlusAppWebsocketConnector.class);
+        restTemplate = mock(RestTemplate.class);
+        userRepository = mock(UserRepository.class);
+
+        when(connector.isConnected()).thenReturn(true);
+        when(userRepository.count()).thenReturn(8L);
+        when(userRepository.countExpectedFcmListeners()).thenReturn(2L);
+
+        monitor = new HealthMonitor(router, connector, restTemplate,
+                new BackendConfig.BotConfig("http://node:2266", "ws://node:7090/ws", "key"),
+                userRepository) {
+            @Override Instant now() { return now; }
+        };
+        // No gateway configured by default; the gateway tests set it.
+        ReflectionTestUtils.setField(monitor, "bmGatewayUrl", "");
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn(HEALTHY_STATS);
+    }
+
+    private void advance(Duration by) {
+        now = now.plus(by);
+    }
+
+    @Test
+    void aHealthySystemRaisesNothing() {
+        monitor.check();
+        monitor.check();
+        verify(router, never()).raise(anyString(), any(), anyString(), anyString());
+    }
+
+    /**
+     * The daily game-server restart drops every bot at once, for minutes. Alerting
+     * on the first observation would page once a day, forever, for normal
+     * behaviour — which is precisely how a channel gets muted.
+     */
+    @Test
+    void aFaultIsNotAlertedOnTheFirstPass() {
+        when(connector.isConnected()).thenReturn(false);
+
+        monitor.check();
+        verify(router, never()).raise(eq("node-bot.disconnected"), any(), anyString(), anyString());
+
+        advance(Duration.ofMinutes(1));
+        monitor.check();
+        verify(router, never()).raise(eq("node-bot.disconnected"), any(), anyString(), anyString());
+    }
+
+    @Test
+    void aFaultThatPersistsPastItsGracePeriodIsAlerted() {
+        when(connector.isConnected()).thenReturn(false);
+
+        monitor.check();                                  // starts the clock
+        advance(HealthMonitor.GRACE_NODE.plusMinutes(1));
+        monitor.check();
+
+        verify(router).raise(eq("node-bot.disconnected"), eq(Alert.Severity.CRITICAL),
+                anyString(), contains("continuous for"));
+    }
+
+    /** A blip that clears must reset the clock, or two unrelated blips add up to an alert. */
+    @Test
+    void recoveryResetsTheGraceClock() {
+        when(connector.isConnected()).thenReturn(false);
+        monitor.check();
+
+        advance(Duration.ofMinutes(2));
+        when(connector.isConnected()).thenReturn(true);
+        monitor.check();                                  // recovered before the grace elapsed
+
+        advance(Duration.ofMinutes(2));
+        when(connector.isConnected()).thenReturn(false);
+        monitor.check();                                  // a NEW fault, clock starts again
+        advance(Duration.ofMinutes(2));
+        monitor.check();
+
+        verify(router, never()).raise(eq("node-bot.disconnected"), any(), anyString(), anyString());
+    }
+
+    /**
+     * The two-day outage, as a test. Everything else is green: the backend is up,
+     * the bots are connected, the dashboard works. Only this number is wrong.
+     */
+    @Test
+    void zeroPushListenersWhileSomeAreExpectedIsCritical() {
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[],"fcmConnections":0,"discord":{"enabled":false}}
+                        """);
+
+        monitor.check();
+        advance(HealthMonitor.GRACE_FCM.plusMinutes(1));
+        monitor.check();
+
+        verify(router).raise(eq("fcm.listeners.down"), eq(Alert.Severity.CRITICAL),
+                anyString(), contains("expected 2"));
+    }
+
+    @Test
+    void noListenersExpectedMeansNoAlert() {
+        when(userRepository.countExpectedFcmListeners()).thenReturn(0L);
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[],"fcmConnections":0,"discord":{"enabled":false}}
+                        """);
+
+        monitor.check();
+        advance(Duration.ofHours(1));
+        monitor.check();
+
+        verify(router, never()).raise(startsWith("fcm."), any(), anyString(), anyString());
+    }
+
+    @Test
+    void everyBotDisconnectedIsWorseThanSomeBotsDisconnected() {
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[{"botId":"a","serverName":"one","wsConnected":false},
+                                 {"botId":"b","serverName":"two","wsConnected":false}],
+                         "fcmConnections":2,"discord":{"enabled":false}}
+                        """);
+
+        monitor.check();
+        advance(HealthMonitor.GRACE_BOTS.plusMinutes(1));
+        monitor.check();
+
+        verify(router).raise(eq("bots.down"), eq(Alert.Severity.CRITICAL), anyString(), anyString());
+    }
+
+    /**
+     * The test stack runs with BM_DISABLED permanently, and prod did for weeks
+     * during the BattleMetrics block. The breaker reports blocked=true for that,
+     * and alerting on a deliberate configuration would mean one permanent, false,
+     * unfixable alert — the fastest way to teach someone the panel is wrong.
+     */
+    @Test
+    void aDeliberatelyDisabledGatewayIsNotAFault() {
+        ReflectionTestUtils.setField(monitor, "bmGatewayUrl", "http://gw:8090");
+        when(restTemplate.getForObject(contains("gw"), eq(String.class)))
+                .thenReturn("""
+                        {"config":{"disabled":true},"breaker":{"blocked":true,"kind":"no-token"}}
+                        """);
+
+        monitor.check();
+        advance(Duration.ofHours(2));
+        monitor.check();
+
+        verify(router, never()).raise(startsWith("bm-gateway."), any(), anyString(), anyString());
+    }
+
+    @Test
+    void anIpBanOnTheGatewayIsCriticalRatherThanMerelyDegraded() {
+        ReflectionTestUtils.setField(monitor, "bmGatewayUrl", "http://gw:8090");
+        when(restTemplate.getForObject(contains("gw"), eq(String.class)))
+                .thenReturn("""
+                        {"config":{"disabled":false},"breaker":{"blocked":true,"kind":"ip-ban"}}
+                        """);
+
+        monitor.check();
+        advance(HealthMonitor.GRACE_GATEWAY.plusMinutes(1));
+        monitor.check();
+
+        verify(router).raise(eq("bm-gateway.breaker-open"), eq(Alert.Severity.CRITICAL),
+                anyString(), anyString());
+    }
+
+    @Test
+    void anUnreadableStatsResponseDoesNotKillTheMonitor() {
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenThrow(new RuntimeException("connection refused"));
+
+        assertDoesNotThrow(() -> monitor.check());
+        assertDoesNotThrow(() -> monitor.check());
+    }
+}

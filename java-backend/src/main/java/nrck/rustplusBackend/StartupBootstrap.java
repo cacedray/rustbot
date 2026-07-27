@@ -5,6 +5,8 @@ import nrck.rustplusBackend.repo.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -26,6 +28,13 @@ import java.util.ArrayList;
  */
 @Component
 public class StartupBootstrap implements ApplicationRunner {
+
+    // slf4j, not System.out: the admin console's backend tab is a Logback
+    // appender, so a println is visible in `docker logs` and invisible in the
+    // panel. Granting admin is logged at WARN deliberately - it is the single
+    // most privileged thing that happens automatically at boot, and it should
+    // stand out in a tail rather than blend into the startup noise.
+    private static final Logger log = LoggerFactory.getLogger(StartupBootstrap.class);
 
     public static final String ADMIN_AUTHORITY = "admin";
     // Public because it is a reserved name (see ReservedUsernames) — this account
@@ -68,7 +77,7 @@ public class StartupBootstrap implements ApplicationRunner {
         user.setPassword(passwordEncoder.encode(serviceAccountPassword));
         user.setGrantedAuthorities(new ArrayList<>());
         userRepository.save(user);
-        System.out.println("Bootstrap: created service account '" + SERVICE_ACCOUNT_USERNAME + "'");
+        log.info("Bootstrap: created service account '{}'", SERVICE_ACCOUNT_USERNAME);
     }
 
     /**
@@ -82,8 +91,7 @@ public class StartupBootstrap implements ApplicationRunner {
             if (hasAuthority(user, SERVICE_AUTHORITY)) return;
             user.addAuthority(SERVICE_AUTHORITY);
             userRepository.save(user);
-            System.out.println("Bootstrap: granted '" + SERVICE_AUTHORITY + "' to "
-                    + SERVICE_ACCOUNT_USERNAME);
+            log.info("Bootstrap: granted '{}' to {}", SERVICE_AUTHORITY, SERVICE_ACCOUNT_USERNAME);
         });
     }
 
@@ -96,9 +104,9 @@ public class StartupBootstrap implements ApplicationRunner {
                 if (hasAuthority(user, ADMIN_AUTHORITY)) return;
                 user.addAuthority(ADMIN_AUTHORITY);
                 userRepository.save(user);
-                System.out.println("Bootstrap: granted '" + ADMIN_AUTHORITY + "' to " + username);
-            }, () -> System.out.println(
-                    "Bootstrap: admin user '" + username + "' doesn't exist yet — will retry next start"));
+                log.warn("Bootstrap: granted '{}' to {}", ADMIN_AUTHORITY, username);
+            }, () -> log.info(
+                    "Bootstrap: admin user '{}' doesn't exist yet - will retry next start", username));
         }
     }
 

@@ -4,6 +4,7 @@ import io.jsonwebtoken.Claims;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import nrck.rustplusBackend.JwtService;
+import nrck.rustplusBackend.observability.EventLog;
 import nrck.rustplusBackend.ReservedUsernames;
 import nrck.rustplusBackend.UsrDetails;
 import nrck.rustplusBackend.model.LoginResponse;
@@ -68,11 +69,13 @@ public class SteamAuthController {
     private final RustPlusService rustPlusService;
     private final PasswordEncoder passwordEncoder;
     private final LoginAttemptService loginAttemptService;
+    private final EventLog events;
 
     public SteamAuthController(SteamAuthService steamAuthService, JwtService jwtService,
                                UserRepository userRepository, RegisterTokenService registerTokenService,
                                RustPlusService rustPlusService, PasswordEncoder passwordEncoder,
-                               LoginAttemptService loginAttemptService) {
+                               LoginAttemptService loginAttemptService, EventLog events) {
+        this.events = events;
         this.steamAuthService = steamAuthService;
         this.jwtService = jwtService;
         this.userRepository = userRepository;
@@ -137,6 +140,13 @@ public class SteamAuthController {
         }
         String jwt = jwtService.generateToken(UsrDetails.fromUser(user));
         log.info("steam login: {} ({}) authenticated", user.getUsername(), steamId);
+        // Same event name as the password path, with method= telling them apart.
+        // "when did this account last sign in" should be one query, not two.
+        events.event("auth.login.ok")
+                .with("user", user.getUsername())
+                .with("steamId", steamId)
+                .with("method", "steam")
+                .info();
         return redirect(origin + "/login#steam_token=" + jwt);
     }
 
@@ -179,6 +189,11 @@ public class SteamAuthController {
         }
         registerTokenService.markUsed(request.getOneTimeToken());
         log.info("steam register: created {} for steamId {}", user.getUsername(), steamId);
+        events.event("auth.register.ok")
+                .with("user", user.getUsername())
+                .with("steamId", steamId)
+                .with("method", "steam")
+                .info();
 
         String jwt = jwtService.generateToken(UsrDetails.fromUser(user));
         return rustPlusService.loginResponse(jwt, user.getUsername());
@@ -224,6 +239,12 @@ public class SteamAuthController {
                     .body("That Steam account is already linked to another user.");
         }
         log.info("steam link: {} linked steamId {}", user.getUsername(), steamId);
+        // A linked Steam account becomes a second way into the account, so
+        // this belongs in the audit trail next to a password change would be.
+        events.event("auth.steam.linked")
+                .with("user", user.getUsername())
+                .with("steamId", steamId)
+                .warn();
 
         String jwt = jwtService.generateToken(UsrDetails.fromUser(user));
         return rustPlusService.loginResponse(jwt, user.getUsername());

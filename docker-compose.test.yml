@@ -108,6 +108,13 @@ services:
       JAVA_TOOL_OPTIONS: -Xmx256m
       # Admin console viewer: where nginx's mirrored logs live (web_logs volume).
       WEB_LOG_DIR: /var/log/rustweb
+      # Alerting. Detection is always on; these decide whether
+      # anything leaves the box. Unset = alerts go to the log and /admin/alerts
+      # only, which is a pull and wakes nobody. A Discord channel webhook, a
+      # Slack URL or an ntfy.sh topic (with FORMAT=text) all work here.
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_FORMAT: ${ALERT_WEBHOOK_FORMAT:-json}
+      ALERT_WEBHOOK_MIN_SEVERITY: ${ALERT_WEBHOOK_MIN_SEVERITY:-WARNING}
     volumes:
       - web_logs:/var/log/rustweb:ro
     depends_on:

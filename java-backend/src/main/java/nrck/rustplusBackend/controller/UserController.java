@@ -1,6 +1,7 @@
 package nrck.rustplusBackend.controller;
 
 import nrck.rustplusBackend.model.RustPlusCredentials;
+import nrck.rustplusBackend.observability.EventLog;
 import nrck.rustplusBackend.model.RustPlusCredentialsStatus;
 import nrck.rustplusBackend.model.RustPlusLinkRequest;
 import nrck.rustplusBackend.service.AccountDeletionService;
@@ -15,15 +16,26 @@ public class UserController {
 
     private final UserService userService;
     private final AccountDeletionService accountDeletionService;
+    private final EventLog events;
 
-    public UserController(UserService userService, AccountDeletionService accountDeletionService) {
+    public UserController(UserService userService, AccountDeletionService accountDeletionService,
+                          EventLog events) {
         this.userService = userService;
         this.accountDeletionService = accountDeletionService;
+        this.events = events;
     }
 
     @GetMapping("/genToken")
     public ResponseEntity<String> genToken(Authentication authentication) {
-        return userService.generateRegistrationToken(authentication);
+        ResponseEntity<String> response = userService.generateRegistrationToken(authentication);
+        // An invite code IS the registration gate while sign-ups are closed, so who
+        // minted one and when is the audit trail for "where did this account come
+        // from". The code itself is deliberately not logged - it is a credential,
+        // and this whole pass has been about keeping those out of the log.
+        if (response.getStatusCode().is2xxSuccessful()) {
+            events.event("invite.minted").with("actor", authentication.getName()).info();
+        }
+        return response;
     }
 
     // POST /user/addAuthority is gone. It let any holder of the "addAuthorities"

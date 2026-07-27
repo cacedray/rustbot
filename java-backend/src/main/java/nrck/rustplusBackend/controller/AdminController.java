@@ -1,6 +1,8 @@
 package nrck.rustplusBackend.controller;
 
+import nrck.rustplusBackend.alert.AlertRouter;
 import nrck.rustplusBackend.model.ChatLog;
+import nrck.rustplusBackend.observability.EventLog;
 import nrck.rustplusBackend.service.AccountDeletionService;
 import nrck.rustplusBackend.service.AdminService;
 import nrck.rustplusBackend.service.ChatLogService;
@@ -28,10 +30,14 @@ public class AdminController {
     private final SessionService sessionService;
     private final AccountDeletionService accountDeletionService;
     private final ConsoleService consoleService;
+    private final EventLog events;
+    private final AlertRouter alertRouter;
 
     public AdminController(AdminService adminService, RustPlusService rustPlusService, ChatLogService chatLogService,
                            SessionService sessionService, AccountDeletionService accountDeletionService,
-                           ConsoleService consoleService) {
+                           ConsoleService consoleService, EventLog events, AlertRouter alertRouter) {
+        this.events = events;
+        this.alertRouter = alertRouter;
         this.adminService = adminService;
         this.rustPlusService = rustPlusService;
         this.chatLogService = chatLogService;
@@ -83,25 +89,38 @@ public class AdminController {
     // for holders of the admin authority.
     @PostMapping("/bots/{botId}/start")
     public ResponseEntity<?> startBot(Authentication authentication, @PathVariable String botId) {
+        events.event("admin.bot.start")
+                .with("actor", authentication.getName()).with("botId", botId).info();
         return rustPlusService.startBot(authentication, botId);
     }
 
     @PostMapping("/bots/{botId}/stop")
     public ResponseEntity<?> stopBot(Authentication authentication, @PathVariable String botId) {
+        events.event("admin.bot.stop")
+                .with("actor", authentication.getName()).with("botId", botId).info();
         return rustPlusService.stopBot(authentication, botId);
     }
 
     // Incident response for a stolen or leaked token: bumps the account's token
     // version, so every JWT already issued for it stops working on next use.
     @PostMapping("/users/{username}/revokeSessions")
-    public ResponseEntity<String> revokeSessions(@PathVariable String username) {
+    public ResponseEntity<String> revokeSessions(Authentication authentication,
+                                                 @PathVariable String username) {
+        events.event("admin.sessions.revoked")
+                .with("actor", authentication.getName()).with("target", username).warn();
         return sessionService.revokeSessions(username);
     }
 
     // Ban / unban. Disabling also revokes, so it bites immediately rather than
     // when the user's current token happens to expire.
     @PostMapping("/users/{username}/enabled")
-    public ResponseEntity<String> setEnabled(@PathVariable String username, @RequestParam boolean value) {
+    public ResponseEntity<String> setEnabled(Authentication authentication,
+                                             @PathVariable String username, @RequestParam boolean value) {
+        events.event("admin.user.enabled")
+                .with("actor", authentication.getName())
+                .with("target", username)
+                .with("value", value)
+                .warn();
         return sessionService.setEnabled(username, value);
     }
 
@@ -110,6 +129,28 @@ public class AdminController {
     // accounts. Same cascade as /user/me.
     @DeleteMapping("/users/{username}")
     public ResponseEntity<String> deleteAccount(Authentication authentication, @PathVariable String username) {
+        // Logged BEFORE the cascade runs. Deletion is irreversible and touches
+        // several collections; if it dies half way the log still says who asked
+        // for what, which is the only way to reconstruct the intent afterwards.
+        events.event("admin.user.deleted")
+                .with("actor", authentication.getName()).with("target", username).warn();
         return accountDeletionService.deleteAccount(username, authentication.getName());
+    }
+
+    /**
+     * What alerting would do right now: which sinks are live, what is currently
+     * firing, and the recent history.
+     *
+     * <p>This is the honest answer to "where do the alerts go" while no external
+     * destination is configured — they go here, and to the log. It is a pull, not
+     * a push, so it does not replace a real channel; it does mean the alerts are
+     * not write-only in the meantime.
+     */
+    @GetMapping("/alerts")
+    public ResponseEntity<Map<String, Object>> alerts() {
+        return ResponseEntity.ok(Map.of(
+                "status", alertRouter.status(),
+                "active", alertRouter.active(),
+                "recent", alertRouter.history()));
     }
 }

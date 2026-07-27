@@ -1,5 +1,19 @@
 const express = require('express');
 const { registerRustPlusCredentials } = require('../../fcm/fcmRegister');
+const { makeLog } = require('../../util/log');
+
+const log = makeLog('rest:user');
+
+// Errors here are logged by MESSAGE, never as the whole object. This route
+// handles Rust+ credential registration, and the rejected values coming back
+// from Facepunch/Firebase routinely carry the request that produced them -
+// which means the auth token. `console.log(err)` printed that in full, into the
+// node console ring, which the admin panel renders in a browser. Same reasoning
+// as stripping the assertions out of the nginx access log.
+function reason(err) {
+  if (!err) return 'unknown';
+  return String(err.message || err.code || err).slice(0, 300);
+}
 
 module.exports = function (botManager) {
   const router = express.Router();
@@ -15,7 +29,10 @@ module.exports = function (botManager) {
       res.json(credentials);
     } catch (err) {
       res.status(500).json({ error: 'fcm register failed' });
-      console.log(err);
+      // A user watching "Link with Rust+" spin forever is this line. It was the
+      // only evidence of the PHONE_REGISTRATION_ERROR that blocked re-linking,
+      // and it was being thrown away into an unscoped console.log.
+      log.error('event=fcm.register.failed reason=%s', reason(err));
     }
   });
 
@@ -30,7 +47,7 @@ module.exports = function (botManager) {
       res.json({ state: status });
     } catch (err) {
       res.status(500).json({ error: "couldnt start FCMListener" });
-      console.log(err);
+      log.error('event=fcm.listen.failed userId=%s reason=%s', userId, reason(err));
     }
   });
 
@@ -42,6 +59,7 @@ module.exports = function (botManager) {
       const state = botManager.getFCMState(userId) ? "on" : "off";
       res.json({ state: state });
     } catch (err) {
+      log.warn('event=fcm.state.failed userId=%s reason=%s', userId, reason(err));
       res.status(500).json({ error: "couldnt get FCM State" });
     }
   });
@@ -61,7 +79,7 @@ module.exports = function (botManager) {
       botManager.setDiscordConnection(userId, guildId, channelId);
       res.json({ success: true });
     } catch (err) {
-      console.error(err);
+      log.error('event=discord.connect.failed userId=%s reason=%s', userId, reason(err));
       res.status(500).json({ error: 'couldnt set Discord connection' });
     }
   });
@@ -82,7 +100,7 @@ module.exports = function (botManager) {
       }
       res.json(connection);
     } catch (err) {
-      console.error(err);
+      log.error('event=discord.connection.failed userId=%s reason=%s', userId, reason(err));
       res.status(500).json({ error: 'couldnt get Discord connection' });
     }
   });
@@ -100,7 +118,7 @@ module.exports = function (botManager) {
       botManager.removeDiscordConnection(userId);
       res.json({ success: true });
     } catch (err) {
-      console.error(err);
+      log.error('event=discord.disconnect.failed userId=%s reason=%s', userId, reason(err));
       res.status(500).json({ error: 'couldnt remove Discord connection' });
     }
   });

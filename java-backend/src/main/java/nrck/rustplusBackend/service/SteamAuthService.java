@@ -1,7 +1,10 @@
 package nrck.rustplusBackend.service;
 
+import nrck.rustplusBackend.alert.Alert;
+import nrck.rustplusBackend.observability.EventLog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -83,10 +86,20 @@ public class SteamAuthService {
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
 
+    private final EventLog events;
+
+    @Autowired
     public SteamAuthService(
             @Value("${steam.allowed-origin-regex:^https?://(localhost|127\\.0\\.0\\.1|\\[::1]|10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|192\\.168\\.\\d{1,3}\\.\\d{1,3}|172\\.(1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}|[A-Za-z0-9-]+|rustbot\\.ccdray\\.com|home\\.example\\.net)(:\\d+)?$}")
-            String allowedOriginRegex) {
+            String allowedOriginRegex,
+            EventLog events) {
         this.allowedOrigin = Pattern.compile(allowedOriginRegex);
+        this.events = events;
+    }
+
+    /** Convenience for tests that only exercise the origin/assertion logic. */
+    public SteamAuthService(String allowedOriginRegex) {
+        this(allowedOriginRegex, new EventLog());
     }
 
     public boolean isAllowedOrigin(String origin) {
@@ -160,10 +173,26 @@ public class SteamAuthService {
         if (first(params, "openid.mode") == null) return null;
 
         // (1) Issued to US, not to whoever else asked Steam a question today.
+        //
+        // This refusal is ALERTED, not merely logged, and it is the only place in
+        // the codebase where a single occurrence justifies that. Every other
+        // security refusal here has a boring explanation available — a stale tab,
+        // a double submit, someone's clock. This one does not: a correctly signed
+        // assertion naming a different site's return_to did not arrive by
+        // accident. Somebody took an assertion from elsewhere and posted it at us,
+        // which is precisely the takeover this check exists to stop. The alert key
+        // is fixed, so an attacker looping the request produces one alert and not
+        // ten thousand.
         String returnTo = first(params, "openid.return_to");
         if (expectedReturnTo == null || !expectedReturnTo.equals(returnTo)) {
             log.warn("steam assertion for {} rejected: return_to {} was issued to someone else (expected {})",
                     steamId, returnTo, expectedReturnTo);
+            events.event("steam.assertion.foreign_return_to")
+                    .with("steamId", steamId)
+                    .with("returnTo", returnTo)
+                    .with("expected", expectedReturnTo)
+                    .alert("steam.assertion.foreign", Alert.Severity.CRITICAL,
+                            "a Steam assertion issued to another website was replayed at our login");
             return null;
         }
 
@@ -171,12 +200,18 @@ public class SteamAuthService {
         String opEndpoint = first(params, "openid.op_endpoint");
         if (!STEAM_OPENID_ENDPOINT.equals(opEndpoint)) {
             log.warn("steam assertion for {} rejected: op_endpoint {}", steamId, opEndpoint);
+            events.event("steam.assertion.foreign_op")
+                    .with("steamId", steamId)
+                    .with("opEndpoint", opEndpoint)
+                    .alert("steam.assertion.foreign", Alert.Severity.CRITICAL,
+                            "a Steam login was attempted with a non-Steam OpenID provider");
             return null;
         }
 
         // (3) The identity asserted and the identity claimed are the same person.
         if (!claimedId.equals(first(params, "openid.identity"))) {
             log.warn("steam assertion for {} rejected: identity does not match claimed_id", steamId);
+            events.event("steam.assertion.identity_mismatch").with("steamId", steamId).warn();
             return null;
         }
 

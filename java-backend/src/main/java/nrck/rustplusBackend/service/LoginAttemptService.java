@@ -1,5 +1,7 @@
 package nrck.rustplusBackend.service;
 
+import nrck.rustplusBackend.alert.Alert;
+import nrck.rustplusBackend.observability.EventLog;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
@@ -44,6 +46,12 @@ public class LoginAttemptService {
 
     private final Map<String, Attempts> attempts = new ConcurrentHashMap<>();
 
+    private final EventLog events;
+
+    public LoginAttemptService(EventLog events) {
+        this.events = events;
+    }
+
     /** True while this account is locked; callers should answer 429 without checking the password. */
     public boolean isLocked(String username) {
         Attempts current = attempts.get(key(username));
@@ -61,7 +69,7 @@ public class LoginAttemptService {
     public void recordFailure(String username) {
         long now = now();
         evictIfCrowded(now);
-        attempts.compute(key(username), (k, existing) -> {
+        Attempts after = attempts.compute(key(username), (k, existing) -> {
             // Start a fresh window when there is none, when the old one has aged
             // out, or when a previous lockout has fully expired.
             if (existing == null
@@ -73,6 +81,23 @@ public class LoginAttemptService {
             long lockedUntil = failures >= MAX_FAILURES ? now + LOCKOUT_MS : existing.lockedUntilMs();
             return new Attempts(failures, existing.firstFailureMs(), lockedUntil);
         });
+
+        // Emitted OUTSIDE the compute lambda on purpose: ConcurrentHashMap holds a
+        // bin lock for the duration of that function, and doing anything slow (or
+        // anything that might touch the map again) inside it is how a hash map
+        // deadlocks.
+        //
+        // The count is exactly MAX_FAILURES on the attempt that engages the lock,
+        // and the controller stops calling this while locked — so this fires once
+        // per lockout, not once per subsequent attempt.
+        if (after != null && after.failures() == MAX_FAILURES) {
+            events.event("auth.lockout.engaged")
+                    .with("user", username)
+                    .with("failures", MAX_FAILURES)
+                    .with("minutes", LOCKOUT_MS / 60_000L)
+                    .alert("auth.lockout:" + key(username), Alert.Severity.WARNING,
+                            "an account was locked after " + MAX_FAILURES + " failed logins");
+        }
     }
 
     /**

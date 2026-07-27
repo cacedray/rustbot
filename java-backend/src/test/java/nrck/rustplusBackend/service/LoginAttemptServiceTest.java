@@ -1,5 +1,6 @@
 package nrck.rustplusBackend.service;
 
+import nrck.rustplusBackend.observability.EventLog;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -17,7 +18,7 @@ class LoginAttemptServiceTest {
 
     @Test
     void locksOnlyAfterTheThresholdIsReached() {
-        LoginAttemptService service = new LoginAttemptService();
+        LoginAttemptService service = new LoginAttemptService(new EventLog());
 
         for (int i = 0; i < MAX_FAILURES - 1; i++) {
             service.recordFailure("victim");
@@ -31,7 +32,7 @@ class LoginAttemptServiceTest {
 
     @Test
     void caseVariantsShareOneBudget() {
-        LoginAttemptService service = new LoginAttemptService();
+        LoginAttemptService service = new LoginAttemptService(new EventLog());
 
         for (int i = 0; i < MAX_FAILURES; i++) {
             // Alternating case must not buy a fresh allowance — it is the same account.
@@ -44,7 +45,7 @@ class LoginAttemptServiceTest {
 
     @Test
     void accountsAreTrackedIndependently() {
-        LoginAttemptService service = new LoginAttemptService();
+        LoginAttemptService service = new LoginAttemptService(new EventLog());
 
         for (int i = 0; i < MAX_FAILURES; i++) {
             service.recordFailure("victim");
@@ -56,7 +57,7 @@ class LoginAttemptServiceTest {
 
     @Test
     void successClearsTheCounterButDoesNotEndAnActiveLockout() {
-        LoginAttemptService service = new LoginAttemptService();
+        LoginAttemptService service = new LoginAttemptService(new EventLog());
 
         for (int i = 0; i < MAX_FAILURES - 1; i++) {
             service.recordFailure("victim");

@@ -1,8 +1,12 @@
 package nrck.rustplusBackend.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import nrck.rustplusBackend.JwtService;
 import nrck.rustplusBackend.ReservedUsernames;
+import nrck.rustplusBackend.alert.Alert;
+import nrck.rustplusBackend.observability.ClientIp;
+import nrck.rustplusBackend.observability.EventLog;
 import nrck.rustplusBackend.model.LoginRequest;
 import nrck.rustplusBackend.model.LoginResponse;
 import nrck.rustplusBackend.model.RegisterRequest;
@@ -36,9 +40,11 @@ public class AuthController {
     private final RustPlusService rustPlusService;
     private final LoginAttemptService loginAttemptService;
     private final SessionService sessionService;
+    private final EventLog events;
 
-    public AuthController(PasswordEncoder passwordEncoder, UserDetailsService userDetailsService, JwtService jwtService, UserRepository userRepository, RegisterTokenService registerTokenService, RustPlusService rustPlusService, LoginAttemptService loginAttemptService, SessionService sessionService) {
+    public AuthController(PasswordEncoder passwordEncoder, UserDetailsService userDetailsService, JwtService jwtService, UserRepository userRepository, RegisterTokenService registerTokenService, RustPlusService rustPlusService, LoginAttemptService loginAttemptService, SessionService sessionService, EventLog events) {
         this.sessionService = sessionService;
+        this.events = events;
         this.passwordEncoder = passwordEncoder;
         this.userDetailsService = userDetailsService;
         this.jwtService = jwtService;
@@ -49,8 +55,18 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) throws Exception {
+    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request,
+                                      HttpServletRequest http) throws Exception {
+        String ip = ClientIp.of(http);
         if (!registerTokenService.isValid(request.getOneTimeToken())) {
+            // Worth a line even though it is usually a typo: while registration is
+            // invite-gated, a run of these from one address is somebody guessing
+            // invite codes, and that is the only signal that would show it.
+            events.event("auth.register.rejected")
+                    .with("reason", "invalid_invite")
+                    .with("user", request.getUsername())
+                    .with("ip", ip)
+                    .warn();
             return new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
         }
         // Checked before the taken-username check so a reserved name reads as
@@ -78,15 +94,35 @@ public class AuthController {
         }
         // Spend the code only now that the account exists — see isValid.
         registerTokenService.markUsed(request.getOneTimeToken());
+        events.event("auth.register.ok")
+                .with("user", user.getUsername())
+                .with("ip", ip)
+                .with("method", "password")
+                .info();
         return ResponseEntity.ok("User registered successfully");
     }
 
+    /**
+     * Note on what is logged here. The response to the caller stays deliberately
+     * identical for "no such user", "wrong password" and "account disabled" — an
+     * endpoint that distinguishes them is an account-enumeration oracle. The LOG
+     * distinguishes all three, because the log is not the attacker's to read and
+     * "which of these is happening" is the first thing anyone investigating needs
+     * to know. Never the submitted password, obviously, and not even its length.
+     */
     @PostMapping("/login")
-    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request,
+                                               HttpServletRequest http) {
+        String ip = ClientIp.of(http);
+
         // Per-account lockout, checked before we look at the password at all.
         // The IP limiter in front of this can be diluted by an attacker with many
         // source addresses; a counter on the account under attack cannot.
         if (loginAttemptService.isLocked(request.getUsername())) {
+            events.event("auth.login.locked")
+                    .with("user", request.getUsername())
+                    .with("ip", ip)
+                    .warn();
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .header("Retry-After", String.valueOf(loginAttemptService.retryAfterSeconds(request.getUsername())))
                     .build();
@@ -100,6 +136,11 @@ public class AuthController {
             // exist — and counted the same way, so an unknown name is not a cheaper
             // thing to spray than a real one.
             loginAttemptService.recordFailure(request.getUsername());
+            events.event("auth.login.failed")
+                    .with("user", request.getUsername())
+                    .with("ip", ip)
+                    .with("reason", "no_such_user")
+                    .warn();
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
@@ -107,13 +148,28 @@ public class AuthController {
             // A disabled account gets the same 401 as a wrong password: telling a
             // banned user they are banned only tells them to make a new account.
             if (!user.isEnabled()) {
+                events.event("auth.login.failed")
+                        .with("user", user.getUsername())
+                        .with("ip", ip)
+                        .with("reason", "account_disabled")
+                        .warn();
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
             }
             loginAttemptService.recordSuccess(request.getUsername());
+            events.event("auth.login.ok")
+                    .with("user", user.getUsername())
+                    .with("ip", ip)
+                    .with("method", "password")
+                    .info();
             String jwt = jwtService.generateToken(user);
             return rustPlusService.loginResponse(jwt, request.getUsername());
         }
         loginAttemptService.recordFailure(request.getUsername());
+        events.event("auth.login.failed")
+                .with("user", request.getUsername())
+                .with("ip", ip)
+                .with("reason", "bad_password")
+                .warn();
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
     }
 
