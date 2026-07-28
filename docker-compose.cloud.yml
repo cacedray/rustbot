@@ -126,7 +126,11 @@ services:
     mem_limit: ${MEM_APP:-640m}
     pids_limit: 256
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:2266/healthz || exit 1"]
+      # node, not curl: the node:20-slim base has neither curl nor wget, and the
+      # old curl probe failed with "curl: not found" while the service itself was
+      # perfectly healthy — an unhealthy mark that means nothing is worse than no
+      # healthcheck. node is guaranteed present; it is the entrypoint.
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:2266/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -167,7 +171,8 @@ services:
     mem_limit: ${MEM_GATEWAY:-192m}
     pids_limit: 128
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:3000/stats || exit 1"]
+      # See the app service: node:20-slim ships no curl.
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/stats',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
