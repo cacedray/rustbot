@@ -13,6 +13,7 @@ import nrck.rustplusBackend.repo.UserRepository;
 import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -36,8 +37,18 @@ public class UserService {
     private final RustPlusCredentialsRepository rustPlusCredentialsRepository;
     private final CacheService cacheService;
     private final RestoreExecutor restoreExecutor;
+    /**
+     * What an unset {@code User.fcmListening} means on THIS stack. True on prod
+     * (alerts are the product); false on test, where the database is a copy of
+     * prod's and a listener would contend with the live one for the same push
+     * registration. Constructor-injected with a default so existing tests and
+     * any non-Spring construction keep prod's behaviour.
+     */
+    private final boolean fcmListenByDefault;
 
-    public UserService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, RegisterTokenService registerTokenService, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository, CacheService cacheService, RestoreExecutor restoreExecutor) {
+    public UserService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, RegisterTokenService registerTokenService, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository, CacheService cacheService, RestoreExecutor restoreExecutor,
+                       @Value("${app.fcm-listen-by-default:true}") boolean fcmListenByDefault) {
+        this.fcmListenByDefault = fcmListenByDefault;
         this.restoreExecutor = restoreExecutor;
         this.botConfig = botConfig;
         this.restTemplate = restTemplate;
@@ -141,9 +152,11 @@ public class UserService {
             rustPlusCredentialsRepository.save(credentials);
             String previousCredId = user.getCredId();
             user.setCredId(credId);
-            // Linking (or re-linking) means the user wants alerts: always-on unless
-            // they explicitly turn the listener off later.
-            user.setFcmListening(true);
+            // Linking (or re-linking) means the user wants alerts — on prod.
+            // On a stack that defaults to off (test), linking must NOT start a
+            // listener either: its credentials are prod's, so an automatic
+            // listener here is exactly the contention the opt-in prevents.
+            user.setFcmListening(fcmListenByDefault);
             userRepository.save(user);
             discardSupersededCredentials(previousCredId, credId);
             restartFCMListenerOnNode(user.getId(), credentials);
@@ -210,7 +223,7 @@ public class UserService {
             if (live != null) return live.contains("on");
         } catch (RestClientException ignored) {
         }
-        return user.wantsFcmListener();
+        return user.wantsFcmListener(fcmListenByDefault);
     }
 
     /**
@@ -227,7 +240,7 @@ public class UserService {
         // that can block go to the pool.
         List<Runnable> tasks = new ArrayList<>();
         userRepository.findAll().forEach(user -> {
-            if (user.getCredId() == null || !user.wantsFcmListener()) return;
+            if (user.getCredId() == null || !user.wantsFcmListener(fcmListenByDefault)) return;
             rustPlusCredentialsRepository.findById(user.getCredId()).ifPresent(credentials ->
                     tasks.add(() -> {
                         try {

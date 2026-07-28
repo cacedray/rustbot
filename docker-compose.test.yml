@@ -104,6 +104,15 @@ services:
       SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}
       ADMIN_USERS: Nils
       DEV_ENDPOINTS: "true"
+      # FCM listeners are OPT-IN here, unlike prod. This stack's database is a
+      # copy of prod's, so its Rust+ credentials are the SAME credentials — a
+      # listener started here competes with the live one for the same push
+      # registration, and pushes land on whichever connected last. Defaulting to
+      # off means bringing this stack up (or linking an account on it) cannot
+      # quietly take raid alerts away from production. Turn it on per user in
+      # settings when you actually want to test push, and turn it back off.
+      # Pairs with FCM_DEVICE_ID below, which keeps RE-registrations separate.
+      FCM_LISTEN_DEFAULT: "false"
       # Be gentle: this JVM shares the box with the prod stack.
       JAVA_TOOL_OPTIONS: -Xmx256m
       # Admin console viewer: where nginx's mirrored logs live (web_logs volume).

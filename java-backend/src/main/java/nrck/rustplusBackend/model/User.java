@@ -71,14 +71,25 @@ public class User {
         return !Boolean.FALSE.equals(enabled);
     }
     // Desired FCM-listener state, persisted so listeners survive app/backend
-    // restarts. null = never touched = ON as soon as credentials exist (the
-    // listener is always-on unless the user turns it off in settings).
+    // restarts. null = the user has never expressed a preference, and what that
+    // means is PER STACK (app.fcm-listen-by-default):
+    //   prod  -> true.  Alerts are the product; a paired user expects raid
+    //                   pushes without hunting for a toggle.
+    //   test  -> false. Test holds a COPY of prod's credentials, and a listener
+    //                   there contends with prod's for the same push
+    //                   registration. Opt-in means an accidental `up -d` on the
+    //                   old prod box cannot quietly take pushes away from the
+    //                   live one.
     @JsonIgnore
     public Boolean fcmListening;
 
-    // The listener should run unless the user explicitly disabled it.
-    public boolean wantsFcmListener() {
-        return !Boolean.FALSE.equals(fcmListening);
+    /**
+     * Whether this user's listener should run. The caller supplies what an
+     * unset flag means, because that answer belongs to the deployment rather
+     * than to the document — see {@code app.fcm-listen-by-default}.
+     */
+    public boolean wantsFcmListener(boolean defaultWhenUnset) {
+        return fcmListening == null ? defaultWhenUnset : fcmListening;
     }
 
     // Bot access is resolved from the bots themselves (RustPlusBot.ownerId /

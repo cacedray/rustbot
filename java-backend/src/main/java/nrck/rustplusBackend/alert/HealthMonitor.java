@@ -80,6 +80,10 @@ public class HealthMonitor {
     @Value("${alert.monitor.enabled:true}")
     private boolean enabled = true;
 
+    /** Must match UserService: it decides which "expected listeners" count is right. */
+    @Value("${app.fcm-listen-by-default:true}")
+    private boolean fcmListenByDefault = true;
+
     /** condition key -> when it was first seen bad (cleared when it goes good). */
     private final Map<String, Instant> pending = new ConcurrentHashMap<>();
 
@@ -225,7 +229,12 @@ public class HealthMonitor {
         int live = stats.path("fcmConnections").asInt(0);
         long expected;
         try {
-            expected = userRepository.countExpectedFcmListeners();
+            // On a stack where unset means OFF, only an explicit opt-in counts —
+            // otherwise every linked user looks like a missing listener and this
+            // alerts forever on a stack that is off by design.
+            expected = fcmListenByDefault
+                    ? userRepository.countExpectedFcmListeners()
+                    : userRepository.countOptedInFcmListeners();
         } catch (Exception e) {
             return;                    // mongo already alerted; don't double-report
         }
