@@ -109,6 +109,11 @@ services:
       SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}
       ADMIN_USERS: Nils
       DEV_ENDPOINTS: "false"
+      # What an unset User.fcmListening means here. Defaults to prod's "on"; the
+      # box this file runs on was demoted to DEV on 2026-07-28 and sets false in
+      # its .env, so a listener there never starts by itself and contends with
+      # the live stack for the same push registration.
+      FCM_LISTEN_DEFAULT: ${FCM_LISTEN_DEFAULT:-true}
       # Admin console viewer: where nginx's mirrored logs live (web_logs volume).
       WEB_LOG_DIR: /var/log/rustweb
       # Alerting. Detection is always on; these decide whether
@@ -165,6 +170,11 @@ services:
       # volume so restarts/redeploys don't reset it. Removing the volume (or
       # just the file) is the "start clean" debugging path.
       FEED_STATE_FILE: /data/feedState.json
+      # Facepunch keys push registrations by (Steam account, DeviceId), so the
+      # LAST stack to link an account wins. Default stays prod's historical
+      # value; the demoted dev box sets rustplus-mono-dev in its .env so a
+      # re-link there cannot steal the live stack's pairings.
+      FCM_DEVICE_ID: ${FCM_DEVICE_ID:-rustplus-mono}
     volumes:
       - feed_state:/data
     depends_on:

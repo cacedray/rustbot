@@ -95,6 +95,11 @@ services:
       SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}
       ADMIN_USERS: Nils
       DEV_ENDPOINTS: "false"
+      # This IS prod, so listeners are on by default. Stated explicitly rather
+      # than inherited, because the value differs per stack and the wrong one is
+      # silent — a listener that never starts produces no error, just missing
+      # raid alerts.
+      FCM_LISTEN_DEFAULT: ${FCM_LISTEN_DEFAULT:-true}
       WEB_LOG_DIR: /var/log/rustweb
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       ALERT_WEBHOOK_FORMAT: ${ALERT_WEBHOOK_FORMAT:-json}
@@ -143,7 +148,11 @@ services:
       # is the single largest tunable in node-bot. It costs a re-fetch (5 Rust+
       # tokens) when a viewer returns to a map that aged out, so do not drop it
       # below ~4 unless RAM is genuinely scarce.
-      MAP_IMAGE_CACHE_MB: ${MAP_IMAGE_CACHE_MB:-12}
+      MAP_IMAGE_CACHE_MB: ${MAP_IMAGE_CACHE_MB:-32}
+      # Prod owns the historical DeviceId — every existing Rust+ registration
+      # points at it, which is why the move needed no re-pairing. The demoted
+      # home box uses rustplus-mono-dev so it can never take them back.
+      FCM_DEVICE_ID: ${FCM_DEVICE_ID:-rustplus-mono}
     volumes:
       - feed_state:/data
     depends_on:
