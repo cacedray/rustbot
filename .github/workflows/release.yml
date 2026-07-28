@@ -1,0 +1,135 @@
+# Build and publish the four service images to GHCR.
+#
+# WHY THIS EXISTS. The server used to deploy by `git pull` + `docker compose
+# up --build`, which has two properties that do not survive a move to a small
+# cloud box: every image is compiled ON the box (56 GB of images + build cache
+# accumulated on the home server), and whatever is on `main` at pull time is
+# what ships. Here the build happens in CI and the box only pulls, so a deploy
+# is a download, the disk cost is bounded by the images themselves, and
+# rollback is re-pulling the previous tag.
+#
+# NOTHING PUBLISHES ON A PUSH TO MAIN — deliberately. An image exists only when
+# a `v*` tag is pushed (or the workflow is run by hand). Merging to main is
+# therefore safe and invisible to production, which is the property asked for.
+#
+#   git tag v1.4.0 && git push origin v1.4.0     -> builds ghcr.io/…:v1.4.0
+#
+# The per-subdirectory .github/workflows in java-backend/, node-bot/ and web/
+# are DEAD — GitHub only reads workflows from the repository root — and are
+# left in place only so their absence isn't mistaken for a deletion.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Tag to publish (e.g. v1.4.0-rc1)"
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  # Lowercase on purpose: GHCR rejects uppercase in a repository path, and the
+  # GitHub owner is not guaranteed to be lowercase.
+  OWNER: cacedray
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      # One service failing should not hide whether the others build.
+      fail-fast: false
+      matrix:
+        include:
+          - service: backend
+            context: ./java-backend
+          - service: app
+            context: ./node-bot
+          - service: web
+            context: ./web
+          - service: bmgateway
+            context: ./bm-gateway
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          # The job-scoped token is enough with packages:write above — no
+          # long-lived PAT to rotate or leak.
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: ${{ matrix.context }}
+          # Lowercase `dockerfile` — the filename is literally lowercase in this
+          # repo and Linux runners are case-sensitive.
+          file: ${{ matrix.context }}/dockerfile
+          # Both the current host and the new box are x86_64, so a single-arch
+          # build avoids dragging QEMU emulation into every release.
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/rustplus-${{ matrix.service }}:${{ steps.ver.outputs.version }}
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/rustplus-${{ matrix.service }}:sha-${{ github.sha }}
+          build-args: |
+            VITE_EXT_STORE_URL=${{ vars.VITE_EXT_STORE_URL }}
+            VITE_EXT_ID=${{ vars.VITE_EXT_ID }}
+          # Layer cache lives in GitHub, not on the deployment host — this is the
+          # 25 GB of build cache that used to sit on the server.
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,scope=${{ matrix.service }},mode=max
+
+  # A tag that half-published is worse than one that didn't publish at all: the
+  # box could pull a new `app` against an old `backend`. This gate makes the
+  # release visibly fail unless all four images exist.
+  verify:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: All four images must exist
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          for s in backend app web bmgateway; do
+            IMG="${{ env.REGISTRY }}/${{ env.OWNER }}/rustplus-$s:$V"
+            echo "== $IMG"
+            docker manifest inspect "$IMG" > /dev/null
+          done
+          echo "release $V is complete — deploy with STACK_VERSION=$V"

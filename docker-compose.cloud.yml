@@ -1,0 +1,215 @@
+# Production stack for the CLOUD box — pull-based, not build-based.
+#
+# Identical wiring to docker-compose.prod.yml (same container names, same
+# network contract, same env). Three deliberate differences:
+#
+#  1. NO `build:` ANYWHERE. Every service runs a published image pinned to
+#     ${STACK_VERSION}. The box never compiles anything, so it never grows a
+#     build cache — the 25 GB that accumulated on the home server. Deploy is a
+#     download; rollback is the previous tag.
+#  2. `mongo_data` is a NORMAL named volume, not `external: stack_mongo_data`.
+#     The home server's prod database lives in a volume named after the retired
+#     2026-06 stack; carrying that name onto a clean box would preserve a piece
+#     of history nobody wants. Here the volume is created empty and the data is
+#     restored into it from a verified backup.
+#  3. Every ceiling is an env var. The home server had 32 GB and could afford
+#     defaults; a small cloud box cannot, and "re-tune at cutover" was an
+#     explicit decision. Defaults below suit a ~4 GB box — measure before
+#     trusting them on anything smaller.
+#
+# Deploy:
+#   STACK_VERSION=v1.4.0 docker compose -f docker-compose.cloud.yml pull
+#   STACK_VERSION=v1.4.0 docker compose -f docker-compose.cloud.yml up -d
+# (or put STACK_VERSION in .env, which is what the deploy script does)
+#
+# Secrets come from a sibling .env exactly as on the home server:
+#   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD, BOT_CONTROL_KEY,
+#   DISCORD_TOKEN, DISCORD_BOT_TOKEN, DISCORD_BOT_ID, BATTLEMETRICS,
+#   MONGO_ROOT_USER, MONGO_ROOT_PASSWORD, MONGO_APP_USER, MONGO_APP_PASSWORD
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mongodb:
+    image: mongo:7
+    container_name: mongodb
+    restart: always
+    logging: *default-logging
+    # NEW vs prod: mongod had no memory ceiling at all. WiredTiger sizes its
+    # cache at ~50% of (RAM - 1 GB) by default, which is harmless on a 32 GB
+    # host and ruinous on a 4 GB one — it would claim ~1.5 GB for a database
+    # that is currently 1.3 MB. Both bounds are set: the cgroup limit stops it
+    # taking the box down, and the explicit cache size stops it wanting to.
+    mem_limit: ${MEM_MONGO:-512m}
+    pids_limit: 256
+    volumes:
+      - mongo_data:/data/db
+      - ./ops/mongo/init-users.sh:/docker-entrypoint-initdb.d/init-users.sh:ro
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?set MONGO_ROOT_USER in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env - openssl rand -hex 24}
+      MONGO_INITDB_DATABASE: rustplusbot
+      MONGO_APP_USER: ${MONGO_APP_USER:?set MONGO_APP_USER in .env}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env - openssl rand -hex 24}
+    command:
+      - "--auth"
+      - "--bind_ip_all"
+      - "--wiredTigerCacheSizeGB"
+      - "${MONGO_WT_CACHE_GB:-0.25}"
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval \"db.adminCommand('ping')\" || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  backend:
+    # Compose does not interpolate inside a YAML anchor, so the full ref is
+    # spelled out per service. Keep these four in lockstep — a mixed-version
+    # stack is the failure mode the release workflow's verify job guards.
+    image: ghcr.io/cacedray/rustplus-backend:${STACK_VERSION:?set STACK_VERSION in .env - e.g. v1.4.0}
+    container_name: rustplusbackend
+    restart: always
+    logging: *default-logging
+    mem_limit: ${MEM_BACKEND:-640m}
+    pids_limit: 512
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    environment:
+      MONGODB_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongodb:27017/rustplusbot?authSource=rustplusbot
+      MONGODB_DATABASE: rustplusbot
+      BOT_REST_URL: http://rustplusapp:2266
+      BOT_WS_URL: ws://rustplusapp:7090/ws
+      BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
+      BM_GATEWAY_URL: http://bmgateway:3000
+      JWT_SECRET: ${JWT_SECRET}
+      REGISTER_SECRET: ${REGISTER_SECRET}
+      SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}
+      ADMIN_USERS: Nils
+      DEV_ENDPOINTS: "false"
+      WEB_LOG_DIR: /var/log/rustweb
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_FORMAT: ${ALERT_WEBHOOK_FORMAT:-json}
+      ALERT_WEBHOOK_MIN_SEVERITY: ${ALERT_WEBHOOK_MIN_SEVERITY:-WARNING}
+      # EXPLICIT heap. On the home server this was unset, so the JVM inferred
+      # 25% of the 768 MB cgroup limit = 192 MB — which meant prod silently ran
+      # a SMALLER heap than the test stack's declared -Xmx256m. Inferring the
+      # most important number in the stack from a limit nobody set for that
+      # purpose is how it stayed wrong for months. Measured live RSS was 276 MB
+      # with a 192 MB heap, so mem_limit must stay ~2.5x this value.
+      JAVA_TOOL_OPTIONS: -Xmx${BACKEND_HEAP:-256m} -XX:MaxMetaspaceSize=128m
+    volumes:
+      - web_logs:/var/log/rustweb:ro
+    depends_on:
+      - mongodb
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  app:
+    image: ghcr.io/cacedray/rustplus-app:${STACK_VERSION:?set STACK_VERSION in .env - e.g. v1.4.0}
+    container_name: rustplusapp
+    restart: always
+    logging: *default-logging
+    mem_limit: ${MEM_APP:-640m}
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:2266/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    environment:
+      BACKEND_URL: http://rustplusbackend:8080
+      APPLICATION_PORT: "2266"
+      STATUS_SOCKET_PORT: "7090"
+      BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
+      BACKEND_USERNAME: server
+      BACKEND_PASSWORD: ${BACKEND_PASSWORD}
+      DISCORD_TOKEN: ${DISCORD_TOKEN}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
+      DISCORD_BOT_ID: ${DISCORD_BOT_ID}
+      BM_GATEWAY_URL: http://bmgateway:3000
+      FEED_STATE_FILE: /data/feedState.json
+      # The dashboard's map-JPEG LRU (~1 MB per map watched). 32 MB process-wide
+      # is the code default and was right on a 32 GB host; on a small box this
+      # is the single largest tunable in node-bot. It costs a re-fetch (5 Rust+
+      # tokens) when a viewer returns to a map that aged out, so do not drop it
+      # below ~4 unless RAM is genuinely scarce.
+      MAP_IMAGE_CACHE_MB: ${MAP_IMAGE_CACHE_MB:-12}
+    volumes:
+      - feed_state:/data
+    depends_on:
+      - backend
+      - bmgateway
+
+  bmgateway:
+    image: ghcr.io/cacedray/rustplus-bmgateway:${STACK_VERSION:?set STACK_VERSION in .env - e.g. v1.4.0}
+    container_name: bmgateway
+    restart: always
+    logging: *default-logging
+    mem_limit: ${MEM_GATEWAY:-192m}
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:3000/stats || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    environment:
+      BATTLEMETRICS: ${BATTLEMETRICS:-relay-anon}
+      # On a clean cloud IP this may no longer need the relay at all — the
+      # BattleMetrics block was a Cloudflare edge rule against the RESIDENTIAL
+      # IP, and a cloud IP returned 200 in the 2026-07-18 test. Retest from the
+      # new box and, if it passes, set
+      # BM_BASE_URL=https://api.battlemetrics.com with a real BATTLEMETRICS
+      # token — that retires the free-tier relay and its ToS exposure.
+      BM_BASE_URL: ${BM_BASE_URL:-https://bm-relay.example.vercel.app}
+      BM_RELAY_KEY: ${BM_RELAY_KEY:-}
+      BM_MAX_RPM: ${BM_MAX_RPM:-59}
+      BM_BURST: ${BM_BURST:-14}
+      BM_DISABLED: ${BM_DISABLED:-false}
+      BM_CONTACT: ${BM_CONTACT:-}
+
+  web:
+    # VITE_* are baked in at BUILD time, so unlike the home server this stack
+    # cannot set them here — they are build-args in the release workflow
+    # (repository variables VITE_EXT_STORE_URL / VITE_EXT_ID). Changing them
+    # means cutting a new tag, not editing .env.
+    image: ghcr.io/cacedray/rustplus-web:${STACK_VERSION:?set STACK_VERSION in .env - e.g. v1.4.0}
+    container_name: rustplusweb
+    restart: always
+    logging: *default-logging
+    mem_limit: ${MEM_WEB:-128m}
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5173/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    environment:
+      BACKEND_HOST: rustplusbackend
+    volumes:
+      - web_logs:/var/log/rustweb
+    depends_on:
+      - backend
+    ports:
+      # Bound to loopback: on the home server this was 0.0.0.0 because the LAN
+      # was trusted. A cloud box's 5173 would be open to the internet, next to
+      # the Cloudflare tunnel rather than behind it.
+      - "127.0.0.1:5173:5173"
+
+volumes:
+  # Created empty on this box and restored into — NOT the home server's
+  # externally-named stack_mongo_data.
+  mongo_data:
+  feed_state:
+  web_logs:
