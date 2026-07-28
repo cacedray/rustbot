@@ -101,6 +101,7 @@ const Docs = () => {
               { cmd: '!price "item"', desc: "Shops selling the item, any currency." },
               { cmd: '!price "currency" "item"', desc: "Shops selling it for that currency, with prices." },
               { cmd: '!find "item"', desc: "The 5 best buying options: price, currency and grid." },
+              { cmd: '!compete "item"', desc: "The selling side of !find: the price to beat, per currency, with the grid it's in." },
               { cmd: '!watch "item"', desc: "Announce whenever the item is newly listed or restocked." },
               { cmd: '!unwatch "item"', alt: "!watchlist", desc: "Stop watching an item / list what's watched." },
             ]}
@@ -320,7 +321,11 @@ const Docs = () => {
             Once bound, chat flows both ways: team chat mirrors into the
             channel, plain Discord messages are relayed into team chat as{" "}
             <em>name: text</em>, and every <code className="docs-cmd">!command</code>{" "}
-            works from Discord too.
+            works from Discord too. The common ones also exist as slash
+            commands (<code className="docs-cmd">/pop</code>,{" "}
+            <code className="docs-cmd">/price</code>,{" "}
+            <code className="docs-cmd">/track</code> …), in a bound channel and
+            only there.
           </p>
         </section>
 

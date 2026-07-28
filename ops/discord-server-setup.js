@@ -77,7 +77,8 @@ const str = (v) => v.toString();
 const TEXT = 0, VOICE = 2, CATEGORY = 4, ANNOUNCEMENT = 5, FORUM = 15;
 
 // ── The layout ──────────────────────────────────────────────────────────────
-// Edit this and re-run. `access` picks a permission preset (see overwritesFor).
+// Edit this and re-run. `access` picks a permission preset (see overwritesFor);
+// a channel may override its category's preset with its own `access`.
 const BRAND = 0xcd412b; // the web UI's accent
 
 const LAYOUT = {
@@ -144,7 +145,16 @@ const LAYOUT = {
 					tags: ["open", "confirmed", "fixed", "cant-reproduce"],
 				},
 				{ name: "feature-requests", topic: "Ideas. React with 👍 on the ones you want.", slowmode: 10 },
-				{ name: "bot-commands", topic: "Try the bot's slash commands in here so the other channels stay readable." },
+				{
+					name: "bot-commands",
+					// A reference, not a playground: the slash commands only do
+					// anything in a channel bound to somebody's own Rust server, so
+					// there is nothing to "try" here. `access` overrides the
+					// category's preset for this one channel.
+					access: "readonly",
+					topic: "Every command the bot knows. Read-only, questions go in #support.",
+					commandDoc: true, // seeded/refreshed by seedCommandDoc()
+				},
 				{ name: "General", type: VOICE },
 			],
 		},
@@ -446,6 +456,261 @@ async function seedMessages(channels, guildName) {
 	console.log("   seed  posted the welcome/rules message");
 }
 
+// ── #bot-commands: the command reference ────────────────────────────────────
+// Mirrors web/src/pages/Docs.tsx, which in turn mirrors node-bot's
+// RustCommandHandler. When a command changes there, change it here too.
+//
+// One embed per message rather than one message with seven embeds: a re-run can
+// then EDIT each block in place (PATCH keeps the message id, so nobody gets a
+// notification and the channel does not grow a second copy underneath the
+// first), and each block gets its own jump link.
+const lines = (...l) => l.join("\n");
+
+function commandDocBlocks(channelIds) {
+	const ref = (name) =>
+		channelIds[name] ? `<#${channelIds[name]}>` : `#${name}`;
+
+	return [
+		{
+			title: "Rustbot commands",
+			color: BRAND,
+			description: lines(
+				"The bot sits in your team chat. Type these in game, or in the Discord " +
+					"channel you bind it to; both work the same. Multi-word names go in `\"quotes\"`.",
+				"",
+				"Dashboard and full docs: https://rustbot.ccdray.com",
+			),
+			fields: [
+				{
+					name: "Getting started",
+					value: lines(
+						"**1.** Link Rust+ once: the settings gear on the dashboard, then \"Link with Rust+\".",
+						"**2.** Pair the server in game (`ESC → Rust+ → Pair`), then switch it on from the dashboard.",
+						"**3.** Say `!help` in team chat. Smart switches, alarms and storage monitors join by pairing them from their in-game panel.",
+					),
+				},
+			],
+		},
+		{
+			title: "Server & events",
+			color: BRAND,
+			description: lines(
+				"`!pop` players online, current and max",
+				"`!time` in-game clock, plus the minutes left until sunset or sunrise",
+				"`!wipe` when the server last wiped, and the next scheduled wipe",
+				"`!heli` patrol helicopter: current grid, or how long since it left",
+				"`!cargo` cargo ship: current grid, or how long since it left",
+				"`!small` `!large` minutes since that oil rig was last called",
+			),
+			fields: [
+				{
+					name: "Shops",
+					value: lines(
+						"`!price \"item\"` shops selling the item, any currency",
+						"`!price \"currency\" \"item\"` shops selling it for that currency, with prices",
+						"`!find \"item\"` the 5 best buying options: price, currency and grid",
+						"`!compete \"item\"` the price to beat if you want to sell it, per currency",
+						"`!watch \"item\"` announce whenever the item is newly listed or restocked",
+						"`!unwatch \"item\"` `!watchlist` stop watching an item / list what is watched",
+					),
+				},
+			],
+		},
+		{
+			title: "Smart devices",
+			color: BRAND,
+			description: lines(
+				"Pair the device in game first. Smart Alarms register themselves on pairing: " +
+					"their alerts use the title and message you set in game, nothing else to do.",
+				"",
+				"`!add <name>` save the most recently paired switch or monitor under a name",
+				"`!add <name> <id>` the same, for an older pairing",
+				"`!t <name>` `!toggle` flip a switch, or a whole group, on or off",
+				"`!toggleh <id>` flip a switch by its raw entity id",
+				"`!devices` list every saved device",
+				"`!remove <name>` forget a device",
+			),
+			fields: [
+				{
+					name: "Device groups",
+					value: lines(
+						"Toggling a group sets every member to the same state, so mixed switches converge.",
+						"",
+						"`!newgroup <group>` create an empty group",
+						"`!gadd <group> <device>` add a saved device to a group",
+						"`!gremove <group> <device>` take a device out of a group",
+						"`!gdelete <group>` delete the group, the devices stay saved",
+						"`!groups` list all groups and their members",
+						"",
+						"If a device and a group share a name, `!t` flips the device and " +
+							"`!togglegroup <group>` is the explicit group form.",
+					),
+				},
+				{
+					name: "Upkeep",
+					value: lines(
+						"Pair a Storage Monitor on a tool cupboard to enable this.",
+						"",
+						"`!upkeep` every monitored TC with its remaining time, on one line",
+						"`!upkeep <name>` one TC in full: exact time left plus wood, stone, frags and HQM stock",
+					),
+				},
+			],
+		},
+		{
+			title: "Player tracking",
+			color: BRAND,
+			description: lines(
+				"Powered by BattleMetrics, so it works on servers that expose a player list " +
+					"(most community and modded ones; Facepunch officials hide it). Players are " +
+					"tracked by their stable id, so a rename does not shake them off.",
+				"",
+				"`!track <name>` track an online player by name, joins and leaves are announced in team chat",
+				"`!tracki <id>` track by BattleMetrics id, also works while the player is offline",
+				"`!untrack <name>` `!tracklist` stop tracking / list who is tracked",
+				"`!online <name>` is a tracked player on right now, with last-seen when they are off. " +
+					"Bare `!online` lists everyone tracked who is currently on",
+			),
+			fields: [
+				{
+					name: "Track groups",
+					value: lines(
+						"Pin an enemy team to a spot on the live map, the same groups you place " +
+							"with **+ Group** on the dashboard.",
+						"",
+						"`!tgnew` drop a group where you are standing, so stand at their base and type it",
+						"`!tgnew <grid>` or place it on a grid cell, e.g. `!tgnew F5`. Groups are named after their cell",
+						"`!tgadd <group> <name>` add a player: online ones by name, offline ones by BattleMetrics id",
+						"`!tgremove <group> <name>` take a player out of the group",
+						"`!tgdelete <group>` delete the group and its member list",
+						"`!tgroups` list every track group with who is online right now",
+					),
+				},
+				{
+					name: "Team",
+					value: lines(
+						"`!promote \"name\"` hand team lead to a teammate, works while the bot holds lead",
+						"`!teamtimes` toggle online/offline and AFK announcements in team chat, off by default",
+						"`!help` list every command in chat",
+					),
+				},
+			],
+		},
+		{
+			title: "Live dashboard",
+			color: BRAND,
+			description: lines(
+				"Every running server has a live map page. Click the server's name on the " +
+					"dashboard to open it; it updates itself every couple of seconds.",
+				"",
+				"- **Live map:** teammates with grid positions, patrol heli, cargo, heli crash " +
+					"sites, oil rig calls, monuments and shops. Click a shop dot for its current " +
+					"sell orders; stacked shops open as a list.",
+				"- **Tracked panel:** every track group and tracked player in one place, with an " +
+					"ALL / ONLINE filter. Group cards show who is on, offline entries show when " +
+					"they were last seen.",
+				"- **+ Group:** click the chip, then a spot on the map, to place a track group " +
+					"there. Clicking its marker opens the member editor, the same list the `!tg` " +
+					"commands manage.",
+				"- **Switches & TC upkeep:** flip saved switches and whole device groups from the " +
+					"browser; monitored TCs show their remaining upkeep and material stock.",
+				"- **Command log:** live team chat in the browser. Type into it to talk in team " +
+					"chat, or run any `!command` from there.",
+			),
+		},
+		{
+			title: "Automatic alerts",
+			color: BRAND,
+			description: lines(
+				"No setup beyond pairing, the bot announces these on its own.",
+				"",
+				"- **Raid alarms:** a triggered Smart Alarm posts \"Raid Alert\" with your alarm's " +
+					"title and message, in team chat and Discord. Works even while the bot hibernates.",
+				"- **Map events:** patrol heli and cargo arriving, leaving or going down (with grid), " +
+					"oil rig calls, and new vending machines.",
+				"- **Deaths:** a teammate dying is announced with the grid it happened in.",
+				"- **Join / leave:** teammates going online or offline are posted to the bound Discord channel.",
+				"- **Upkeep:** \"LOW UPKEEP\" when a monitored TC drops under an hour, \"UPKEEP EXPIRED\" " +
+					"when it runs dry.",
+				"- **Housekeeping:** destroyed devices are removed automatically, and a server wipe " +
+					"clears devices, groups and tracked players on its own.",
+				"- **Hibernation:** after 24h with no teammate online the bot goes quiet to save " +
+					"resources, and wakes the moment someone returns. Raid alarms still come through.",
+			),
+		},
+		{
+			title: "Discord",
+			color: BRAND,
+			description: lines(
+				"**1.** Invite the bot with \"Add to Discord\" in the dashboard header.",
+				"**2.** Type `!discord` in team chat. The bot answers with the exact `!bind` line " +
+					"to paste into the Discord channel you want.",
+				"",
+				"One server per channel; `!switch <server>` rebinds a busy one. Once bound, chat " +
+					"flows both ways: team chat mirrors into the channel, plain Discord messages are " +
+					"relayed into team chat as *name: text*, and every `!command` works from Discord " +
+					"too. The slash versions (`/pop`, `/price`, `/track`, …) work in a bound channel " +
+					"as well, and only there.",
+				"",
+				"Something not working, or missing from this list? Ask in #support.",
+			),
+			fields: [
+				{
+					name: "Good to know",
+					value: lines(
+						"- Rust chat only renders ASCII, so fancy characters in names show up as `?` " +
+							"in game. The Discord side always gets the real name.",
+						"- In-game replies are capped at 128 characters, so long lists are shortened or split.",
+						"- Multi-word item and player names need `\"quotes\"`.",
+					),
+				},
+			],
+			footer: { text: "Mirrors the docs page in the dashboard." },
+		},
+	].map((embed) => ({
+		...embed,
+		description: embed.description.replace(/#support\b/g, ref("support")),
+	}));
+}
+
+/**
+ * Post — or on a re-run, edit — the command reference in #bot-commands.
+ *
+ * Idempotent by position: the bot's own messages in the channel, oldest first,
+ * are matched 1:1 against the blocks. Editing beats delete-and-repost because
+ * the message ids survive, so links into the channel keep working.
+ */
+async function seedCommandDoc(channelId, meId, channelIds) {
+	const blocks = commandDocBlocks(channelIds);
+	const history = await req("GET", `/channels/${channelId}/messages?limit=100`);
+	// Discord hands back newest first.
+	const mine = history.filter((m) => m.author.id === meId).reverse();
+	const others = history.length - mine.length;
+
+	for (let i = 0; i < blocks.length; i++) {
+		const body = { embeds: [blocks[i]] };
+		if (mine[i]) {
+			await req("PATCH", `/channels/${channelId}/messages/${mine[i].id}`, body);
+			console.log(`   doc   ${blocks[i].title} (updated)`);
+		} else {
+			await req("POST", `/channels/${channelId}/messages`, body);
+			console.log(`   doc   ${blocks[i].title} (posted)`);
+		}
+	}
+	if (mine.length > blocks.length) {
+		console.log(
+			`   NOTE  ${mine.length - blocks.length} older bot message(s) left over from a ` +
+			`longer version of this doc — delete them by hand, this script never deletes.`,
+		);
+	}
+	if (others) {
+		console.log(
+			`   NOTE  ${others} message(s) from other authors are still in the channel ` +
+			`(it was writeable before) — delete them by hand if you want it clean.`,
+		);
+	}
+}
+
 // ── Main ────────────────────────────────────────────────────────────────────
 async function main() {
 	const envPath = path.join(__dirname, ".env.discord");
@@ -547,7 +812,7 @@ async function main() {
 
 		for (const ch of cat.channels) {
 			const id = await ensureChannel(
-				guildId, existingChannels, ch, catId, cat.access, ids,
+				guildId, existingChannels, ch, catId, ch.access ?? cat.access, ids,
 			);
 			channelIds[ch.name] = id;
 			if (ch.rules) special.rules = id;
@@ -555,6 +820,7 @@ async function main() {
 			if (ch.announcement) special.announcement = id;
 			if (ch.webhook) special.webhook = { id, name: ch.webhook };
 			if (ch.forum) special.forumsWanted = true;
+			if (ch.commandDoc) special.commandDoc = id;
 		}
 	}
 	if (DRY) { console.log("\nDry run complete."); return; }
@@ -644,6 +910,10 @@ async function main() {
 	// 7. Seed content.
 	console.log("\nContent");
 	await optional("welcome message", () => seedMessages(channelIds, guild.name));
+	if (special.commandDoc) {
+		await optional("#bot-commands reference", () =>
+			seedCommandDoc(special.commandDoc, me.id, channelIds));
+	}
 
 	// 8. Hand back the secret via a file, not the scrollback.
 	if (webhookUrl) {
@@ -671,4 +941,7 @@ if (require.main === module) {
 
 // Exported so the layout and the permission math can be checked without a
 // token and without touching a real server.
-module.exports = { P, bits, overwritesFor, LAYOUT, EVERYONE_BASE, TEXT, VOICE, FORUM };
+module.exports = {
+	P, bits, overwritesFor, LAYOUT, EVERYONE_BASE, TEXT, VOICE, FORUM,
+	commandDocBlocks,
+};
