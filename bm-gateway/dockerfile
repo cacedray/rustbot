@@ -1,4 +1,8 @@
-FROM node:20
+# -slim, not the full node:20. The full image is a complete Debian userland with
+# gcc/make/python/git — over a gigabyte before any of our code, all of it inside
+# a production container. Same Debian, same glibc, so this is a drop-in swap
+# (unlike alpine's musl, which risks native modules).
+FROM node:20-slim
 
 WORKDIR /app
 

@@ -1,5 +1,8 @@
-# Use official Node.js LTS image
-FROM node:20
+# Node.js LTS, -slim: the full node:20 is a complete Debian userland with
+# gcc/make/python/git — over a gigabyte before our code, shipped into
+# production. Same Debian, same glibc, so it is a drop-in swap (unlike
+# alpine's musl, which risks the optional native deps of ws/discord.js).
+FROM node:20-slim
 
 WORKDIR /app
 
