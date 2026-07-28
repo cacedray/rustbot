@@ -21,10 +21,18 @@ const { buildApp } = require("./server.js");
 
 const token = process.env.BATTLEMETRICS || "";
 const disabled = String(process.env.BM_DISABLED).toLowerCase() === "true";
-// BM allows this account 60 req/min and 15 req/s. The gateway's hard ceiling
-// stays strictly below both — 59/min, burst 14 — and is baked in here so no
-// env value (typo or otherwise) can ever push past it.
-const MAX_RPM_CEILING = 59;
+// MEASURED, not assumed (2026-07-28): an authenticated request from the cloud
+// box came back with `x-rate-limit-limit: 300`, so this account's ceiling is
+// 300 req/min — not the 60 that was written here for months. The old figure
+// capped the gateway at ~20% of the real allowance.
+//
+// The per-SECOND limit is NOT in the response headers, so the old 15/s figure
+// is still unverified. Burst therefore stays at 14: burst is exactly what
+// trips a per-second limit, and there is no evidence to raise it on. Raise it
+// only against a documented or observed number.
+//
+// Both remain baked in so no env value (typo or otherwise) can push past them.
+const MAX_RPM_CEILING = 290;
 const BURST_CEILING = 14;
 const maxRpm = Math.min(Number(process.env.BM_MAX_RPM) || 25, MAX_RPM_CEILING);
 const burst = Math.min(Number(process.env.BM_BURST) || 5, BURST_CEILING);
