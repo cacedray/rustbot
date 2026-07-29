@@ -179,6 +179,16 @@ const LAYOUT = {
 					webhook: "Rustbot Alerts", // the ALERT_WEBHOOK_URL destination
 				},
 				{
+					name: "vps-status",
+					topic: "Live container memory on the production VPS. One message, "
+						+ "edited every 30s by ops/vps-monitor.py.",
+					// Admin-only, tighter than the STAFF category's own preset:
+					// this board carries the shape of the production host, and
+					// mods have no operational reason to see it.
+					access: "adminonly",
+					webhook: { name: "Rustbot VPS Monitor", env: "VPS_MONITOR_WEBHOOK_URL" },
+				},
+				{
 					name: "discord-updates",
 					topic: "Discord's own notices to server admins.",
 					updates: true, // Community public_updates_channel
@@ -300,6 +310,17 @@ function overwritesFor(access, ids) {
 		push(admin, staffAllow, 0n);
 		push(mod, staffAllow, 0n);
 		// The bot needs to see the alerts channel to own a webhook in it.
+		push(botRole, bits("VIEW_CHANNEL", "SEND_MESSAGES", "READ_MESSAGE_HISTORY",
+			"EMBED_LINKS", "MANAGE_WEBHOOKS"), 0n);
+	} else if (access === "adminonly") {
+		// "staff" minus Mod. A channel inside the STAFF category can be tighter
+		// than the category — Discord resolves the CHANNEL's overwrites, so the
+		// category granting Mod does not leak in. Mod is denied explicitly
+		// rather than merely left ungranted, because a future role-level
+		// VIEW_CHANNEL grant would otherwise silently open this.
+		push(everyone, 0n, bits("VIEW_CHANNEL"));
+		push(mod, 0n, bits("VIEW_CHANNEL"));
+		push(admin, staffAllow, 0n);
 		push(botRole, bits("VIEW_CHANNEL", "SEND_MESSAGES", "READ_MESSAGE_HISTORY",
 			"EMBED_LINKS", "MANAGE_WEBHOOKS"), 0n);
 	}
@@ -818,7 +839,15 @@ async function main() {
 			if (ch.rules) special.rules = id;
 			if (ch.updates) special.updates = id;
 			if (ch.announcement) special.announcement = id;
-			if (ch.webhook) special.webhook = { id, name: ch.webhook };
+			// A list, not a single slot: there are two webhook consumers now
+			// (backend alerts, VPS monitor) and the old single field meant the
+			// second channel to declare one silently replaced the first.
+			if (ch.webhook) {
+				const w = typeof ch.webhook === "string"
+					? { name: ch.webhook, env: "ALERT_WEBHOOK_URL" }
+					: ch.webhook;
+				(special.webhooks ??= []).push({ id, ...w });
+			}
 			if (ch.forum) special.forumsWanted = true;
 			if (ch.commandDoc) special.commandDoc = id;
 		}
@@ -881,30 +910,34 @@ async function main() {
 			}));
 	}
 
-	// 6. The alert webhook — the reason half of this exists.
-	console.log("\nAlert webhook");
-	let webhookUrl = null;
-	if (special.webhook && special.webhook.id) {
-		const hooks = await req("GET", `/channels/${special.webhook.id}/webhooks`);
-		let hook = hooks.find((h) => h.name === special.webhook.name);
+	// 6. The webhooks — the reason half of this exists.
+	console.log("\nWebhooks");
+	const webhookEnv = {};
+	for (const w of special.webhooks ?? []) {
+		if (!w.id) continue;
+		const hooks = await req("GET", `/channels/${w.id}/webhooks`);
+		let hook = hooks.find((h) => h.name === w.name);
 		if (!hook) {
-			hook = await req("POST", `/channels/${special.webhook.id}/webhooks`,
-				{ name: special.webhook.name });
-			console.log("   ok   created");
+			hook = await req("POST", `/channels/${w.id}/webhooks`, { name: w.name });
+			console.log(`   ok   ${w.name} created`);
 		} else {
-			console.log("   ok   already exists, reusing");
+			console.log(`   ok   ${w.name} already exists, reusing`);
 		}
-		webhookUrl = `https://discord.com/api/webhooks/${hook.id}/${hook.token}`;
+		webhookEnv[w.env] = `https://discord.com/api/webhooks/${hook.id}/${hook.token}`;
 
-		// Prove it end to end, in exactly the shape WebhookAlertSink sends.
-		const test = await fetch(webhookUrl, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				content: "**[TEST]** alert webhook wired up — real alerts will land here.",
-			}),
-		});
-		console.log(`   ok   test post -> HTTP ${test.status}`);
+		// Prove it end to end. The monitor OWNS its message (it edits one
+		// forever), so a stray test post there would sit above the board
+		// permanently — for that one, creating the hook is the whole proof.
+		if (w.env === "ALERT_WEBHOOK_URL") {
+			const test = await fetch(webhookEnv[w.env], {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					content: "**[TEST]** alert webhook wired up — real alerts will land here.",
+				}),
+			});
+			console.log(`   ok   test post -> HTTP ${test.status}`);
+		}
 	}
 
 	// 7. Seed content.
@@ -915,18 +948,30 @@ async function main() {
 			seedCommandDoc(special.commandDoc, me.id, channelIds));
 	}
 
-	// 8. Hand back the secret via a file, not the scrollback.
-	if (webhookUrl) {
+	// 8. Hand back the secrets via a file, not the scrollback.
+	if (Object.keys(webhookEnv).length) {
 		const out = path.join(__dirname, "discord-setup.local");
-		fs.writeFileSync(out,
-			`# Generated by ops/discord-server-setup.js — gitignored (*.local)\n` +
-			`# Put this in the stack's .env on the server, then restart the backend.\n` +
-			`ALERT_WEBHOOK_URL=${webhookUrl}\n` +
-			`ALERT_WEBHOOK_FORMAT=json\n` +
-			`ALERT_WEBHOOK_MIN_SEVERITY=WARNING\n`, "utf8");
-		const masked = webhookUrl.slice(0, 45) + "…";
-		console.log(`\n   ALERT_WEBHOOK_URL written to ops/discord-setup.local`);
-		console.log(`   (${masked})`);
+		const lines = [
+			`# Generated by ops/discord-server-setup.js — gitignored (*.local)`,
+			`# Webhook URLs are credentials: anyone holding one can post to that`,
+			`# channel. Move them to where they belong and delete this file.`,
+			``,
+		];
+		if (webhookEnv.ALERT_WEBHOOK_URL) {
+			lines.push(`# The stack's .env on the server, then restart the backend.`,
+				`ALERT_WEBHOOK_URL=${webhookEnv.ALERT_WEBHOOK_URL}`,
+				`ALERT_WEBHOOK_FORMAT=json`,
+				`ALERT_WEBHOOK_MIN_SEVERITY=WARNING`, ``);
+		}
+		if (webhookEnv.VPS_MONITOR_WEBHOOK_URL) {
+			lines.push(`# The VPS monitor's environment.`,
+				`VPS_MONITOR_WEBHOOK_URL=${webhookEnv.VPS_MONITOR_WEBHOOK_URL}`, ``);
+		}
+		fs.writeFileSync(out, lines.join("\n"), "utf8");
+		console.log(`\n   written to ops/discord-setup.local:`);
+		for (const [k, v] of Object.entries(webhookEnv)) {
+			console.log(`   ${k} (${v.slice(0, 45)}…)`);
+		}
 	}
 
 	console.log("\nDone.");
