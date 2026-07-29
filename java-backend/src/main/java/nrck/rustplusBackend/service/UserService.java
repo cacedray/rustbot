@@ -30,6 +30,9 @@ public class UserService {
 
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
 
+    /** Minimum gap between FCM listener starts during a restore — see restoreFCMListeners. */
+    private static final long FCM_RESTORE_STAGGER_MS = 250;
+
     private final BackendConfig.BotConfig botConfig;
     private final RestTemplate restTemplate;
     private final RegisterTokenService registerTokenService;
@@ -252,7 +255,24 @@ public class UserService {
                         }
                     }));
         });
-        restoreExecutor.runAll("FCM listener", tasks);
+        // Paced, unlike the bot restore. Every task here ends in node-bot opening
+        // a fresh MCS socket to mtalk.google.com for one more account, and on a
+        // node-bot restart that is EVERY user at once from a single IP — the
+        // listener path is a raw TLS socket, so there is no 429 to read, just a
+        // refused connection and a listener that quietly is not there.
+        //
+        // push-receiver then retries linearly with NO jitter (1s, 2s, ... capped
+        // at 15s), so a burst that gets throttled stays synchronised while it
+        // recovers. Spacing the starts is what stops a deploy from looking like
+        // an attack, and it de-synchronises those retry ladders as a side effect
+        // because each client's clock runs from its own connect.
+        //
+        // 250ms: invisible at today's 8 listeners (~2s), ~50s at 200, and still
+        // inside the 5-minute pass ceiling well past that. It does NOT help when
+        // every socket drops at the same instant (a real outage) — that needs
+        // jitter inside the library's retry, which is a patched dependency and a
+        // decision for the day it actually happens.
+        restoreExecutor.runAll("FCM listener", tasks, FCM_RESTORE_STAGGER_MS);
     }
 
     /**

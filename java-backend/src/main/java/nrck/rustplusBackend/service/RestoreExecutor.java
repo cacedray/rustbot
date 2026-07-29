@@ -49,12 +49,39 @@ public class RestoreExecutor {
      * when parallelising.
      */
     public void runAll(String what, List<Runnable> tasks) {
+        runAll(what, tasks, 0);
+    }
+
+    /**
+     * As above, but with a minimum gap between task STARTS.
+     *
+     * <p>Bounded concurrency alone is not a rate limit. Eight threads churning
+     * through 200 short tasks still puts 200 requests on the wire in a few
+     * seconds, which is a burst to whatever is on the other end — and for the FCM
+     * restore the other end is Google, receiving every listener's MCS login at
+     * once from a single IP.
+     *
+     * <p>Paced from a shared clock rather than per-task sleeps, so the interval is
+     * between starts across ALL threads, not per thread. Jittered for the same
+     * reason {@code reconnectPolicy.js} jitters dials: an evenly-spaced burst is
+     * still a pattern, and identical spacing every restart re-synchronises the
+     * very clients this is trying to spread.
+     *
+     * <p>Threads do sit in the sleep. That is the intended trade — this pool
+     * exists only for restores, and holding a daemon thread briefly is cheaper
+     * than a second scheduler for a path that runs on reconnect.
+     */
+    public void runAll(String what, List<Runnable> tasks, long staggerMs) {
         if (tasks.isEmpty()) return;
         long startedAt = System.currentTimeMillis();
 
+        Pacer pacer = new Pacer(staggerMs);
         List<Future<?>> futures = new ArrayList<>(tasks.size());
         for (Runnable task : tasks) {
-            futures.add(pool.submit(task));
+            futures.add(pool.submit(() -> {
+                pacer.await();
+                task.run();
+            }));
         }
 
         long deadline = startedAt + TimeUnit.MINUTES.toMillis(OVERALL_TIMEOUT_MINUTES);
@@ -79,5 +106,44 @@ public class RestoreExecutor {
     @PreDestroy
     public void shutdown() {
         pool.shutdownNow();
+    }
+
+    /**
+     * Hands out start times spaced at least {@code intervalMs} apart, ±25%.
+     *
+     * <p>Package-private and clock-injectable so the spacing can be asserted
+     * without a real 200-task restore.
+     */
+    static final class Pacer {
+        private static final double JITTER = 0.25;
+
+        private final long intervalMs;
+        private long nextStartAt = 0;
+
+        Pacer(long intervalMs) {
+            this.intervalMs = Math.max(0, intervalMs);
+        }
+
+        /** Blocks until this caller's turn. Returns immediately when unpaced. */
+        void await() {
+            if (intervalMs == 0) return;
+            long waitMs;
+            synchronized (this) {
+                long now = System.currentTimeMillis();
+                // max(now, nextStartAt): a pass that stalls (a slow task holding
+                // every thread) must not then fire its backlog instantly to
+                // "catch up" — that is the burst this exists to prevent.
+                long slot = Math.max(now, nextStartAt);
+                double spread = 1 + (Math.random() * 2 - 1) * JITTER;
+                nextStartAt = slot + Math.round(intervalMs * spread);
+                waitMs = slot - now;
+            }
+            if (waitMs <= 0) return;
+            try {
+                Thread.sleep(waitMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 }
