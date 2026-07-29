@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from "react";
-import { loginApi, logoutApi, permissionsApi, refreshApi, registerApi } from "../services/authService";
+import { loginApi, logoutApi, permissionsApi, refreshApi } from "../services/authService";
 import { closeWebSocket } from "../backendConnection/websocket";
 import { SESSION_EXPIRED_EVENT } from "../services/session";
 import { BotData, TOKEN } from "../types";
@@ -66,7 +66,6 @@ interface AuthContextType {
   /** Store a ready-made session (the Steam flow ends with a LoginResponse,
    *  not a username/password pair). Same storage as login(). */
   adoptSession: (result: import("../types").LoginApiResult) => void;
-  register: (userName: string, password: string, authCode: string) => Promise<AuthResult>;
   logout: () => void;
   /** Drop this browser's session WITHOUT calling the backend. For the case where
    *  the account no longer exists (self-deletion), so logout()'s revoke call
@@ -105,15 +104,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (logResult === null) return { success: false, error: "api" };
     adoptSession({ ...logResult, username: logResult.username ?? userName });
     return { success: true, error: "" };
-  };
-
-  const register = async (userName: string, password: string, authCode: string) => {
-    const regResult = await registerApi(userName, password, authCode);
-    // Say WHY it failed — "Registration Error" for a spent code sent people
-    // round the loop again, spending another code each time.
-    return regResult.ok
-      ? { success: true, error: "" }
-      : { success: false, error: regResult.error };
   };
 
   // Drop everything this browser holds. Split out from logout() because session
@@ -288,7 +278,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const canInvite = isSystemAdmin || permissions.includes(INVITE_PERMISSION);
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, restoring, token, user, permissions, canInvite, isSystemAdmin, isOwner, getBotsFromLogin, login, adoptSession, register, logout, clearLocalSession }}>
+    <AuthContext.Provider value={{ isAuthenticated, restoring, token, user, permissions, canInvite, isSystemAdmin, isOwner, getBotsFromLogin, login, adoptSession, logout, clearLocalSession }}>
       {children}
     </AuthContext.Provider>
   );

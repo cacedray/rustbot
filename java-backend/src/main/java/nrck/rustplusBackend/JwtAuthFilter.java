@@ -26,12 +26,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private UserDetailsService userDetailsService;
 
     /**
-     * Login and register only. A browser still holding an expired token has to be
-     * able to log in again — judging those two on a stale Authorization header
+     * Login and the Steam flow only. A browser still holding an expired token has
+     * to be able to log in again — judging those on a stale Authorization header
      * would 401 the very request that fixes it.
      *
      * <p>Deliberately NOT all of {@code /auth/**}: {@code /auth/logout} needs the
-     * filter to run so it knows whose sessions to revoke.
+     * filter to run so it knows whose sessions to revoke, and so do
+     * {@code /auth/me}, {@code /auth/refresh} and {@code /auth/permissions}.
      */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -41,7 +42,6 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         // very requests that establish the new session. /auth/me is NOT here:
         // it exists to turn a bearer token into a session, so it needs the filter.
         return path.startsWith("/auth/login")
-                || path.startsWith("/auth/register")
                 || path.startsWith("/auth/steam");
     }
 

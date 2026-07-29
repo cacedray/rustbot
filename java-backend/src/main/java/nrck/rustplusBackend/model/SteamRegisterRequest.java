@@ -18,7 +18,8 @@ public class SteamRegisterRequest {
     @NotBlank(message = "Registration ticket is required.")
     String ticket;
 
-    // Same constraints as password registration (RegisterRequest) — one rulebook.
+    // The username rulebook, and since password registration was retired the ONLY
+    // copy of it — this is the one place a new account's name is validated.
     @NotBlank(message = "Username is required.")
     @Size(min = 3, max = 32, message = "Username must be between 3 and 32 characters.")
     @Pattern(regexp = "^[A-Za-z0-9_-]+$",

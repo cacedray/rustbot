@@ -161,34 +161,7 @@ export const steamLinkApi = async (
   }
 };
 
-export type RegisterResult = { ok: true } | { ok: false; error: string };
-
-// /auth/register answers in PLAIN TEXT ("User registered successfully"), not
-// JSON. This used to res.json() it, which threw on every SUCCESSFUL signup and
-// was caught as a failure — so the account was created, the form said
-// "Registration Error", and the retry hit 401 because the one-time code had
-// already been spent. Read the body as text and let the status decide.
-export const registerApi = async (
-  username: string,
-  password: string,
-  oneTimeToken: string,
-): Promise<RegisterResult> => {
-  try {
-    const res = await fetch(`${BASE_URL}/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password, oneTimeToken }),
-    });
-
-    if (res.ok) return { ok: true };
-
-    const body = (await res.text().catch(() => "")).trim();
-    if (res.status === 401) {
-      return { ok: false, error: "That invite code is invalid, expired, or already used." };
-    }
-    return { ok: false, error: body || `Registration failed (${res.status}).` };
-  } catch (err) {
-    console.error("Register failed:", err);
-    return { ok: false, error: "Could not reach the server." };
-  }
-};
+// registerApi is gone with POST /auth/register — sign-up is steamRegisterApi
+// only, so every new account carries a Steam identity. Nothing in the SPA had
+// called this since the Steam login shipped; the Login page's "Create account"
+// path goes through the Steam flow.

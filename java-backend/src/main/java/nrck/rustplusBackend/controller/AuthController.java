@@ -3,20 +3,14 @@ package nrck.rustplusBackend.controller;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import nrck.rustplusBackend.JwtService;
-import nrck.rustplusBackend.ReservedUsernames;
 import nrck.rustplusBackend.alert.Alert;
 import nrck.rustplusBackend.observability.ClientIp;
 import nrck.rustplusBackend.observability.EventLog;
 import nrck.rustplusBackend.model.LoginRequest;
 import nrck.rustplusBackend.model.LoginResponse;
-import nrck.rustplusBackend.model.RegisterRequest;
-import nrck.rustplusBackend.model.User;
-import nrck.rustplusBackend.repo.UserRepository;
 import nrck.rustplusBackend.service.LoginAttemptService;
-import nrck.rustplusBackend.service.RegisterTokenService;
 import nrck.rustplusBackend.service.RustPlusService;
 import nrck.rustplusBackend.service.SessionService;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -27,7 +21,6 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.ArrayList;
 import java.util.Map;
 
 @RestController
@@ -37,72 +30,36 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final UserDetailsService userDetailsService;
     private final JwtService jwtService;
-    private final UserRepository userRepository;
-    private final RegisterTokenService registerTokenService;
     private final RustPlusService rustPlusService;
     private final LoginAttemptService loginAttemptService;
     private final SessionService sessionService;
     private final EventLog events;
 
-    public AuthController(PasswordEncoder passwordEncoder, UserDetailsService userDetailsService, JwtService jwtService, UserRepository userRepository, RegisterTokenService registerTokenService, RustPlusService rustPlusService, LoginAttemptService loginAttemptService, SessionService sessionService, EventLog events) {
+    public AuthController(PasswordEncoder passwordEncoder, UserDetailsService userDetailsService, JwtService jwtService, RustPlusService rustPlusService, LoginAttemptService loginAttemptService, SessionService sessionService, EventLog events) {
         this.sessionService = sessionService;
         this.events = events;
         this.passwordEncoder = passwordEncoder;
         this.userDetailsService = userDetailsService;
         this.jwtService = jwtService;
-        this.userRepository = userRepository;
-        this.registerTokenService = registerTokenService;
         this.rustPlusService = rustPlusService;
         this.loginAttemptService = loginAttemptService;
     }
 
-    @PostMapping("/register")
-    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request,
-                                      HttpServletRequest http) throws Exception {
-        String ip = ClientIp.of(http);
-        if (!registerTokenService.isValid(request.getOneTimeToken())) {
-            // Worth a line even though it is usually a typo: while registration is
-            // invite-gated, a run of these from one address is somebody guessing
-            // invite codes, and that is the only signal that would show it.
-            events.event("auth.register.rejected")
-                    .with("reason", "invalid_invite")
-                    .with("user", request.getUsername())
-                    .with("ip", ip)
-                    .warn();
-            return new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
-        }
-        // Checked before the taken-username check so a reserved name reads as
-        // reserved rather than as "someone got there first".
-        if (ReservedUsernames.isReserved(request.getUsername())) {
-            return ResponseEntity.badRequest().body("That username is reserved. Please pick another.");
-        }
-        if (userRepository.existsByUsername(request.getUsername())) {
-            return ResponseEntity.badRequest().body("Username already in use");
-        }
-
-        User user = new User();
-        user.setUsername(request.getUsername());
-        user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setGrantedAuthorities(new ArrayList<>());
-
-        try {
-            userRepository.save(user);
-        } catch (DuplicateKeyException e) {
-            // The unique index on username caught what the existsByUsername check
-            // above cannot: two simultaneous registrations of the same name. The
-            // loser gets the same answer as if it had simply been taken first —
-            // and crucially the invite code is NOT spent, so they can retry.
-            return ResponseEntity.badRequest().body("Username already in use");
-        }
-        // Spend the code only now that the account exists — see isValid.
-        registerTokenService.markUsed(request.getOneTimeToken());
-        events.event("auth.register.ok")
-                .with("user", user.getUsername())
-                .with("ip", ip)
-                .with("method", "password")
-                .info();
-        return ResponseEntity.ok("User registered successfully");
-    }
+    // POST /auth/register is gone. It was the second way to create an account —
+    // username + password + invite code — and every account it made had no
+    // steamId, which is precisely what the Steam login exists to guarantee: an
+    // identity Facepunch verified, not a name someone typed. Two paths to the
+    // same thing also meant two places an invite code could be spent and two
+    // sets of rules to keep in step.
+    //
+    // Sign-up is now /auth/steam/register only. Password LOGIN stays: the
+    // node-bot's `server` account authenticates with one, and the accounts that
+    // predate Steam still need a way in until they link (/auth/steam/link).
+    //
+    // Consequence worth knowing: there is no longer any way to create an
+    // account without Steam. StartupBootstrap still creates the service account
+    // from SERVICE_ACCOUNT_PASSWORD, so the bot is unaffected, but if Steam
+    // OpenID is down then nobody can sign up at all.
 
     /**
      * Note on what is logged here. The response to the caller stays deliberately

@@ -15,8 +15,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Brute-force brake for the credential endpoints: max {@value #MAX_PER_WINDOW}
- * requests per client IP per minute on /auth/login and /auth/register, answered
- * with 429 beyond that. Fixed-window in-memory counters — good enough for a
+ * requests per client IP per minute on /auth/login and the Steam sign-up
+ * endpoints, answered with 429 beyond that. Fixed-window in-memory counters —
+ * good enough for a
  * single backend instance; replace with something shared if the backend ever
  * scales out.
  *
@@ -61,7 +62,6 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // /register spends invite-code guesses, /link checks passwords.
         // /auth/steam/login is a cheap local redirect and stays unthrottled.
         return !(path.startsWith("/auth/login")
-                || path.startsWith("/auth/register")
                 || path.startsWith("/auth/steam/callback")
                 || path.startsWith("/auth/steam/register")
                 || path.startsWith("/auth/steam/link"));
