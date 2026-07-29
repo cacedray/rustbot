@@ -426,25 +426,35 @@ async function ensureRoles(guildId, existing, botTopPosition) {
  * permission check that compares hierarchy — so tied roles cannot be assigned
  * by the bot, and a Moderator cannot time out someone holding Beta Tester.
  */
-async function orderRoles(guildId, roleIds, botTop, ceilings = []) {
+async function orderRoles(guildId, roleIds, botTop, helperRoleIds = []) {
 	const names = LAYOUT.roles.map((r) => r.name).filter((n) => roleIds[n]);
-	// Strictly below every role that has to outrank these, not just the setup
-	// bot's. The community bot's managed role is the other one: it hands out Beta
-	// Tester on approval, and a bot can never assign a role at or above its own.
-	// Packing the human roles into the top slots without accounting for it would
-	// push it down and break that grant silently — approval would still send the
-	// link and only the role would fail.
-	const ceiling = Math.min(botTop, ...ceilings.filter((p) => Number.isInteger(p)));
-	const top = ceiling - 1; // a tie is not enough: ties resolve by id, not intent
-	if (top < names.length) {
+	const helpers = helperRoleIds.filter(Boolean);
+
+	// One layout, top to bottom: the setup bot, then any OTHER bot role that has
+	// to outrank the humans, then the humans, then @everyone at 0.
+	//
+	// The community bot is the "other bot role". It hands out Beta Tester on
+	// approval and a bot can never assign a role at or above its own, so its
+	// position is assigned here rather than left wherever Discord happened to put
+	// it. Leaving it out was not merely untidy: the humans would be packed into
+	// the top slots, pushing that role below Beta Tester and breaking the grant in
+	// the quietest possible way, since approval would still send the invite link
+	// and only the role would fail.
+	let next = botTop - 1; // strictly below the bot: a tie resolves by id, not intent
+	const payload = [];
+	for (const id of helpers) payload.push({ id, position: next-- });
+
+	// next is now the highest slot left for the human roles, which need to run
+	// down to position 1 with @everyone keeping 0.
+	if (next < names.length) {
 		throw new Error(
-			`only ${Math.max(0, top)} position(s) are free below the roles that must ` +
-			`outrank them (lowest is at ${ceiling}), but there are ${names.length} ` +
-			`roles to place — drag the setup bot's role to the TOP of ` +
-			`Server Settings -> Roles and re-run`,
+			`${names.length} roles to place but only ${Math.max(0, next)} position(s) ` +
+			`free below the ${helpers.length + 1} bot role(s) above them — drag the ` +
+			`setup bot's role to the TOP of Server Settings -> Roles and re-run`,
 		);
 	}
-	const payload = names.map((name, i) => ({ id: roleIds[name], position: top - i }));
+	for (const name of names) payload.push({ id: roleIds[name], position: next-- });
+
 	await req("PATCH", `/guilds/${guildId}/roles`, payload);
 }
 
@@ -905,8 +915,8 @@ async function main() {
 			const community = after.find(
 				(r) => r.managed && r.name.toLowerCase() === COMMUNITY_BOT_ROLE.toLowerCase(),
 			);
-			await optional("hierarchy ordered below the roles that must outrank it", () =>
-				orderRoles(guildId, roleIds, myTop, [community ? community.position : null]));
+			await optional("hierarchy ordered: bots on top, then the human roles", () =>
+				orderRoles(guildId, roleIds, myTop, [community ? community.id : null]));
 			await optional("Owner role held by the guild owner", () =>
 				assignOwnerRole(guildId, guild.owner_id, roleIds["Owner"]));
 		}

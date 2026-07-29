@@ -1,6 +1,5 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import Landing from './pages/Landing';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Docs from './pages/Docs';
@@ -24,9 +23,17 @@ const App: React.FC = () => {
       <ErrorBoundary>
       <Router>
         <Routes>
-          {/* Public front door. "/" used to bounce straight to /login, which
-              meant the only thing a stranger could see was a sign-in box. */}
-          <Route path="/" element={<Landing />} />
+          {/* "/" bounces to /login, and /login sends an already-signed-in
+              visitor on to /dashboard.
+
+              The landing page is DELIBERATELY NOT ROUTED. pages/Landing.tsx and
+              everything under pages/landing/ are finished enough to look done
+              and not finished enough to ship, so the code stays in the tree
+              (still typechecked by `tsc -b`, so it cannot rot) while nothing
+              reaches it. Nothing imports it, so the bundler drops it and
+              landing.css along with it — there is no hidden URL that serves it.
+              Restoring it is this one route. */}
+          <Route path="/" element={<Navigate to="/login" replace />} />
           <Route path="/login" element={<Login />} />
           <Route
             path="/dashboard"
