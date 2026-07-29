@@ -318,7 +318,7 @@ class BetaAccess {
 				`${link}\n\n` +
 				"It works once and expires in 24 hours. Open it, sign in through Steam, " +
 				"pick a username, and that's it.\n\n" +
-				"If u got troubles following the steps, ask in #support.",
+				"If you have trouble following the steps, ask in #support.",
 		);
 
 		if (!sent) {
