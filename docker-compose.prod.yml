@@ -168,7 +168,10 @@ services:
       BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
       BACKEND_USERNAME: server
       BACKEND_PASSWORD: ${BACKEND_PASSWORD}
-      DISCORD_TOKEN: ${DISCORD_TOKEN}
+      # Discord runs in its own container now. This process only PUSHES to it
+      # (mirrored team chat, the 60s status panel) — see discord/bridgeClient.js.
+      # Unset = game-only, exactly like the old missing-DISCORD_TOKEN path.
+      DISCORD_BRIDGE_URL: http://rustplusmgr:2277
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
       DISCORD_BOT_ID: ${DISCORD_BOT_ID}
       # All BattleMetrics traffic goes through the gateway — node-bot no longer
@@ -264,6 +267,46 @@ services:
       - backend
     ports:
       - "5173:5173"
+
+  # The Discord gateway, split out of node-bot 2026-07-29.
+  #
+  # A discord.js client is a singleton per token in a way nothing else here is:
+  # two clients on one token handle every message TWICE (a doubled `!t door` is a
+  # real toggle-toggle) and both call the global application-command set. Inside
+  # node-bot that made the gateway hostage to the bot runtime — every redeploy and
+  # every fatal exception tore it down, re-registered the slash commands and lost
+  # the pinned status-panel cache.
+  #
+  # Same image as `app`, different entrypoint, so CI keeps building four images
+  # and there is no fifth to publish.
+  discord:
+    build:
+      context: ./node-bot
+      dockerfile: dockerfile
+    container_name: rustplusmgr
+    command: ["node", "./discord/index.js"]
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 256m
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:2277/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    environment:
+      # Explicit heap, same rule as the backend and the gateway: an inferred one
+      # is what a container silently gets a different value for.
+      NODE_OPTIONS: --max-old-space-size=160
+      DISCORD_TOKEN: ${DISCORD_TOKEN}
+      # Reaches the connector's control surface for everything it needs to know;
+      # it holds no bot state of its own.
+      BOT_REST_URL: http://rustplusapp:2266
+      BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
+      DISCORD_BRIDGE_PORT: "2277"
+    depends_on:
+      - app
 
 volumes:
   # Reuse the existing volume from the old stack so its data is retained as a

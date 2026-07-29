@@ -48,10 +48,13 @@ class DiscordBot {
 	// dispatch it against the bot bound to this channel. The result posts back through
 	// the existing team-chat → Discord mirror, so we just ack the interaction.
 	listenToInteractions() {
-		this.client.on("interactionCreate", (interaction) => {
+		this.client.on("interactionCreate", async (interaction) => {
 			if (!interaction.isChatInputCommand()) return;
 
-			const bot = this.botManager.getBotByChannel(interaction.channelId);
+			// await: the manager is remote since the Discord split, so this is a
+			// promise now. Without it every channel would look bound (a promise is
+			// truthy) and every slash command would dispatch into nowhere.
+			const bot = await this.botManager.getBotByChannel(interaction.channelId);
 			if (!bot) {
 				interaction
 					.reply({

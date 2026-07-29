@@ -393,15 +393,14 @@ class BotManager {
 				initialized: feed.initialized,
 			})),
 			fcmConnections: Object.keys(this.fcmConnections).length,
-			discord: {
-				enabled: !!this.discord,
-				ready: !!(
-					this.discord &&
-					this.discord.client &&
-					typeof this.discord.client.isReady === "function" &&
-					this.discord.client.isReady()
-				),
-			},
+			// Since the Discord split this.discord is the BRIDGE client, which
+			// reports its own reachability (there is no discord.js Client in this
+			// process to ask isReady()). Shape unchanged, so /admin/runtime and the
+			// admin panel render exactly as before.
+			discord:
+				this.discord && typeof this.discord.status === "function"
+					? this.discord.status()
+					: { enabled: false, ready: false },
 		};
 	}
 

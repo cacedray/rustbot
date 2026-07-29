@@ -9,6 +9,7 @@ const {
 
 const addServerRoute = require("./routes/bots");
 const addUserRoute = require("./routes/user");
+const addDiscordRoute = require("./routes/discord");
 
 const username = process.env.BACKEND_USERNAME;
 const password = process.env.BACKEND_PASSWORD;
@@ -93,6 +94,9 @@ class RestHandler {
 
 		this.app.use("/bots", addServerRoute(this.botManager));
 		this.app.use("/user", addUserRoute(this.botManager));
+		// The Discord bridge container's side of the split — behind the same
+		// control-key gate as everything else on this port.
+		this.app.use("/discord", addDiscordRoute(this.botManager));
 		// Runtime snapshot for the admin panel (proxied by the backend's /admin/runtime).
 		this.app.get("/stats", (req, res) => {
 			try {

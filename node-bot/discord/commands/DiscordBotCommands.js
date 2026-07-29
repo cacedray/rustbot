@@ -1,3 +1,10 @@
+// `log` was used in two catch blocks below without ever being required. Both sit
+// inside .catch handlers, so a send failure threw ReferenceError from within the
+// rejection path — and unhandled rejections are fatal in this process. It never
+// fired only because those sends do not normally fail.
+const { makeLog } = require("../../util/log.js");
+const log = makeLog("discord").child("commands");
+
 class DiscordBotCommands {
 	constructor(client, botManager) {
 		this.client = client;
@@ -83,10 +90,12 @@ class DiscordBotCommands {
 			});
 	}
 
-	bind(message, servername) {
+	async bind(message, servername) {
 		// One server per channel. If this channel already mirrors a server,
 		// don't silently steal it — offer the two ways out instead.
-		const current = this.botManager.getBotByChannel(message.channelId);
+		// await: remote since the Discord split; an un-awaited promise is truthy,
+		// which would make EVERY channel look already-linked.
+		const current = await this.botManager.getBotByChannel(message.channelId);
 		if (current) {
 			this.sendMessage(
 				`This channel is already linked to "${current.serverName}".\n` +
@@ -106,7 +115,7 @@ class DiscordBotCommands {
 	resolveAndBind(message, servername, isSwitch) {
 		this.botManager.rest
 			.getBotIdByServerNameAndDiscordId(servername, message.author.id)
-			.then((botId) => {
+			.then(async (botId) => {
 				// Backend returns 200 with an empty body when your account is paired
 				// but owns no server by that name — distinguish that from a real bind.
 				if (!botId) {
@@ -116,7 +125,10 @@ class DiscordBotCommands {
 					);
 					return;
 				}
-				if (!this.botManager.bindChannelToBot(botId, message.channelId)) {
+				// await for the same reason as above: this returns a promise now,
+				// and `if (!promise)` is never true — every bind would report
+				// success even for a stopped bot.
+				if (!(await this.botManager.bindChannelToBot(botId, message.channelId))) {
 					this.sendMessage(
 						`"${servername}" isn't running right now — start the bot, then try again.`,
 						message,

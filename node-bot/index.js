@@ -1,15 +1,19 @@
-// First require, before anything logs: the admin console viewer's tail starts
-// at line one of the process, not at whatever point the wiring got to.
+// dotenv FIRST. It used to be loaded as a side effect of requiring
+// discord/DiscordBot.js — the only .config() call in the repo — so removing
+// Discord from this process silently stopped .env from loading at all.
+require("dotenv").config();
+
+// Then, before anything logs: the admin console viewer's tail starts at line one
+// of the process, not at whatever point the wiring got to.
 require("./util/consoleBuffer.js").install();
 
 const FCMListener = require("./fcm/FCMListener.js");
 const BotManager = require("./gm/BotManager.js");
 const RestHandler = require("./rest/RestHandler.js");
 const StatusSocket = require("./wss/StatusSocket.js");
+const BridgeClient = require("./discord/bridgeClient.js");
 const { makeLog } = require("./util/log.js");
-
-const { Client, GatewayIntentBits } = require("discord.js");
-const DiscordBot = require("./discord/DiscordBot.js");
+const { requireControlKey } = require("./util/controlKey.js");
 
 const log = makeLog("app");
 
@@ -21,22 +25,18 @@ const rest = new RestHandler(botManager);
 const wss = new StatusSocket(botManager);
 const fcm = new FCMListener(botManager);
 
-// Discord is optional: without a token (e.g. the test stack, which must never
-// share prod's token — two clients would double-handle every message) the bot
-// runs game-only and BotManager's discord hooks no-op.
-if (process.env.DISCORD_TOKEN) {
-	const client = new Client({
-		intents: [
-			GatewayIntentBits.Guilds,
-			GatewayIntentBits.GuildMessages,
-			GatewayIntentBits.MessageContent,
-		],
-	});
-	const bot = new DiscordBot(client, process.env.DISCORD_TOKEN, botManager);
-	bot.startup();
-} else {
-	log.info("Discord disabled: no DISCORD_TOKEN set");
-}
+// Discord runs in its own container now (discord/index.js). This process only
+// PUSHES to it — mirrored team chat and the 60s status panel — over the same
+// control key the backend uses. Still optional: with no DISCORD_BRIDGE_URL the
+// client no-ops exactly as the old missing-token path did, which is what keeps
+// a game-only stack unchanged.
+const bridge = new BridgeClient(process.env.DISCORD_BRIDGE_URL, requireControlKey());
+botManager.setDiscord(bridge);
+log.info(
+	bridge.enabled
+		? `Discord bridge at ${process.env.DISCORD_BRIDGE_URL}`
+		: "Discord disabled: no DISCORD_BRIDGE_URL set",
+);
 
 process.on("unhandledRejection", (reason) => {
 	// Log the actual reason — "typeof reason" hid a fleet of real errors (e.g. sends
