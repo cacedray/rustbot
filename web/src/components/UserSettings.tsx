@@ -3,6 +3,7 @@ import { useBots } from "../context/BotsContext";
 import { useAuth } from "../context/AuthContext";
 import { generateRegistrationToken, generatePairingToken, linkRustPlus, deleteOwnAccount } from "../services/botservices";
 import Switch from "./Switch";
+import { inviteLink } from "../services/invite";
 import { copyText } from "../utils/clipboard";
 
 type SavedConfig = { deviceTail: string | null };
@@ -253,23 +254,25 @@ const UserSettings: React.FC = () => {
                             <section className="settings-card">
                                 <h3>Invite codes</h3>
                                 <div className="cred-sub">
-                                    Sign-ups are invite-only. Each code admits one account and
+                                    Sign-ups are invite-only. Each link admits one account and
                                     expires in 24 hours.
                                 </div>
                                 <button className="primary-btn" onClick={handleGenerateToken}>
-                                    Generate invite code
+                                    Generate invite link
                                 </button>
                                 {regToken && (
                                     <div
                                         className="token-box"
                                         title="Click to copy"
-                                        onClick={async () => setRegCopied(await copyText(regToken))}
+                                        onClick={async () =>
+                                            setRegCopied(await copyText(inviteLink(regToken)))
+                                        }
                                     >
-                                        <code>{regToken}</code>
+                                        <code>{inviteLink(regToken)}</code>
                                         <span className="token-hint">
                                             {regCopied
                                                 ? "Copied to clipboard ✓"
-                                                : "Give it to the new user for Create account, click to copy."}
+                                                : "Send this to the new user, click to copy. The code travels in the link, so all they do is sign in through Steam."}
                                         </span>
                                     </div>
                                 )}

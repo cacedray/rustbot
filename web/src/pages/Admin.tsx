@@ -16,6 +16,7 @@ import {
 } from "../services/adminService";
 import RateChip from "../components/RateChip";
 import { generateRegistrationToken } from "../services/botservices";
+import { inviteLink } from "../services/invite";
 import { copyText } from "../utils/clipboard";
 
 const POLL_MS = 10000;
@@ -164,12 +165,17 @@ const Admin = () => {
 
   // copyText handles the plain-http case (LAN test stack) where
   // navigator.clipboard doesn't exist — and the hint SAYS whether it worked.
+  //
+  // What lands on the clipboard is the LINK, not the bare code: it carries the
+  // code through the Steam round trip, so the invited person never has to find
+  // the right box to paste into. The chip still shows the code, because that is
+  // the thing that identifies this invite in the audit log.
   const copyAuthCode = async () => {
     if (!authCode) return;
-    setCodeCopied(await copyText(authCode));
+    setCodeCopied(await copyText(inviteLink(authCode)));
   };
 
-  const codeCopyHint = "click the code to copy · one use, expires in 24h";
+  const codeCopyHint = "click to copy the invite LINK · one use, expires in 24h";
 
   // Grant or revoke a role, then re-read the overview so the row shows what the
   // server actually stored rather than what we optimistically assumed.
@@ -545,7 +551,7 @@ const Admin = () => {
                   ? codeCopied
                     ? "copied to clipboard ✓"
                     : codeCopyHint
-                  : codeError || "for Create account on the login page, invite only"}
+                  : codeError || "mints a one-use sign-up link, invite only"}
               </span>
             </div>
           </div>

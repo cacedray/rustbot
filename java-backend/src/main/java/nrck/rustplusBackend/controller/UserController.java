@@ -25,15 +25,29 @@ public class UserController {
         this.events = events;
     }
 
+    /**
+     * Mint a one-time invite code.
+     *
+     * @param subject who the code is being minted FOR, when the caller knows.
+     *                Optional and free-form. It exists because the community
+     *                Discord bot mints on somebody else's behalf: it
+     *                authenticates as the shared service account, so {@code actor}
+     *                alone would record every approved beta request as the same
+     *                anonymous machine. {@link EventLog} sanitises it, so a
+     *                Discord display name cannot forge a log line.
+     */
     @GetMapping("/genToken")
-    public ResponseEntity<String> genToken(Authentication authentication) {
+    public ResponseEntity<String> genToken(Authentication authentication,
+                                           @RequestParam(name = "for", required = false) String subject) {
         ResponseEntity<String> response = userService.generateRegistrationToken(authentication);
         // An invite code IS the registration gate while sign-ups are closed, so who
         // minted one and when is the audit trail for "where did this account come
         // from". The code itself is deliberately not logged - it is a credential,
         // and this whole pass has been about keeping those out of the log.
         if (response.getStatusCode().is2xxSuccessful()) {
-            events.event("invite.minted").with("actor", authentication.getName()).info();
+            EventLog.Event event = events.event("invite.minted").with("actor", authentication.getName());
+            if (subject != null && !subject.isBlank()) event.with("subject", subject);
+            event.info();
         }
         return response;
     }
