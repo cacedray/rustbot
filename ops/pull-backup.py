@@ -23,16 +23,34 @@ The archive contains every user's Rust+ credentials IN PLAINTEXT. Wherever this 
 is as sensitive as the database itself.
 
 Usage:
-    python ops/pull-backup.py                        # prod stack
-    python ops/pull-backup.py --stack test           # test stack
+    python ops/pull-backup.py                        # PROD (the cloud VPS)
+    python ops/pull-backup.py --stack dev            # the home box
     python ops/pull-backup.py --out D:/backups
 
-Environment (all optional, defaults suit the current home server):
-    RUSTBOT_SSH_HOST / RUSTBOT_SSH_PORT / RUSTBOT_SSH_USER / RUSTBOT_SSH_KEY
+Environment:
     RUSTBOT_BACKUP_DIR      where archives land locally
+    RUSTBOT_SSH_HOST / RUSTBOT_SSH_PORT / RUSTBOT_SSH_USER / RUSTBOT_SSH_KEY
+        Override the target. Requires --force, because overriding the host is
+        exactly how this script spent weeks dumping the wrong machine (below).
+
+WHICH MACHINE — read this before trusting an old archive
+--------------------------------------------------------
+Until 2026-07-29 the SSH target was NOT part of the stack definition. It came
+from environment defaults pointing at the home box, while `--stack prod` only
+selected a container name and a directory — and those are IDENTICAL on both
+machines. So `python ops/pull-backup.py` connected to the home box, dumped the
+DEV database, and wrote it out as `rustplus-prod-<stamp>.tar.gz`. Nothing in the
+archive recorded where it came from, so the file was indistinguishable from a
+real prod backup. Every `rustplus-prod-*` archive from before that date is a
+DEV dump. It mattered little only because the two databases were near-identical
+copies; the moment testers create data it is silently wrong.
+
+The target now lives in the stack table, and every archive carries a
+`source.json` naming the host, peer IP and container it actually came from.
 """
 import argparse
 import hashlib
+import json
 import os
 import sys
 
@@ -41,10 +59,33 @@ try:
 except ImportError:                                     # pragma: no cover
     sys.exit("paramiko is required:  pip install paramiko")
 
+# A stack is a MACHINE plus what to dump on it. The host belongs here and not in
+# an environment default: container names and directories are identical on both
+# boxes, so the target is the only thing that distinguishes them, and leaving it
+# outside is what let `--stack prod` dump dev.
+#
+# The `test` stack is gone — its containers and network were removed 2026-07-28.
+# An entry for a stack that does not exist is not harmless: it would dump nothing
+# and still produce a plausibly-named archive.
 STACKS = {
-    # stack name -> (mongo container, stack directory on the server, feed_state volume)
-    "prod": ("mongodb", "/opt/stack/rustplus-mono", "rustplus-mono_feed_state"),
-    "test": ("test-mongodb", "/opt/stack/rustplus-test", "rustplus-test_feed_state"),
+    "prod": {
+        "host": "203.0.113.20",          # the netcup VPS — THIS is production
+        "port": 22,
+        "user": "rustbot",
+        "key": "~/.ssh/rustbot-cloud",
+        "container": "mongodb",
+        "dir": "/opt/stack/rustplus-mono",
+        "volume": "rustplus-mono_feed_state",
+    },
+    "dev": {
+        "host": "home",                    # the old prod box, demoted 2026-07-28
+        "port": 22,
+        "user": "rustbot",
+        "key": "~/.ssh/homeserver",
+        "container": "mongodb",
+        "dir": "/opt/stack/rustplus-mono",
+        "volume": "rustplus-mono_feed_state",
+    },
 }
 
 MIN_ARCHIVE_BYTES = 4096        # anything smaller is a failed dump wearing a filename
@@ -58,20 +99,33 @@ def main() -> int:
         "RUSTBOT_BACKUP_DIR", os.path.expanduser("~/rustplus-backups")))
     ap.add_argument("--keep-remote", action="store_true",
                     help="leave the tar on the server as well (default: removed)")
+    ap.add_argument("--force", action="store_true",
+                    help="allow RUSTBOT_SSH_* to point somewhere other than the stack's own host")
     args = ap.parse_args()
 
-    container, stack_dir, feed_volume = STACKS[args.stack]
+    stack = STACKS[args.stack]
+    container, stack_dir, feed_volume = stack["container"], stack["dir"], stack["volume"]
+
+    host = os.environ.get("RUSTBOT_SSH_HOST", stack["host"])
+    port = int(os.environ.get("RUSTBOT_SSH_PORT", stack["port"]))
+    user = os.environ.get("RUSTBOT_SSH_USER", stack["user"])
+    key = os.path.expanduser(os.environ.get("RUSTBOT_SSH_KEY", stack["key"]))
+
+    # The environment may still override the target, but never quietly. Pointing
+    # `--stack prod` at another machine is the exact mistake that produced weeks
+    # of dev databases wearing prod filenames.
+    if host != stack["host"] and not args.force:
+        raise SystemExit(
+            f"RUSTBOT_SSH_HOST={host} but stack '{args.stack}' lives on {stack['host']}.\n"
+            f"That mismatch is how this script used to dump the wrong machine under the\n"
+            f"right filename. Re-run with --force if you genuinely mean it.")
 
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    client.connect(
-        os.environ.get("RUSTBOT_SSH_HOST", "home"),
-        port=int(os.environ.get("RUSTBOT_SSH_PORT", "22")),
-        username=os.environ.get("RUSTBOT_SSH_USER", "rustbot"),
-        key_filename=os.path.expanduser(
-            os.environ.get("RUSTBOT_SSH_KEY", "~/.ssh/homeserver")),
-        look_for_keys=False, allow_agent=False, timeout=20,
-    )
+    client.connect(host, port=port, username=user, key_filename=key,
+                   look_for_keys=False, allow_agent=False, timeout=20)
+    peer_ip = client.get_transport().getpeername()[0]
+    print(f"== {args.stack}: {user}@{host}:{port} (peer {peer_ip})")
 
     def run(cmd: str, timeout: int = 900, check: bool = True) -> str:
         _, out_f, err_f = client.exec_command(cmd, timeout=timeout)
@@ -89,6 +143,13 @@ def main() -> int:
     work = f"/tmp/rustbot-backup-{args.stack}-{stamp}"
     name = f"rustplus-{args.stack}-{stamp}"
     print(f"== {args.stack} @ {stamp}")
+
+    # Refuse to dump a machine that is not running the stack it claims to be.
+    # Cheap, and it catches a wrong host that somehow got past the check above.
+    if not run(f"docker inspect -f ok {container} 2>/dev/null || true", check=False):
+        raise SystemExit(
+            f"no container named '{container}' on {host} — this is not the "
+            f"'{args.stack}' stack. Refusing to write an archive that would claim it is.")
 
     run(f"rm -rf {work} && mkdir -p {work}/mongo {work}/env {work}/volumes")
 
@@ -138,13 +199,41 @@ def main() -> int:
     run(f"cp -a {stack_dir}/.env {work}/env/{args.stack}.env")
     run(f"for f in {stack_dir}/.env.bak-*; do [ -e \"$f\" ] && "
         f"cp -a \"$f\" {work}/env/{args.stack}.$(basename $f); done", check=False)
-    run(f"cd {stack_dir} && git rev-parse HEAD > {work}/deployed-commit.txt && "
-        f"git status --porcelain >> {work}/deployed-commit.txt")
+    # check=False: the cloud box deploys published images and holds NO git
+    # checkout, so this fails there by design. It used to be fatal, which means
+    # the prod path would have aborted here — after a perfectly good dump — the
+    # first time anyone pointed this script at the machine it was written for.
+    # Falls back to the image tags, which is the equivalent answer for a
+    # pull-based deploy.
+    run(f"cd {stack_dir} && git rev-parse HEAD > {work}/deployed-commit.txt 2>/dev/null && "
+        f"git status --porcelain >> {work}/deployed-commit.txt "
+        f"|| docker ps --format '{{{{.Image}}}}' | sort -u > {work}/deployed-commit.txt",
+        check=False)
     run(f"docker ps --format '{{{{.Names}}}}\t{{{{.Image}}}}\t{{{{.Status}}}}' "
         f"> {work}/containers.txt")
     run(f"docker run --rm -v {feed_volume}:/data -v {work}/volumes:/out alpine "
         f"tar czf /out/feed_state.tar.gz -C /data . 2>/dev/null || true",
         timeout=300, check=False)
+
+    # --- 3b. provenance ------------------------------------------------------
+    # So an archive can always answer "which machine did this come from" on its
+    # own. The old ones cannot, which is why every pre-2026-07-29 rustplus-prod-*
+    # file has to be assumed to be a dev dump rather than checked.
+    remote_host = run("hostname", check=False)
+    source = {
+        "stack": args.stack,
+        "ssh": f"{user}@{host}:{port}",
+        "peer_ip": peer_ip,
+        "remote_hostname": remote_host,
+        "container": container,
+        "stack_dir": stack_dir,
+        "feed_volume": feed_volume,
+        "taken_utc": stamp,
+        "forced_host_override": host != stack["host"],
+    }
+    with sftp.open(f"{work}/source.json", "w") as fh:
+        fh.write(json.dumps(source, indent=2) + "\n")
+    print(f"== source: {remote_host} ({peer_ip}), container {container}")
 
     # --- 4. pack, checksum, transfer ----------------------------------------
     print("== packing")
