@@ -285,6 +285,16 @@ def main() -> int:
     with open(os.path.join(args.out, f"{name}.sha256"), "w") as fh:
         fh.write(f"{remote_sha}  {name}.tar.gz\n")
 
+    # 600 on the archive itself, not just the directory it sits in. The remote
+    # copy is already chmod 600; the local one held every user's Rust+
+    # credentials at the umask default, protected only by the parent directory's
+    # mode. That is one `chmod` on a parent away from being world-readable, and
+    # on a scheduled job nobody would notice.
+    try:
+        os.chmod(local_tar, 0o600)
+    except OSError:
+        pass          # Windows has no meaningful mode here; not worth failing over
+
     run(f"rm -rf {work}" + ("" if args.keep_remote else f" {remote_tar}"))
     client.close()
 
