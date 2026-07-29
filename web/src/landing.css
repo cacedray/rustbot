@@ -23,7 +23,11 @@
   overflow-x: clip;
 }
 
+/* border-box, or width:100% plus the gutter makes every wrap two gutters wider
+   than its parent. On a phone that pushed the hero paragraph off the right
+   edge mid-word. */
 .lp-wrap {
+  box-sizing: border-box;
   width: 100%;
   max-width: var(--lp-max);
   margin: 0 auto;
@@ -178,22 +182,22 @@
 .lp-bar-signin:hover { color: var(--text-primary); }
 
 /* ---------- Hero ----------
-   The map IS the pitch, so it is a real map render with a real marker
-   layer over it, scrimmed left-to-right so the headline stays legible.
-   The map box is square and anchored right; it bleeds off the top and
-   bottom rather than being letterboxed. */
+   The map IS the pitch, so it is the live dashboard's own map view over a
+   frozen snapshot (landing/HeroMap.tsx), scrimmed left-to-right so the
+   headline stays legible. The map box is square and anchored right; it
+   bleeds off the top and bottom rather than being letterboxed. */
 
 .lp-hero {
   position: relative;
   border-bottom: 1px solid var(--border);
   overflow: hidden;
   isolation: isolate;
-  background: #10262f;
+  background: var(--bg-page);
 }
 
-/* The frame clips; the scene inside it stays SQUARE. Markers are positioned
-   in percentages of the scene, so they only line up with the island as long
-   as the scene never gets stretched — hence the two elements. */
+/* The frame clips; the scene inside it stays SQUARE. Marker positions are
+   percentages of the scene, so they only line up with the island as long as
+   the scene is never stretched, hence the two elements. */
 .lp-hero-map {
   position: absolute;
   top: 50%;
@@ -203,11 +207,33 @@
   transform: translateY(-50%);
   overflow: hidden;
   z-index: 0;
+  /* The render's own deep-ocean blue, so the box has no seam where the map
+     stops and the frame keeps going, and a soft left edge so the box itself
+     never draws a vertical line down the hero. */
+  background: #10262f;
+  mask-image: linear-gradient(90deg, transparent 0, #000 18%);
 }
 
+/* Markers are the live map's own .mm-* elements (App.css), which read three
+   scale vars the dashboard rewrites on every zoom step. Nothing zooms here,
+   so they are constants:
+     --marker-scale  team and events, constant screen size on the live map too
+     --zoom-scale    monuments and shops. The live map hands these 0.5 at fit
+                     zoom, because there you zoom in to read a monument name.
+                     A still frame has no zoom, so they are drawn full size.
+     --cluster-scale the counted shop stack, one notch up so the number reads. */
 .lp-map-scene {
   position: absolute;
-  inset: 0;
+  /* The frame is wider than the hero is tall, so the square scene is cropped
+     evenly top and bottom. That band is the one that holds every monument;
+     shifting it either way drops one off an edge. */
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  --marker-scale: 1;
+  --zoom-scale: 0.95;
+  --cluster-scale: 1.05;
 }
 
 .lp-map-scene img {
@@ -216,18 +242,22 @@
   height: 100%;
   object-fit: cover;
   user-select: none;
-}
-
-/* The playable square sits inset in the render; the grid tracks it. */
-.lp-grid {
-  position: absolute;
-  inset: 3.9%;
   pointer-events: none;
-  background-image:
-    repeating-linear-gradient(0deg, rgba(10, 18, 24, 0.3) 0 1px, transparent 1px 5%),
-    repeating-linear-gradient(90deg, rgba(10, 18, 24, 0.3) 0 1px, transparent 1px 5%);
 }
 
+/* The hero is a picture: nothing on it is clickable, and the dark ink of a
+   monument label needs a light lift to survive the scrim. */
+.lp-map-scene .mm {
+  pointer-events: none;
+}
+
+.lp-map-scene .mm-monument .mm-label {
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.55);
+}
+
+/* Opaque behind the headline, then off quickly: the map is the product, and a
+   scrim heavy enough to keep dark-ink monument labels readable would have
+   dimmed the whole render to mud. */
 .lp-scrim {
   position: absolute;
   inset: 0;
@@ -236,10 +266,10 @@
   background:
     linear-gradient(100deg,
       var(--bg-page) 0%,
-      rgba(18, 17, 16, 0.94) 34%,
-      rgba(18, 17, 16, 0.55) 56%,
-      rgba(18, 17, 16, 0.08) 100%),
-    linear-gradient(0deg, rgba(18, 17, 16, 0.75) 0%, transparent 22%, transparent 78%, rgba(18, 17, 16, 0.6) 100%);
+      rgba(18, 17, 16, 0.92) 30%,
+      rgba(18, 17, 16, 0.34) 48%,
+      rgba(18, 17, 16, 0) 66%),
+    linear-gradient(0deg, rgba(18, 17, 16, 0.7) 0%, transparent 20%, transparent 82%, rgba(18, 17, 16, 0.5) 100%);
 }
 
 .lp-hero-body {
@@ -305,115 +335,7 @@
 .lp-legend i.round { border-radius: 50%; }
 .lp-legend i.diamond { width: 7px; height: 7px; transform: rotate(45deg); }
 
-/* ---------- Marker layer ----------
-   Positions are percentages of the map box so the whole scene scales
-   with the viewport instead of drifting off the island. */
-
-.lp-mk {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  pointer-events: none;
-  white-space: nowrap;
-}
-
-.lp-mk-label {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-  color: #fff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.7);
-}
-
-/* Own team — the accent's other reserved use in the app. */
-.lp-mk.team i {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 1.5px solid #fff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
-  box-sizing: border-box;
-}
-
-.lp-mk.team i::after {
-  content: "";
-  position: absolute;
-  inset: -5px;
-  border: 1px solid var(--accent-hover);
-  border-radius: 50%;
-  animation: lp-ping 3.2s ease-out infinite;
-}
-
-@keyframes lp-ping {
-  0% { transform: scale(0.6); opacity: 0.85; }
-  70%, 100% { transform: scale(1.9); opacity: 0; }
-}
-
-/* Shops — the map page's vending dots. */
-.lp-mk.shop i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #4c7a4c;
-  border: 2px solid var(--ok);
-  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.6);
-  box-sizing: border-box;
-}
-
-/* A tracked enemy group, pinned to its grid cell and named after it. */
-.lp-mk.group i {
-  width: 11px;
-  height: 11px;
-  background: var(--danger-bright);
-  border: 1.5px solid #fff;
-  transform: rotate(45deg);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
-  box-sizing: border-box;
-}
-
-.lp-mk.heli i,
-.lp-mk.cargo i {
-  width: 10px;
-  height: 10px;
-  box-sizing: border-box;
-}
-
-.lp-mk.heli i { background: var(--danger); transform: rotate(45deg); }
-.lp-mk.cargo i { background: var(--warn); }
-.lp-mk.heli .lp-mk-label { color: var(--danger-bright); }
-.lp-mk.cargo .lp-mk-label { color: var(--warn); }
-
-/* Both events actually move on the real map, so they move here too. */
-.lp-mk.heli { animation: lp-heli 46s linear infinite; }
-.lp-mk.cargo { animation: lp-cargo 78s linear infinite; }
-
-/* Kept inside the band that stays visible after the frame crops the scene
-   top and bottom — a flight path that spends half its time off-screen just
-   reads as a marker that blinks out. */
-@keyframes lp-heli {
-  0%   { left: 30%; top: 27%; opacity: 0; }
-  8%   { opacity: 1; }
-  32%  { left: 50%; top: 32%; }
-  58%  { left: 68%; top: 45%; }
-  84%  { left: 60%; top: 62%; }
-  94%  { left: 50%; top: 69%; opacity: 1; }
-  100% { left: 45%; top: 72%; opacity: 0; }
-}
-
-/* Cargo stays in the upper-right ocean: further down and it spends its whole
-   run hidden behind the alert ticker. */
-@keyframes lp-cargo {
-  0%   { left: 83%; top: 52%; }
-  50%  { left: 78%; top: 18%; }
-  100% { left: 83%; top: 52%; }
-}
-
-/* Alert ticker — the "it tells you first" claim, demonstrated. */
+/* Alert ticker: the "it tells you first" claim, demonstrated. */
 .lp-ticker {
   position: absolute;
   right: clamp(16px, 4vw, 44px);
@@ -980,8 +902,15 @@
     height: 290px;
     aspect-ratio: auto;
     border-bottom: 1px solid var(--border);
+    /* Full-bleed band here, so the soft left edge that hid the box seam on
+       desktop would just look like a smudge. */
+    mask-image: none;
   }
 
+  /* The scene is drawn at 150vw here, so the whole island is only a few
+     hundred pixels across and seventeen full-size monument names would be one
+     solid block of text. They shrink back to roughly what the live map shows
+     at fit zoom. */
   .lp-map-scene {
     left: 50%;
     right: auto;
@@ -989,6 +918,8 @@
     width: 150vw;
     height: 150vw;
     transform: translate(-50%, -50%);
+    --zoom-scale: 0.55;
+    --cluster-scale: 0.8;
   }
 
   .lp-scrim {
@@ -1027,12 +958,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lp-mk.heli,
-  .lp-mk.cargo,
-  .lp-mk.team i::after,
   .lp-dot.live,
   .lp-ticker-row { animation: none; }
-
-  .lp-mk.heli { left: 55%; top: 38%; }
-  .lp-mk.cargo { left: 89%; top: 60%; }
 }

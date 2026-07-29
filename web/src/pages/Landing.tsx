@@ -1,19 +1,25 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import HeroMap from "./landing/HeroMap";
+import { HERO_GRID, HERO_TEAM } from "./landing/heroSnapshot";
 import "../landing.css";
 
 // The public front door at "/". Everything else in the app is behind
-// ProtectedRoute, so this is the only page a stranger can reach — it has to
+// ProtectedRoute, so this is the only page a stranger can reach, and it has to
 // explain the product on its own and hand off to /login.
 //
-// Two rules shape it:
+// Three rules shape it:
 //   1. It is built from the app's own design tokens (index.css) and shows real
 //      interface fragments with real reply strings. The pitch is "here is what
 //      you get", so a mocked-up screenshot that doesn't match the product would
-//      be the wrong kind of advertising.
+//      be the wrong kind of advertising. The hero map takes that furthest: it
+//      is the dashboard's own map view over a frozen snapshot (see
+//      landing/HeroMap.tsx), not a picture of one.
 //   2. It says invite-only, because that is what the service is right now.
-//      No price, no tier grid — there is no billing to point at yet.
+//      No price, no tier grid, since there is no billing to point at yet.
+//   3. No em dashes in anything a visitor reads. They are the house style in
+//      comments, and they read as machine-written in marketing copy.
 //
 // Layout lives in landing.css (everything .lp-*, no overlap with App.css).
 
@@ -21,16 +27,18 @@ import "../landing.css";
 const DISCORD_COMMUNITY_URL =
     import.meta.env.VITE_DISCORD_COMMUNITY_URL || "https://discord.gg/pFKrcQkKE2";
 
-// The hero's alert ticker. Wording is what the bot actually posts — see
-// node-bot's marker feed, PlayerTracker and the upkeep alerts.
+// The hero's alert ticker. Wording is what the bot actually posts (see
+// node-bot's marker feed, PlayerTracker and the upkeep alerts), and every grid
+// cell it quotes is read back off the marker it belongs to, so the ticker and
+// the map can never disagree.
 type Alert = { kind: string; tone: string; text: string };
 
 const ALERTS: Alert[] = [
-    { kind: "HELI", tone: "heli", text: "Patrol Helicopter is in D3." },
-    { kind: "SHOP", tone: "shop", text: "New Vending Machine in F5." },
+    { kind: "HELI", tone: "heli", text: `Patrol Helicopter is in ${HERO_GRID.heli}.` },
+    { kind: "SHOP", tone: "shop", text: `New Vending Machine in ${HERO_GRID.shop}.` },
     { kind: "RAID", tone: "raid", text: "Raid Alert: Main base: Wall down" },
-    { kind: "TEAM", tone: "team", text: "mira died in K12." },
-    { kind: "CARGO", tone: "cargo", text: "Cargo Ship is in R14." },
+    { kind: "TEAM", tone: "team", text: `${HERO_TEAM[1].name} died in ${HERO_GRID.mira}.` },
+    { kind: "CARGO", tone: "cargo", text: `Cargo Ship is in ${HERO_GRID.cargo}.` },
     { kind: "TRACK", tone: "team", text: "wickedlad joined the server." },
     { kind: "UPKEEP", tone: "heli", text: "LOW UPKEEP comp - 38min left" },
 ];
@@ -68,24 +76,6 @@ const COMMAND_GROUPS: { title: string; cmds: string[] }[] = [
         title: "Team & Discord",
         cmds: ["!promote", "!teamtimes", "!discord"],
     },
-];
-
-// Marker positions are percentages of the square map box, so the scene scales
-// with the viewport instead of sliding off the island.
-const TEAM = [
-    { name: "jonte", left: "60%", top: "41%" },
-    { name: "mira", left: "64.5%", top: "44%" },
-    { name: "kez", left: "57%", top: "46.5%" },
-    { name: "sil", left: "62%", top: "49%" },
-];
-
-const SHOPS = [
-    { left: "47%", top: "37%" },
-    { left: "55%", top: "57%" },
-    { left: "39%", top: "51%" },
-    { left: "68%", top: "58%" },
-    { left: "34%", top: "43%" },
-    { left: "72%", top: "35%" },
 ];
 
 const Landing: React.FC = () => {
@@ -148,33 +138,7 @@ const Landing: React.FC = () => {
 
             <section className="lp-hero" id="top">
                 <div className="lp-hero-map" aria-hidden="true">
-                    <div className="lp-map-scene">
-                        <img src="/hero-map.jpg" alt="" width={1800} height={1800} draggable={false} />
-                        <div className="lp-grid" />
-                        {SHOPS.map((s, i) => (
-                            <div className="lp-mk shop" key={`shop-${i}`} style={{ left: s.left, top: s.top }}>
-                                <i />
-                            </div>
-                        ))}
-                        {TEAM.map((t) => (
-                            <div className="lp-mk team" key={t.name} style={{ left: t.left, top: t.top }}>
-                                <i />
-                                <span className="lp-mk-label">{t.name}</span>
-                            </div>
-                        ))}
-                        <div className="lp-mk group" style={{ left: "44%", top: "68%" }}>
-                            <i />
-                            <span className="lp-mk-label">F5</span>
-                        </div>
-                        <div className="lp-mk heli">
-                            <i />
-                            <span className="lp-mk-label">HELI</span>
-                        </div>
-                        <div className="lp-mk cargo">
-                            <i />
-                            <span className="lp-mk-label">CARGO</span>
-                        </div>
-                    </div>
+                    <HeroMap />
                 </div>
                 <div className="lp-scrim" />
 
@@ -182,7 +146,7 @@ const Landing: React.FC = () => {
                     <div className="lp-hero-body">
                         <span className="lp-eyebrow">
                             <i className="lp-dot live" />
-                            Live · 4 teammates · heli in D3
+                            Live · {HERO_TEAM.length} teammates · heli in {HERO_GRID.heli}
                         </span>
                         <h1>
                             Stop checking
@@ -191,9 +155,9 @@ const Landing: React.FC = () => {
                         </h1>
                         <p className="lp-lead">
                             Rustbot lives in your team chat and answers the questions you
-                            currently alt-tab for — shop prices, heli, cargo, upkeep, who just
-                            logged on. The live map runs in a browser tab. Raid alarms reach
-                            you either way.
+                            currently alt-tab for. Shop prices, heli, cargo, upkeep, who just
+                            logged on. The live map runs in a browser tab, and raid alarms
+                            reach you either way.
                         </p>
                         <div className="lp-hero-actions">
                             <a
@@ -283,7 +247,7 @@ const Landing: React.FC = () => {
                                 <p>
                                     Shop prices in any currency, the price to beat before you
                                     list something, population, wipe timer, heli and cargo grids,
-                                    oil rig calls. No app, no tab, no leaving the raid.
+                                    oil rig calls. You never have to leave the raid to find out.
                                 </p>
                             </div>
                             <div className="lp-proof lp-chat">
@@ -574,10 +538,10 @@ const Landing: React.FC = () => {
                     <span className="lp-eyebrow accent">Closed beta</span>
                     <h2>Free while it's in beta.</h2>
                     <p>
-                        Rustbot is invite-only right now — small waves, so that problems reach a
-                        human instead of a hundred people at once. Ask in the Discord and you
-                        get a code; every feature is switched on from the first login, on as
-                        many servers as you pair.
+                        Rustbot is invite-only right now, in small waves, so that problems
+                        reach a human instead of a hundred people at once. Ask in the Discord
+                        and you get a code. Every feature is switched on from the first login,
+                        on as many servers as you pair.
                     </p>
                     <div className="lp-cta-actions">
                         <a
