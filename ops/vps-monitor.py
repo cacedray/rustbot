@@ -28,6 +28,7 @@ is read from the environment or a file, never a command-line argument (argv is
 world-readable in /proc), and never logged.
 """
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -53,6 +54,23 @@ SCALE_CANDIDATE = "rustplusapp"
 RESERVE_MIB = 512
 
 MIB = 2 ** 20
+
+
+def build_id():
+    """Short hash of THIS file, shown in the footer and logged at startup.
+
+    This agent is copied to the box rather than deployed as an image, so nothing
+    otherwise records which version is actually running — edit the file in git
+    and the VPS happily keeps running last month's copy forever. Comparing this
+    against `sha256sum ops/vps-monitor.py | cut -c1-7` answers "is the box on
+    current?" in one command. Self-maintaining, unlike a constant someone has to
+    remember to bump.
+    """
+    try:
+        with open(os.path.abspath(__file__), "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()[:7]
+    except OSError:
+        return "unknown"
 
 
 def read(path, default=""):
@@ -280,7 +298,7 @@ def publish(url, body, colour, state, state_path, interval):
         "title": "Production VPS — live",
         "description": body,
         "color": colour,
-        "footer": {"text": f"refreshes every {interval}s"},
+        "footer": {"text": f"refreshes every {interval}s · agent {build_id()}"},
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }]}
     mid = state.get("message_id")
@@ -328,7 +346,18 @@ def main():
 
     url = os.environ.get("VPS_MONITOR_WEBHOOK_URL", "").strip()
     if args.webhook_file:
-        url = read(args.webhook_file).strip()
+        # Accepts a bare URL OR an EnvironmentFile-style KEY=VALUE line, so one
+        # file serves both installs: systemd's EnvironmentFile= requires
+        # KEY=VALUE, while cron (the only option on a box with no sudo and no
+        # linger) has to be pointed at the file directly.
+        url = ""
+        for line in read(args.webhook_file).splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            _, sep, rest = line.partition("VPS_MONITOR_WEBHOOK_URL=")
+            url = (rest if sep else line).strip()
+            break
     if not url and not args.dry_run:
         sys.exit("VPS_MONITOR_WEBHOOK_URL is not set (or use --webhook-file / --dry-run)")
 
@@ -338,6 +367,9 @@ def main():
             state = json.load(fh)
     except (OSError, ValueError):
         pass
+
+    print(f"vps-monitor {build_id()} starting, interval {args.interval}s",
+          file=sys.stderr, flush=True)
 
     while True:
         try:

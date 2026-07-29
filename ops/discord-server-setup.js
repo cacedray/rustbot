@@ -31,6 +31,15 @@ const path = require("path");
 
 const API = "https://discord.com/api/v10";
 const DRY = process.argv.includes("--dry-run");
+// --only <channel-name>: add or update exactly ONE channel and its webhook, and
+// touch nothing else. The full run is idempotent but sweeping — it re-PATCHes
+// every role, category and channel, sets guild-wide flags and re-seeds content.
+// That is right for building the server and wrong for "I just need one more
+// channel on a server people are already using".
+const ONLY = (() => {
+	const i = process.argv.indexOf("--only");
+	return i >= 0 ? process.argv[i + 1] : null;
+})();
 
 // ── Permission flags ────────────────────────────────────────────────────────
 // BigInt because the bitfield passed 2^31 years ago; the API takes them as
@@ -783,16 +792,24 @@ async function main() {
 	}
 
 	// 2. Baseline @everyone permissions.
+	//    In --only mode the roles are READ, never written: existing members'
+	//    permissions are not this run's business.
 	console.log("\nRoles");
-	if (!DRY) {
-		await req("PATCH", `/guilds/${guildId}/roles/${everyoneId}`,
-			{ permissions: str(EVERYONE_BASE) });
-	}
-	console.log("   role  @everyone (baseline set — no @everyone pings, no TTS)");
-	const roleIds = await ensureRoles(guildId, roles, botTop);
-	if (!DRY) {
-		await optional("hierarchy ordered directly below the bot's role", () =>
-			orderRoles(guildId, roleIds, botTop));
+	let roleIds;
+	if (ONLY) {
+		roleIds = Object.fromEntries(roles.map((r) => [r.name, r.id]));
+		console.log("   read  existing roles (--only: nothing written)");
+	} else {
+		if (!DRY) {
+			await req("PATCH", `/guilds/${guildId}/roles/${everyoneId}`,
+				{ permissions: str(EVERYONE_BASE) });
+		}
+		console.log("   role  @everyone (baseline set — no @everyone pings, no TTS)");
+		roleIds = await ensureRoles(guildId, roles, botTop);
+		if (!DRY) {
+			await optional("hierarchy ordered directly below the bot's role", () =>
+				orderRoles(guildId, roleIds, botTop));
+		}
 	}
 
 	const ids = {
@@ -811,6 +828,11 @@ async function main() {
 	const special = {};
 
 	for (const cat of LAYOUT.categories) {
+		// --only: skip whole categories that don't contain the target, and never
+		// re-PATCH the category that does — its own permissions are not ours to
+		// restate just because a channel is being added underneath it.
+		if (ONLY && !cat.channels.some((c) => c.name === ONLY)) continue;
+
 		const foundCat = existingChannels.find(
 			(c) => c.type === CATEGORY && c.name === cat.name,
 		);
@@ -821,9 +843,9 @@ async function main() {
 		};
 		let catId = null;
 		if (foundCat) {
-			if (!DRY) await req("PATCH", `/channels/${foundCat.id}`, catPayload);
+			if (!DRY && !ONLY) await req("PATCH", `/channels/${foundCat.id}`, catPayload);
 			catId = foundCat.id;
-			console.log(`   cat   ${cat.name} (updated)`);
+			console.log(`   cat   ${cat.name} (${ONLY ? "found, left alone" : "updated"})`);
 		} else if (!DRY) {
 			catId = (await req("POST", `/guilds/${guildId}/channels`, catPayload)).id;
 			console.log(`   cat   ${cat.name} (created)`);
@@ -832,6 +854,7 @@ async function main() {
 		}
 
 		for (const ch of cat.channels) {
+			if (ONLY && ch.name !== ONLY) continue;
 			const id = await ensureChannel(
 				guildId, existingChannels, ch, catId, ch.access ?? cat.access, ids,
 			);
@@ -854,60 +877,70 @@ async function main() {
 	}
 	if (DRY) { console.log("\nDry run complete."); return; }
 
-	// 4. Community mode. Unlocks Announcement channels (people can follow
-	//    #announcements into their own servers), forums, and onboarding.
-	console.log("\nServer settings");
-	const isCommunity = (guild.features || []).includes("COMMUNITY");
-	await optional("default notifications -> mentions only", () =>
-		req("PATCH", `/guilds/${guildId}`, { default_message_notifications: 1 }));
-
-	if (!isCommunity && special.rules && special.updates) {
-		await optional("Community mode enabled", () =>
-			req("PATCH", `/guilds/${guildId}`, {
-				features: [...(guild.features || []), "COMMUNITY"],
-				rules_channel_id: special.rules,
-				public_updates_channel_id: special.updates,
-				verification_level: 1,          // must have a verified email
-				explicit_content_filter: 2,     // scan everyone's attachments
-			}));
-	} else if (isCommunity) {
-		console.log("   ok   Community mode already on");
+	if (ONLY) {
+		// Guild settings, AutoMod and seeded content belong to building the
+		// server, not to adding a channel to one that is already running.
+		console.log(`
+--only ${ONLY}: skipping server settings, AutoMod and content.`);
 	}
 
-	if (special.announcement) {
-		await optional("#announcements -> Announcement channel", () =>
-			req("PATCH", `/channels/${special.announcement}`, { type: ANNOUNCEMENT }));
-	}
-	if (forumFellBack) {
-		console.log("   NOTE  a forum channel had to be created as plain text.");
-		console.log("         Discord cannot convert text -> forum: delete it in the");
-		console.log("         client and re-run, now that Community is enabled.");
-	}
+	if (!ONLY) {
+		// 4. Community mode. Unlocks Announcement channels (people can follow
+		//    #announcements into their own servers), forums, and onboarding.
+		console.log("\nServer settings");
+		const isCommunity = (guild.features || []).includes("COMMUNITY");
+		await optional("default notifications -> mentions only", () =>
+			req("PATCH", `/guilds/${guildId}`, { default_message_notifications: 1 }));
 
-	// 5. AutoMod. Cheap, and it is running before the first stranger arrives
-	//    rather than after.
-	console.log("\nAutoMod");
-	const exempt = [ids.admin, ids.mod].filter(Boolean);
-	const rules = await req("GET", `/guilds/${guildId}/auto-moderation/rules`)
-		.catch(() => []);
-	const haveRule = (n) => rules.some((r) => r.name === n);
+		if (!isCommunity && special.rules && special.updates) {
+			await optional("Community mode enabled", () =>
+				req("PATCH", `/guilds/${guildId}`, {
+					features: [...(guild.features || []), "COMMUNITY"],
+					rules_channel_id: special.rules,
+					public_updates_channel_id: special.updates,
+					verification_level: 1,          // must have a verified email
+					explicit_content_filter: 2,     // scan everyone's attachments
+				}));
+		} else if (isCommunity) {
+			console.log("   ok   Community mode already on");
+		}
 
-	if (!haveRule("Mention spam")) {
-		await optional("mention-spam rule (>6 mentions blocked)", () =>
-			req("POST", `/guilds/${guildId}/auto-moderation/rules`, {
-				name: "Mention spam", event_type: 1, trigger_type: 5,
-				trigger_metadata: { mention_total_limit: 6 },
-				actions: [{ type: 1, metadata: { custom_message: "Too many mentions." } }],
-				enabled: true, exempt_roles: exempt,
-			}));
-	}
-	if (!haveRule("Spam")) {
-		await optional("spam-content rule", () =>
-			req("POST", `/guilds/${guildId}/auto-moderation/rules`, {
-				name: "Spam", event_type: 1, trigger_type: 3,
-				trigger_metadata: {}, actions: [{ type: 1 }],
-				enabled: true, exempt_roles: exempt,
-			}));
+		if (special.announcement) {
+			await optional("#announcements -> Announcement channel", () =>
+				req("PATCH", `/channels/${special.announcement}`, { type: ANNOUNCEMENT }));
+		}
+		if (forumFellBack) {
+			console.log("   NOTE  a forum channel had to be created as plain text.");
+			console.log("         Discord cannot convert text -> forum: delete it in the");
+			console.log("         client and re-run, now that Community is enabled.");
+		}
+
+		// 5. AutoMod. Cheap, and it is running before the first stranger arrives
+		//    rather than after.
+		console.log("\nAutoMod");
+		const exempt = [ids.admin, ids.mod].filter(Boolean);
+		const rules = await req("GET", `/guilds/${guildId}/auto-moderation/rules`)
+			.catch(() => []);
+		const haveRule = (n) => rules.some((r) => r.name === n);
+
+		if (!haveRule("Mention spam")) {
+			await optional("mention-spam rule (>6 mentions blocked)", () =>
+				req("POST", `/guilds/${guildId}/auto-moderation/rules`, {
+					name: "Mention spam", event_type: 1, trigger_type: 5,
+					trigger_metadata: { mention_total_limit: 6 },
+					actions: [{ type: 1, metadata: { custom_message: "Too many mentions." } }],
+					enabled: true, exempt_roles: exempt,
+				}));
+		}
+		if (!haveRule("Spam")) {
+			await optional("spam-content rule", () =>
+				req("POST", `/guilds/${guildId}/auto-moderation/rules`, {
+					name: "Spam", event_type: 1, trigger_type: 3,
+					trigger_metadata: {}, actions: [{ type: 1 }],
+					enabled: true, exempt_roles: exempt,
+				}));
+		}
+
 	}
 
 	// 6. The webhooks — the reason half of this exists.
@@ -940,17 +973,29 @@ async function main() {
 		}
 	}
 
-	// 7. Seed content.
-	console.log("\nContent");
-	await optional("welcome message", () => seedMessages(channelIds, guild.name));
-	if (special.commandDoc) {
-		await optional("#bot-commands reference", () =>
-			seedCommandDoc(special.commandDoc, me.id, channelIds));
+	if (!ONLY) {
+		// 7. Seed content.
+		console.log("\nContent");
+		await optional("welcome message", () => seedMessages(channelIds, guild.name));
+		if (special.commandDoc) {
+			await optional("#bot-commands reference", () =>
+				seedCommandDoc(special.commandDoc, me.id, channelIds));
+		}
+
 	}
 
 	// 8. Hand back the secrets via a file, not the scrollback.
 	if (Object.keys(webhookEnv).length) {
 		const out = path.join(__dirname, "discord-setup.local");
+		// Carry over any URL this run did not regenerate. A --only run collects a
+		// webhook for exactly one channel, and a plain overwrite would silently
+		// drop the other one's URL from the file someone is about to copy from.
+		if (fs.existsSync(out)) {
+			for (const line of fs.readFileSync(out, "utf8").split(/\r?\n/)) {
+				const m = line.match(/^([A-Z_]+_WEBHOOK_URL)=(.+)$/);
+				if (m && !webhookEnv[m[1]]) webhookEnv[m[1]] = m[2];
+			}
+		}
 		const lines = [
 			`# Generated by ops/discord-server-setup.js — gitignored (*.local)`,
 			`# Webhook URLs are credentials: anyone holding one can post to that`,
