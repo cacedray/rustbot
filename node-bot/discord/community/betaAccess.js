@@ -146,12 +146,10 @@ class BetaAccess {
 			.setTitle("Request beta access")
 			.setDescription(
 				"Rustbot is in closed beta, so sign-ups are invite only.\n\n" +
-					`React with ${REQUEST_EMOJI} below to put your name in. A staff member ` +
-					"looks at every request by hand.\n\n" +
+					`React with ${REQUEST_EMOJI} below to put your name in.\n\n` +
 					"If you are approved, your one-time sign-up link arrives as a direct " +
 					"message, so make sure DMs from server members are open. The link works " +
-					"once and expires after 24 hours.\n\n" +
-					"One bot covers a whole team, so you only need one invite per group.",
+					"once and expires after 24 hours.",
 			)
 			.setFooter({ text: REQUEST_TAG });
 
@@ -316,12 +314,11 @@ class BetaAccess {
 		const link = inviteLink(this.appUrl, code);
 		const sent = await tellUser(
 			target,
-			"You're in. Here is your one-time sign-up link for Rustbot:\n\n" +
+			"Here is your one-time sign-up link for Rustbot:\n\n" +
 				`${link}\n\n` +
 				"It works once and expires in 24 hours. Open it, sign in through Steam, " +
-				"pick a username, and that's it. The invite code rides along in the link, " +
-				"so there's nothing to copy.\n\n" +
-				"If something looks off, say so in #support.",
+				"pick a username, and that's it.\n\n" +
+				"If u got troubles following the steps, ask in #support.",
 		);
 
 		if (!sent) {
