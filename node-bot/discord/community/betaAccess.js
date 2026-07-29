@@ -316,12 +316,12 @@ class BetaAccess {
 		const link = inviteLink(this.appUrl, code);
 		const sent = await tellUser(
 			target,
-			"You are in. Here is your one-time sign-up link for Rustbot:\n\n" +
+			"You're in. Here is your one-time sign-up link for Rustbot:\n\n" +
 				`${link}\n\n` +
 				"It works once and expires in 24 hours. Open it, sign in through Steam, " +
-				"pick a username, and you are done. The invite code travels in the link, " +
-				"so there is nothing to copy.\n\n" +
-				"If something looks wrong, say so in #support.",
+				"pick a username, and that's it. The invite code rides along in the link, " +
+				"so there's nothing to copy.\n\n" +
+				"If something looks off, say so in #support.",
 		);
 
 		if (!sent) {
