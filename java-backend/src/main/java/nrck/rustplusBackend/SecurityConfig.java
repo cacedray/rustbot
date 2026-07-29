@@ -66,6 +66,13 @@ public class SecurityConfig {
                         // themselves and which derives identity from their session.
                         .requestMatchers("/discord/pairToken").authenticated()
                         .requestMatchers("/discord/**").hasAuthority(StartupBootstrap.SERVICE_AUTHORITY)
+                        // /system/health names internal conditions ("BM egress is
+                        // blocked", "no push listeners are running"), which is a
+                        // map of where to push on a bad day. /system/status stays
+                        // open to any session because the SPA header renders it,
+                        // and /actuator/health is still the anonymous probe.
+                        .requestMatchers("/system/health").hasAnyAuthority(
+                                StartupBootstrap.SERVICE_AUTHORITY, StartupBootstrap.ADMIN_AUTHORITY)
                         .requestMatchers("/bots/**").authenticated()
                         .anyRequest().authenticated()
                 )

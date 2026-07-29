@@ -122,6 +122,17 @@ const LAYOUT = {
 					rules: true, // becomes the Community rules channel
 				},
 				{
+					name: "request-beta-access",
+					topic: "Ask for a beta invite: react to the post and a staff member "
+						+ "will look at it. Reactions only, no posting.",
+					// Content is owned by the community bot
+					// (node-bot/discord/community), which edits its own post in place
+					// on every start rather than adding a second copy. It needs
+					// botAccess because the readonly preset denies @everyone
+					// SEND_MESSAGES, and this bot is not the one running this script.
+					botAccess: "community",
+				},
+				{
 					name: "announcements",
 					topic: "Releases, downtime notices, wipe-day news. Follow this channel to get it in your own server.",
 					announcement: true, // converted to an Announcement channel once Community is on
@@ -182,6 +193,15 @@ const LAYOUT = {
 			access: "staff",
 			channels: [
 				{ name: "staff-chat", topic: "Private." },
+				{
+					name: "beta-requests",
+					topic: "The beta-access queue. One card per request: ✅ approves, DMs "
+						+ "the sign-up link and grants Beta Tester. ❌ denies.",
+					// The queue's ONLY state store: each card's footer carries the
+					// requester's id and whether it is still open, so a redeploy
+					// mid-queue loses nothing. Nothing in Mongo backs this.
+					botAccess: "community",
+				},
 				{
 					name: "alerts",
 					topic: "Automated alerts from the backend health monitor. ALERT_WEBHOOK_URL points here.",
@@ -279,8 +299,8 @@ async function optional(label, fn) {
 }
 
 // ── Permission presets ──────────────────────────────────────────────────────
-function overwritesFor(access, ids) {
-	const { everyone, admin, mod, beta, muted, botRole } = ids;
+function overwritesFor(access, ids, botAccess) {
+	const { everyone, admin, mod, beta, muted, botRole, communityBot } = ids;
 	const staffAllow = bits(
 		"VIEW_CHANNEL", "SEND_MESSAGES", "READ_MESSAGE_HISTORY", "ADD_REACTIONS",
 		"EMBED_LINKS", "ATTACH_FILES", "MANAGE_MESSAGES", "CONNECT", "SPEAK",
@@ -332,6 +352,28 @@ function overwritesFor(access, ids) {
 		push(admin, staffAllow, 0n);
 		push(botRole, bits("VIEW_CHANNEL", "SEND_MESSAGES", "READ_MESSAGE_HISTORY",
 			"EMBED_LINKS", "MANAGE_WEBHOOKS"), 0n);
+	}
+
+	// Composes ON TOP of the preset above, for the beta-access channels.
+	//
+	// The community bot (node-bot/discord/community) is a SEPARATE Discord
+	// application from the one running this script — it has to be, because a bot's
+	// presence is global across every guild it joins and the product bot cannot
+	// show "service live" here without showing it in every user's own server. Being
+	// separate, it has its own managed role and inherits none of the grants above:
+	// in a staff channel it cannot even see the messages, and in a readonly one it
+	// cannot post.
+	//
+	// MANAGE_MESSAGES is the one that looks surprising. It clears each person's
+	// reaction after reading it, which is what keeps the request post at a count of
+	// one and, more importantly, is what lets somebody ask again after a denial.
+	if (botAccess === "community") {
+		if (communityBot) {
+			push(communityBot, bits("VIEW_CHANNEL", "SEND_MESSAGES", "READ_MESSAGE_HISTORY",
+				"ADD_REACTIONS", "EMBED_LINKS", "MANAGE_MESSAGES"), 0n);
+		} else {
+			communityBotMissing = true;
+		}
 	}
 	return ow;
 }
@@ -390,8 +432,25 @@ async function orderRoles(guildId, roleIds, botTop) {
 	await req("PATCH", `/guilds/${guildId}/roles`, payload);
 }
 
+// The community bot's application name, which is also the name Discord gives its
+// managed role when it joins. Override if the app is named something else.
+const COMMUNITY_BOT_ROLE = process.env.COMMUNITY_BOT_ROLE || "Rustbot Status";
+
+/** The community bot's managed role, or null when that bot is not in the server. */
+function findCommunityBotRole(roles) {
+	const found = roles.find(
+		(r) => r.managed && r.name.toLowerCase() === COMMUNITY_BOT_ROLE.toLowerCase(),
+	);
+	return found ? found.id : null;
+}
+
 // Set when a forum channel had to be created as plain text instead.
 let forumFellBack = false;
+
+// Set when a channel asked for the community bot's grant and that bot is not in
+// the server yet. Reported at the end rather than thrown: the rest of the layout
+// is still worth applying, and the fix is to invite the bot and re-run.
+let communityBotMissing = false;
 
 async function ensureChannel(guildId, existing, spec, parentId, access, ids) {
 	const type = spec.type ?? (spec.forum ? FORUM : TEXT);
@@ -412,7 +471,7 @@ async function ensureChannel(guildId, existing, spec, parentId, access, ids) {
 		name: spec.name,
 		type,
 		parent_id: parentId,
-		permission_overwrites: overwritesFor(access, ids),
+		permission_overwrites: overwritesFor(access, ids, spec.botAccess),
 	};
 	if (spec.topic) payload.topic = spec.topic;
 	if (spec.slowmode) payload.rate_limit_per_user = spec.slowmode;
@@ -819,6 +878,11 @@ async function main() {
 		beta: roleIds["Beta Tester"],
 		muted: roleIds["Muted"],
 		botRole: botManagedRole ? botManagedRole.id : null,
+		// The community bot's own managed role. Matched by name because a managed
+		// role is named after its application, and the name is the one thing that
+		// does not need copying out of the developer portal. It is NOT in
+		// LAYOUT.roles: Discord owns it, and this script never creates or moves it.
+		communityBot: findCommunityBotRole(roles),
 	};
 
 	// 3. Categories and channels.
@@ -913,6 +977,13 @@ async function main() {
 			console.log("   NOTE  a forum channel had to be created as plain text.");
 			console.log("         Discord cannot convert text -> forum: delete it in the");
 			console.log("         client and re-run, now that Community is enabled.");
+		}
+		if (communityBotMissing) {
+			console.log(`   NOTE  no managed role named "${COMMUNITY_BOT_ROLE}" in this server,`);
+			console.log("         so the beta-access channels were left without a grant for it.");
+			console.log("         Invite the community bot, then re-run.");
+			console.log("         Its role must also sit ABOVE \"Beta Tester\" or it cannot");
+			console.log("         hand that role out on approval.");
 		}
 
 		// 5. AutoMod. Cheap, and it is running before the first stranger arrives

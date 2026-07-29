@@ -288,6 +288,45 @@ services:
     depends_on:
       - app
 
+  # The community-server bot: the status light in the member list, plus the
+  # beta-access request queue. A SECOND Discord application, which is forced
+  # rather than chosen — a bot's presence is global across every guild it is in,
+  # so the product bot cannot show "service live" in the community server without
+  # showing the same line in every user's own server.
+  #
+  # Same image as the app, different command, exactly like the discord bridge
+  # above. Its own container so a crash in here cannot take the product bot's
+  # gateway session down with it. This is the ONLY stack that sets
+  # COMMUNITY_DISCORD_TOKEN: two gateway sessions on one token fight each other.
+  community:
+    image: ghcr.io/cacedray/rustplus-app:${STACK_VERSION:?set STACK_VERSION in .env - e.g. v1.4.0}
+    container_name: rustpluscommunity
+    command: ["node", "./discord/community/index.js"]
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: ${MEM_COMMUNITY:-192m}
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:2278/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    environment:
+      NODE_OPTIONS: --max-old-space-size=128
+      COMMUNITY_DISCORD_TOKEN: ${COMMUNITY_DISCORD_TOKEN:-}
+      COMMUNITY_GUILD_ID: ${COMMUNITY_GUILD_ID:-}
+      COMMUNITY_PORT: "2278"
+      # Mints invite codes and reads /system/health as the service account.
+      BACKEND_URL: http://rustplusbackend:8080
+      BACKEND_USERNAME: server
+      BACKEND_PASSWORD: ${BACKEND_PASSWORD}
+      # Origin baked into the invite links it DMs. Must be reachable from the
+      # invited person's browser, so it is the public host and never a container name.
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://rustbot.ccdray.com}
+    depends_on:
+      - backend
+
 volumes:
   # Created empty on this box and restored into — NOT the home server's
   # externally-named stack_mongo_data.

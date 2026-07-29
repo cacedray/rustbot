@@ -89,6 +89,41 @@ public class HealthMonitor {
 
     private ScheduledExecutorService scheduler;
 
+    /**
+     * What the last pass actually saw, kept so something else can ask "how are we
+     * doing" without repeating the work or reinterpreting the raw stats. The
+     * community Discord bot's status presence reads this once a minute.
+     *
+     * <p>Deliberately separate from the alert table. An alert has already survived
+     * its grace period, which is the whole reason it is worth telling a human
+     * about; these are the plain numbers underneath, and they move every pass. A
+     * status light driven by the numbers instead of the alerts would go red every
+     * day at the game server restart, which is exactly what the grace periods
+     * exist to prevent.
+     *
+     * @param fcmExpected -1 when Mongo could not be counted, which means the whole
+     *                    snapshot is suspect and mongo.unreachable is already raised
+     */
+    public record Snapshot(Instant at, boolean nodeBotReachable, int botsTotal, int botsConnected,
+                           int fcmLive, long fcmExpected, boolean gatewayOk) {
+    }
+
+    /** Null until the first pass completes, a full INTERVAL after boot. */
+    private volatile Snapshot snapshot;
+
+    private record BotCounts(int total, int connected) {
+        static final BotCounts NONE = new BotCounts(0, 0);
+    }
+
+    private record FcmCounts(int live, long expected) {
+        static final FcmCounts NONE = new FcmCounts(0, 0);
+    }
+
+    /** @return the last completed pass, or null when none has run yet. */
+    public Snapshot snapshot() {
+        return snapshot;
+    }
+
     public HealthMonitor(AlertRouter alerts, RustPlusAppWebsocketConnector connector,
                          RestTemplate restTemplate, BackendConfig.BotConfig botConfig,
                          UserRepository userRepository) {
@@ -132,12 +167,16 @@ public class HealthMonitor {
     void check() {
         checkMongo();
         JsonNode stats = checkNodeBot();
+        BotCounts bots = BotCounts.NONE;
+        FcmCounts fcm = FcmCounts.NONE;
         if (stats != null) {
-            checkBots(stats);
-            checkFcm(stats);
+            bots = checkBots(stats);
+            fcm = checkFcm(stats);
             checkDiscord(stats);
         }
-        checkGateway();
+        boolean gatewayOk = checkGateway();
+        snapshot = new Snapshot(now(), stats != null, bots.total(), bots.connected(),
+                fcm.live(), fcm.expected(), gatewayOk);
     }
 
     // ---- individual conditions --------------------------------------------
@@ -176,14 +215,14 @@ public class HealthMonitor {
         }
     }
 
-    private void checkBots(JsonNode stats) {
+    private BotCounts checkBots(JsonNode stats) {
         JsonNode bots = stats.path("bots");
         int total = bots.size();
         if (total == 0) {
             // Nothing running is a legitimate state (everyone stopped their bots).
             resolve("bots.down");
             resolve("bots.chat-muted");
-            return;
+            return BotCounts.NONE;
         }
 
         List<String> down = new ArrayList<>();
@@ -218,6 +257,8 @@ public class HealthMonitor {
                     "the game server is refusing sends (usually: paired account offline) - "
                             + shortList(muted));
         }
+
+        return new BotCounts(total, total - down.size());
     }
 
     /**
@@ -225,7 +266,7 @@ public class HealthMonitor {
      * error anywhere — pairings and raid alarms simply never arrive, and every
      * other indicator stays green.
      */
-    private void checkFcm(JsonNode stats) {
+    private FcmCounts checkFcm(JsonNode stats) {
         int live = stats.path("fcmConnections").asInt(0);
         long expected;
         try {
@@ -236,13 +277,16 @@ public class HealthMonitor {
                     ? userRepository.countExpectedFcmListeners()
                     : userRepository.countOptedInFcmListeners();
         } catch (Exception e) {
-            return;                    // mongo already alerted; don't double-report
+            // mongo already alerted; don't double-report. -1 marks the count as
+            // unknown rather than as zero, which would read as "nobody expects a
+            // listener" and look healthy.
+            return new FcmCounts(live, -1);
         }
 
         if (expected == 0 || live >= expected) {
             resolve("fcm.listeners.down");
             resolve("fcm.listeners.partial");
-            return;
+            return new FcmCounts(live, expected);
         }
 
         if (live == 0) {
@@ -257,6 +301,8 @@ public class HealthMonitor {
                     live + " of " + expected + " push listeners are running",
                     "the users without one get no pairings and no raid alarms");
         }
+
+        return new FcmCounts(live, expected);
     }
 
     private void checkDiscord(JsonNode stats) {
@@ -274,8 +320,9 @@ public class HealthMonitor {
         }
     }
 
-    private void checkGateway() {
-        if (bmGatewayUrl == null || bmGatewayUrl.isBlank()) return;
+    /** @return true when BM egress is usable, or not configured on this stack. */
+    private boolean checkGateway() {
+        if (bmGatewayUrl == null || bmGatewayUrl.isBlank()) return true;
         try {
             String body = restTemplate.getForObject(bmGatewayUrl + "/stats", String.class);
             JsonNode stats = mapper.readTree(body == null ? "{}" : body);
@@ -286,7 +333,7 @@ public class HealthMonitor {
             // not a fault, and alerting on it would cry wolf forever.
             if (stats.path("config").path("disabled").asBoolean(false)) {
                 resolve("bm-gateway.breaker-open");
-                return;
+                return true;
             }
             if (stats.path("breaker").path("blocked").asBoolean(false)) {
                 String kind = stats.path("breaker").path("kind").asText("unknown");
@@ -297,13 +344,15 @@ public class HealthMonitor {
                                 ? Alert.Severity.CRITICAL : Alert.Severity.WARNING,
                         "BattleMetrics egress is blocked (" + kind + ")",
                         "player tracking and !online are answering from stale data");
-            } else {
-                resolve("bm-gateway.breaker-open");
+                return false;
             }
+            resolve("bm-gateway.breaker-open");
+            return true;
         } catch (Exception e) {
             degraded("bm-gateway.unreachable", GRACE_GATEWAY, Alert.Severity.WARNING,
                     "bm-gateway is not answering",
                     "player tracking is down: " + e.getClass().getSimpleName());
+            return false;
         }
     }
 
