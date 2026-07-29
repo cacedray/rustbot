@@ -252,7 +252,21 @@ public class HealthMonitor {
         if (muted.isEmpty()) {
             resolve("bots.chat-muted");
         } else {
-            degraded("bots.chat-muted", GRACE_CHAT_MUTE, Alert.Severity.WARNING,
+            // INFO, not WARNING, and deliberately: "worth knowing, not worth
+            // waking up for". Nils' call 2026-07-30 after this ran 12h30m on one
+            // server. It is not our fault and there is nothing to do about it —
+            // Rustafied refuses every send while the paired account is offline,
+            // which is server-side behaviour, and node-bot already tells the
+            // affected user directly (rustplus/chatMute.js posts a notice into
+            // their own Discord channel). An ops alert on top of that is a page
+            // for somebody else's design decision.
+            //
+            // INFO keeps it fully visible without paging: LogAlertSink still
+            // writes it to rustbot.alerts (so it is in the console viewer and
+            // greppable), it still appears in /system/health's alert list, but
+            // WebhookAlertSink's floor is WARNING so it never reaches Discord,
+            // and the status light ignores INFO by design.
+            degraded("bots.chat-muted", GRACE_CHAT_MUTE, Alert.Severity.INFO,
                     muted.size() + " bot(s) cannot post to team chat",
                     "the game server is refusing sends (usually: paired account offline) - "
                             + shortList(muted));

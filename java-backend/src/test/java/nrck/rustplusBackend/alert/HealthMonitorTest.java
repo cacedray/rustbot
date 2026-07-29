@@ -207,6 +207,58 @@ class HealthMonitorTest {
                 anyString(), anyString());
     }
 
+    /**
+     * A muted chat is real, unactionable, and somebody else's design decision:
+     * Rustafied refuses every send while the paired account is offline, and
+     * node-bot already tells the affected user in their own Discord channel.
+     * Nils' call after it ran 12h30m on one server was "log it, don't alert me".
+     *
+     * <p>INFO is how that is expressed, and it is load-bearing rather than
+     * cosmetic — {@code WebhookAlertSink}'s floor is WARNING, so INFO is exactly
+     * the severity that reaches the log and the admin panel but never Discord.
+     * Pinned here because the next person to "tidy up" the severity would silently
+     * start paging for it again.
+     */
+    @Test
+    void aMutedChatIsLoggedButNeverPaged() {
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[{"botId":"a","serverName":"Rustafied.com - EU Long",
+                                  "wsConnected":true,"chatMuted":true}],
+                         "fcmConnections":2,"discord":{"enabled":false}}
+                        """);
+
+        monitor.check();
+        advance(HealthMonitor.GRACE_CHAT_MUTE.plusMinutes(1));
+        monitor.check();
+
+        // Raised, so it is greppable and visible in /system/health...
+        verify(router).raise(eq("bots.chat-muted"), eq(Alert.Severity.INFO),
+                anyString(), contains("Rustafied"));
+        // ...but never at a severity the webhook would deliver.
+        verify(router, never()).raise(eq("bots.chat-muted"), eq(Alert.Severity.WARNING),
+                anyString(), anyString());
+        verify(router, never()).raise(eq("bots.chat-muted"), eq(Alert.Severity.CRITICAL),
+                anyString(), anyString());
+    }
+
+    /** A mute must not be confused with a disconnect: the bot is up and polling. */
+    @Test
+    void aMutedChatIsNotABotBeingDown() {
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[{"botId":"a","serverName":"Rustafied.com - EU Long",
+                                  "wsConnected":true,"chatMuted":true}],
+                         "fcmConnections":2,"discord":{"enabled":false}}
+                        """);
+
+        monitor.check();
+        advance(Duration.ofHours(13));
+        monitor.check();
+
+        verify(router, never()).raise(eq("bots.down"), any(), anyString(), anyString());
+    }
+
     @Test
     void anUnreadableStatsResponseDoesNotKillTheMonitor() {
         when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
