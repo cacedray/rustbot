@@ -29,4 +29,10 @@ public interface BotRepository extends MongoRepository<RustPlusBot, String> {
     // above serves this too (ip is its prefix).
     List<RustPlusBot> findByIp(String ip);
 
+    // Which bot owns a Discord channel. A List, not an Optional, on purpose:
+    // binding was not exclusive until 2026-07-29, so live databases still hold
+    // channels claimed by two bots and an Optional would throw on exactly the
+    // documents that need healing. addDiscordChannel clears the extras.
+    List<RustPlusBot> findByDiscordChannelId(String discordChannelId);
+
 }

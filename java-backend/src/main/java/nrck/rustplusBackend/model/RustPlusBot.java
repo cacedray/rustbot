@@ -34,6 +34,10 @@ public class RustPlusBot {
     String port;
     String steam;
     String token;
+    // Resolved on every Discord command once the bridge is its own process, and
+    // cleared off other bots on each bind (see RustPlusService.addDiscordChannel).
+    // Sparse: null for every bot nobody has bound, which is most of them.
+    @Indexed(sparse = true)
     String discordChannelId;
     // !teamtimes chat toggle (teammate online/offline + AFK announcements) —
     // persisted so the setting survives node-bot restarts/redeploys. Default

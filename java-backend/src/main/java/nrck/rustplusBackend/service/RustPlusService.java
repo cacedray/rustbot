@@ -1031,8 +1031,34 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    /**
+     * Bind a Discord channel to a bot — and unbind whatever else held it.
+     *
+     * <p>The detach used to happen only in node-bot's memory
+     * ({@code BotManager.bindChannelToBot} calls {@code setDiscordChannel("")} on
+     * the previous bot) while this method persisted just the new binding. So after
+     * any {@code !switch}, TWO documents carried the same channel: the stale one
+     * came back on the next {@code /bots/start} restore, both bots mirrored team
+     * chat into it, and {@code getBotByChannel} returned whichever the map yielded
+     * first. One channel, two servers' chat, non-deterministically.
+     *
+     * <p>Making it exclusive HERE rather than in the node is what lets the channel
+     * be resolved from the database at all — which is exactly what the extracted
+     * Discord bridge needs, since it has no bot registry of its own.
+     */
     public ResponseEntity<String> addDiscordChannel(Authentication authentication, String botId, String discordChannelId) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
+            if (discordChannelId != null && !discordChannelId.isBlank()) {
+                // Heals legacy duplicates lazily: any bot still holding this
+                // channel loses it the next time somebody binds.
+                for (RustPlusBot other : botRepository.findByDiscordChannelId(discordChannelId)) {
+                    if (other.getId().equals(botId)) continue;
+                    other.setDiscordChannelId(null);
+                    botRepository.save(other);
+                    log.info("discord channel {} detached from bot {} (bound to {})",
+                            discordChannelId, other.getId(), botId);
+                }
+            }
             bot.setDiscordChannelId(discordChannelId);
             botRepository.save(bot);
             return ResponseEntity.ok("success");
