@@ -1,5 +1,6 @@
 package nrck.rustplusBackend.controller;
 
+import nrck.rustplusBackend.Authorities;
 import nrck.rustplusBackend.model.RustPlusBot;
 import nrck.rustplusBackend.model.User;
 import nrck.rustplusBackend.repo.BotRepository;
@@ -57,9 +58,8 @@ public class DevController {
         user.setUsername("Nils");
         user.setPassword(passwordEncoder.encode("2231"));
         List<GrantedAuthority> grantedAuthorities = new ArrayList<>();
-        grantedAuthorities.add(new SimpleGrantedAuthority("generateRegistrationToken"));
-        grantedAuthorities.add(new SimpleGrantedAuthority("addAuthorities"));
-        grantedAuthorities.add(new SimpleGrantedAuthority("admin"));
+        grantedAuthorities.add(new SimpleGrantedAuthority(Authorities.INVITE));
+        grantedAuthorities.add(new SimpleGrantedAuthority(Authorities.ADMIN));
         user.setGrantedAuthorities(grantedAuthorities);
         userRepository.save(user);
 
@@ -89,8 +89,7 @@ public class DevController {
         user.setUsername("admin");
         user.setPassword(passwordEncoder.encode("2231Admin"));
         List<GrantedAuthority> grantedAuthorities = new ArrayList<>();
-        grantedAuthorities.add(new SimpleGrantedAuthority("generateRegistrationToken"));
-        grantedAuthorities.add(new SimpleGrantedAuthority("addAuthorities"));
+        grantedAuthorities.add(new SimpleGrantedAuthority(Authorities.INVITE));
         user.setGrantedAuthorities(grantedAuthorities);
         userRepository.save(user);
 

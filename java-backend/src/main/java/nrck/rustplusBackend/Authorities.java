@@ -70,6 +70,22 @@ public final class Authorities {
             new Grantable(INVITE, "Invites",
                     "Can mint one-time invite codes from their own user settings."));
 
+    /**
+     * Authorities that used to mean something and no longer do.
+     *
+     * <p>{@code addAuthorities} gated {@code POST /user/addAuthority} — the
+     * endpoint that let its own holder grant themselves anything, deleted for
+     * exactly that reason. Nothing has read it since, but it is still sitting on
+     * the accounts that had it, where it reads like a live grant to anyone
+     * looking at the user list and has to be looked up to discover it is inert.
+     *
+     * <p>Stripped from live documents at boot by {@code StartupBootstrap}, rather
+     * than by a one-off database edit: that way every stack cleans itself on the
+     * next deploy, and a restore of a backup predating the cleanup does not
+     * quietly bring it back.
+     */
+    public static final List<String> RETIRED = List.of("addAuthorities");
+
     public static boolean isGrantable(String authority) {
         return GRANTABLE.stream().anyMatch(g -> g.name().equals(authority));
     }

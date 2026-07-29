@@ -74,6 +74,28 @@ public class StartupBootstrap implements ApplicationRunner {
         ensureServiceAuthority();
         ensureAdmins();
         ensureOwners();
+        pruneRetiredAuthorities();
+    }
+
+    /**
+     * Strip authorities that no longer mean anything (see
+     * {@link Authorities#RETIRED}). The only step here that REVOKES — safe
+     * precisely because these grant nothing: no code path reads them, so the
+     * removal cannot take a capability away from anyone.
+     *
+     * <p>A full scan, but once per boot over a collection the size of the user
+     * base, and it writes only the documents that actually carry one.
+     */
+    private void pruneRetiredAuthorities() {
+        userRepository.findAll().forEach(user -> {
+            boolean changed = false;
+            for (String retired : Authorities.RETIRED) {
+                if (!user.removeAuthority(retired)) continue;
+                log.warn("Bootstrap: removed retired authority '{}' from {}", retired, user.getUsername());
+                changed = true;
+            }
+            if (changed) userRepository.save(user);
+        });
     }
 
     private void ensureServiceAccount() {
