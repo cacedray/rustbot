@@ -94,6 +94,14 @@ const LAYOUT = {
 	roles: [
 		// Created top-down: each new role lands just above @everyone, so the
 		// LAST one here ends up lowest. Keep Muted last.
+		//
+		// Owner is a DISPLAY tier, not a capability one: the guild owner already
+		// has every permission by virtue of owning the server, and no permission
+		// bit adds anything to that. It exists so the member list shows who runs
+		// this, hoisted in its own group above Admin. Assigned automatically to
+		// the guild's actual owner (see assignOwnerRole) rather than to a pasted
+		// user id.
+		{ name: "Owner", color: 0xf0b232, hoist: true, perms: bits("ADMINISTRATOR") },
 		{ name: "Admin", color: BRAND, hoist: true, perms: bits("ADMINISTRATOR") },
 		{
 			name: "Moderator",
@@ -418,18 +426,39 @@ async function ensureRoles(guildId, existing, botTopPosition) {
  * permission check that compares hierarchy — so tied roles cannot be assigned
  * by the bot, and a Moderator cannot time out someone holding Beta Tester.
  */
-async function orderRoles(guildId, roleIds, botTop) {
+async function orderRoles(guildId, roleIds, botTop, ceilings = []) {
 	const names = LAYOUT.roles.map((r) => r.name).filter((n) => roleIds[n]);
-	const top = botTop - 1; // strictly below the bot: a tie is not enough
+	// Strictly below every role that has to outrank these, not just the setup
+	// bot's. The community bot's managed role is the other one: it hands out Beta
+	// Tester on approval, and a bot can never assign a role at or above its own.
+	// Packing the human roles into the top slots without accounting for it would
+	// push it down and break that grant silently — approval would still send the
+	// link and only the role would fail.
+	const ceiling = Math.min(botTop, ...ceilings.filter((p) => Number.isInteger(p)));
+	const top = ceiling - 1; // a tie is not enough: ties resolve by id, not intent
 	if (top < names.length) {
 		throw new Error(
-			`bot's role is at position ${botTop}, leaving room for ${Math.max(0, top)} ` +
-			`of ${names.length} roles below it — drag it to the TOP of ` +
+			`only ${Math.max(0, top)} position(s) are free below the roles that must ` +
+			`outrank them (lowest is at ${ceiling}), but there are ${names.length} ` +
+			`roles to place — drag the setup bot's role to the TOP of ` +
 			`Server Settings -> Roles and re-run`,
 		);
 	}
 	const payload = names.map((name, i) => ({ id: roleIds[name], position: top - i }));
 	await req("PATCH", `/guilds/${guildId}/roles`, payload);
+}
+
+/**
+ * Give the guild's actual owner the Owner role.
+ *
+ * <p>Derived from {@code guild.owner_id} rather than a configured user id: the
+ * one thing that cannot be pasted wrong, and it stays correct if the server ever
+ * changes hands. Idempotent — Discord treats adding a role someone already holds
+ * as a no-op.
+ */
+async function assignOwnerRole(guildId, ownerId, roleId) {
+	if (!roleId || !ownerId) return;
+	await req("PUT", `/guilds/${guildId}/members/${ownerId}/roles/${roleId}`);
 }
 
 // The community bot's application name, which is also the name Discord gives its
@@ -866,8 +895,20 @@ async function main() {
 		console.log("   role  @everyone (baseline set — no @everyone pings, no TTS)");
 		roleIds = await ensureRoles(guildId, roles, botTop);
 		if (!DRY) {
-			await optional("hierarchy ordered directly below the bot's role", () =>
-				orderRoles(guildId, roleIds, botTop));
+			// Re-read before ordering. Creating a role can shift every position, so
+			// the ceiling has to be computed from the state that exists now rather
+			// than the one this run started from.
+			const after = await req("GET", `/guilds/${guildId}/roles`);
+			const myTop = Math.max(0, ...after
+				.filter((r) => member.roles.includes(r.id))
+				.map((r) => r.position));
+			const community = after.find(
+				(r) => r.managed && r.name.toLowerCase() === COMMUNITY_BOT_ROLE.toLowerCase(),
+			);
+			await optional("hierarchy ordered below the roles that must outrank it", () =>
+				orderRoles(guildId, roleIds, myTop, [community ? community.position : null]));
+			await optional("Owner role held by the guild owner", () =>
+				assignOwnerRole(guildId, guild.owner_id, roleIds["Owner"]));
 		}
 	}
 
