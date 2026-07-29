@@ -4,13 +4,21 @@
 // drops requests and disconnects the socket (close 1006; hot reconnect loops
 // have been reported to extend throttling 30-60 min).
 //
-// Limits (from CompanionServer.Listener via the rustplus.js README):
+// Limits (from CompanionServer.Listener via the rustplus.js README — still
+// UNMEASURED by us, unlike the connection cap below):
 //   per PlayerID: 25 tokens, +3/s  <- the bucket estimated here
 //   per IP:       50 tokens, +15/s (shared by every bot on one game server)
 // A MarkerFeed delegate bot idles at ~1.4 tokens/s of its 3/s refill (team
 // poll + marker poll, both 1.5s since 2026-07-19 — at 1s each they ate 67%
 // of the refill), so the estimate is the number that actually predicts
 // throttling during chat/command bursts.
+//
+// NOT the platform ceiling, though. MEASURED 2026-07-29 on a real server
+// (build 2631): a game server accepts exactly 5 concurrent Rust+ websockets
+// per SOURCE IP and refuses the 6th outright — see
+// RustPlusBot.MAX_CONNECTIONS_PER_IP. One bot is one socket, so connections
+// run out at 5 bots per server while the per-IP token bucket is still only
+// ~44% spent. Count sockets, not tokens, when asking "does another bot fit".
 //
 // Pure + injectable clock, mirroring bm-gateway/lib/ledger.js. Tracking only —
 // nothing here throttles (that's PLAN phase 3, a separate decision).

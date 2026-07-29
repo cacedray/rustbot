@@ -60,9 +60,15 @@ public class RustPlusService {
     /**
      * Ceiling on bots per user. Nothing capped this before, and a bot is not
      * cheap: each one is a Rust+ websocket, a 1.5s team poll, a share of the
-     * hosting process, and a share of the game server's per-IP token bucket —
-     * which tops out around 20 bots per server across ALL users of this host.
-     * One account creating bots in a loop degrades everyone on those servers.
+     * hosting process, and one of the game server's <b>five</b> connection slots
+     * per source IP.
+     *
+     * <p>Five, measured 2026-07-29 against a real server rather than the "~20"
+     * this javadoc asserted for months (see
+     * {@code RustPlusBot.MAX_CONNECTIONS_PER_IP}). Every bot on this host egresses
+     * from one IP, so five bots fill a game server for ALL users of the platform
+     * and the sixth is refused at the websocket upgrade. One account creating bots
+     * in a loop does not degrade the others, it locks them out.
      */
     @Value("${app.max-bots-per-user:10}")
     private int maxBotsPerUser;

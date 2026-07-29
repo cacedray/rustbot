@@ -349,6 +349,43 @@ class BotManager {
 		return {
 			now: Date.now(),
 			bots,
+			// Per GAME SERVER, which is the grain the scarce resources are keyed on.
+			//
+			// MEASURED 2026-07-29 against a real Rust server (build 2631, staging
+			// branch, RCON + a connection sweep): the game server accepts exactly
+			// **5 concurrent Rust+ websockets per SOURCE IP**, and refuses the 6th
+			// outright — not a throttle, a rejected upgrade. Verified per-IP rather
+			// than global by holding 5 from 127.0.0.1 while a second source address
+			// opened more at the same time. `app.maxconnectionsperip` reads 5 but
+			// editing it at runtime changes nothing, so treat 5 as fixed.
+			//
+			// Every bot is one websocket and every bot on this host shares one
+			// egress IP, so `connections` here IS the platform's hard ceiling for
+			// that server: at 5 it is full, and the only thing that raises it is a
+			// second egress IP. That is why this rollup exists — the per-bot
+			// `rustplus` snapshots above model the per-PLAYER token bucket, which
+			// (at 5 bots x ~1.33 tok/s vs a 15 tok/s per-IP refill, ~44%) can never
+			// be the binding limit. Count connections, not tokens.
+			servers: Object.values(
+				bots.reduce((acc, b) => {
+					const s = (acc[b.server] ??= {
+						serverKey: b.server,
+						serverName: b.serverName,
+						connections: 0,
+						connected: 0,
+						maxConnectionsPerIp: RustPlusBot.MAX_CONNECTIONS_PER_IP,
+						tokensPerMin: 0,
+						callsPerMin: 0,
+					});
+					s.connections += 1;
+					if (b.wsConnected) s.connected += 1;
+					if (b.rustplus) {
+						s.tokensPerMin += b.rustplus.lastMinTokens || 0;
+						s.callsPerMin += b.rustplus.lastMinCalls || 0;
+					}
+					return acc;
+				}, {}),
+			).map((s) => ({ ...s, atCeiling: s.connections >= s.maxConnectionsPerIp })),
 			feeds: Object.entries(this.markerFeeds).map(([serverKey, feed]) => ({
 				serverKey,
 				subscribers: feed.size,

@@ -477,6 +477,45 @@ const Admin = () => {
                 </span>
                 <span className="chip">FCM listeners {runtime.fcmConnections}</span>
               </div>
+
+              {/* The platform's hard ceiling, per game server. A server accepts
+                  5 Rust+ sockets per source IP and refuses the 6th outright, and
+                  every bot here egresses from one IP — so this is "how full is
+                  this server for ALL users", not just for us. */}
+              {runtime.servers && runtime.servers.length > 0 && (
+                <>
+                  <h4>Game servers · Rust+ connection slots</h4>
+                  <table className="data-table dense">
+                    <thead>
+                      <tr>
+                        <th>server</th>
+                        <th>address</th>
+                        <th className="num">slots used</th>
+                        <th className="num">tok/min</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {runtime.servers.map((s) => (
+                        <tr key={s.serverKey}>
+                          <td>{s.serverName || "(unnamed)"}</td>
+                          <td className="admin-path">{s.serverKey}</td>
+                          <td className="num">
+                            <span className={`role-chip${s.atCeiling ? "" : " on"} fixed`}>
+                              {s.connections}/{s.maxConnectionsPerIp}
+                              {s.atCeiling ? " FULL" : ""}
+                            </span>
+                          </td>
+                          <td className="num">{s.tokensPerMin}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <span className="panel-meta">
+                    5 sockets per source IP is the game server's own limit, shared with
+                    every other user of that server. A full one refuses the next bot.
+                  </span>
+                </>
+              )}
             </div>
           )}
         </section>

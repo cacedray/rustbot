@@ -576,6 +576,29 @@ class RustPlusBot {
 	// rate-limit disconnect, which otherwise reads as a plain connection failure.
 	static API_BUCKET_WARN_FLOOR = 5;
 
+	/**
+	 * How many Rust+ websockets ONE source IP may hold open to ONE game server.
+	 *
+	 * MEASURED 2026-07-29 against a real server (staging branch, build 2631) —
+	 * not read off a README. RCON reports `app.maxconnectionsperip: "5"`, and a
+	 * connection sweep confirms it: the 6th concurrent socket from the same
+	 * address is refused at the upgrade (non-101), not throttled. Editing the
+	 * convar at runtime changes nothing (readback moves, behaviour does not), so
+	 * treat 5 as fixed for a running server.
+	 *
+	 * It is genuinely PER SOURCE IP, not per server: with 5 held from one address
+	 * a second address opened more at the same moment.
+	 *
+	 * This is the platform's real ceiling, and it is a hard refusal rather than
+	 * the soft throttle everything here was designed around. One bot is one
+	 * socket and every bot on this host shares one egress IP, so **5 bots per
+	 * game server, across all users**, and the only thing that raises it is a
+	 * second egress IP. The per-player token bucket modelled in apiLedger.js
+	 * cannot bind first: 5 bots idle at ~6.7 tok/s against a 15 tok/s per-IP
+	 * refill, so connections run out at roughly 44% of the token budget.
+	 */
+	static MAX_CONNECTIONS_PER_IP = 5;
+
 	keepConAlive() {
 		if (this.stopped) return;
 		const rp = this.rustplus;

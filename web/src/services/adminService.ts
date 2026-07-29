@@ -82,9 +82,26 @@ export interface RuntimeBot {
   rustplus: RustplusApiStats | null;
 }
 
+// Per GAME SERVER, the grain the platform's hard ceiling is keyed on: a server
+// accepts 5 concurrent Rust+ websockets per source IP and refuses the 6th
+// (measured 2026-07-29). Every bot here shares one egress IP, so `connections`
+// against `maxConnectionsPerIp` is literally "how full is this server for
+// everyone". Optional so an older node-bot image renders without it.
+export interface RuntimeServer {
+  serverKey: string;
+  serverName: string | null;
+  connections: number;
+  connected: number;
+  maxConnectionsPerIp: number;
+  tokensPerMin: number;
+  callsPerMin: number;
+  atCeiling: boolean;
+}
+
 export interface RuntimeStats {
   now: number;
   bots: RuntimeBot[];
+  servers?: RuntimeServer[];
   fcmConnections: number;
   discord: { enabled: boolean; ready: boolean };
 }
