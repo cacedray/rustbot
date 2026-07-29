@@ -7,7 +7,6 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -24,6 +23,9 @@ import java.util.ArrayList;
  *   <li>{@code ADMIN_USERS} — comma-separated usernames that get the
  *       {@code admin} authority (grants only; never revokes). Users that don't
  *       exist yet are skipped and picked up on a later restart.</li>
+ *   <li>{@code OWNER_USERS} — same shape, for the {@code owner} authority: the
+ *       only tier that may change other accounts' authorities. Env-only by
+ *       design, so the top of the ladder cannot be reached through the API.</li>
  * </ul>
  */
 @Component
@@ -36,7 +38,9 @@ public class StartupBootstrap implements ApplicationRunner {
     // stand out in a tail rather than blend into the startup noise.
     private static final Logger log = LoggerFactory.getLogger(StartupBootstrap.class);
 
-    public static final String ADMIN_AUTHORITY = "admin";
+    // Aliases kept so the security config and the services that reference them
+    // don't have to churn; Authorities is the one place they are defined.
+    public static final String ADMIN_AUTHORITY = Authorities.ADMIN;
     // Public because it is a reserved name (see ReservedUsernames) — this account
     // bypasses every per-bot access check, so nobody else may ever hold it.
     public static final String SERVICE_ACCOUNT_USERNAME = "server";
@@ -45,7 +49,7 @@ public class StartupBootstrap implements ApplicationRunner {
      * routes (/discord/**) on something the security layer can actually see,
      * instead of matching a username string in each service.
      */
-    public static final String SERVICE_AUTHORITY = "service";
+    public static final String SERVICE_AUTHORITY = Authorities.SERVICE;
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -55,6 +59,9 @@ public class StartupBootstrap implements ApplicationRunner {
 
     @Value("${admin.users:}")
     private String adminUsers;
+
+    @Value("${owner.users:}")
+    private String ownerUsers;
 
     public StartupBootstrap(UserRepository userRepository, PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
@@ -66,6 +73,7 @@ public class StartupBootstrap implements ApplicationRunner {
         ensureServiceAccount();
         ensureServiceAuthority();
         ensureAdmins();
+        ensureOwners();
     }
 
     private void ensureServiceAccount() {
@@ -88,7 +96,7 @@ public class StartupBootstrap implements ApplicationRunner {
      */
     private void ensureServiceAuthority() {
         userRepository.findByUsername(SERVICE_ACCOUNT_USERNAME).ifPresent(user -> {
-            if (hasAuthority(user, SERVICE_AUTHORITY)) return;
+            if (user.hasAuthority(SERVICE_AUTHORITY)) return;
             user.addAuthority(SERVICE_AUTHORITY);
             userRepository.save(user);
             log.info("Bootstrap: granted '{}' to {}", SERVICE_AUTHORITY, SERVICE_ACCOUNT_USERNAME);
@@ -96,24 +104,47 @@ public class StartupBootstrap implements ApplicationRunner {
     }
 
     private void ensureAdmins() {
-        if (adminUsers == null || adminUsers.isBlank()) return;
-        for (String name : adminUsers.split(",")) {
+        grant(adminUsers, "admin", ADMIN_AUTHORITY);
+    }
+
+    /**
+     * OWNER_USERS: the accounts allowed to change other people's authorities.
+     *
+     * <p>Grants {@code admin} alongside {@code owner} — the user-admin controls
+     * live inside the admin panel, so an owner who could not open it would own
+     * nothing.
+     *
+     * <p>Falls back to ADMIN_USERS when unset so an upgraded deployment that has
+     * never heard of OWNER_USERS ends up with a working top tier rather than one
+     * nobody holds (which would make authorities uneditable until someone edited
+     * Mongo — exactly the state this replaces). Every stack here sets it
+     * explicitly, so the fallback is for the upgrade, not for normal operation.
+     *
+     * <p>Grant-only like the rest of this class: taking the owner tier back means
+     * removing the name from OWNER_USERS <em>and</em> pulling the authority off
+     * the document, because a restart will not do it for you.
+     */
+    private void ensureOwners() {
+        String names = ownerUsers == null || ownerUsers.isBlank() ? adminUsers : ownerUsers;
+        grant(names, "owner", Authorities.OWNER, ADMIN_AUTHORITY);
+    }
+
+    private void grant(String csvUsernames, String what, String... authorities) {
+        if (csvUsernames == null || csvUsernames.isBlank()) return;
+        for (String name : csvUsernames.split(",")) {
             String username = name.trim();
             if (username.isEmpty()) continue;
             userRepository.findByUsername(username).ifPresentOrElse(user -> {
-                if (hasAuthority(user, ADMIN_AUTHORITY)) return;
-                user.addAuthority(ADMIN_AUTHORITY);
-                userRepository.save(user);
-                log.warn("Bootstrap: granted '{}' to {}", ADMIN_AUTHORITY, username);
+                boolean changed = false;
+                for (String authority : authorities) {
+                    if (user.hasAuthority(authority)) continue;
+                    user.addAuthority(authority);
+                    log.warn("Bootstrap: granted '{}' to {}", authority, username);
+                    changed = true;
+                }
+                if (changed) userRepository.save(user);
             }, () -> log.info(
-                    "Bootstrap: admin user '{}' doesn't exist yet - will retry next start", username));
+                    "Bootstrap: {} user '{}' doesn't exist yet - will retry next start", what, username));
         }
-    }
-
-    private boolean hasAuthority(User user, String authority) {
-        if (user.getGrantedAuthorities() == null) return false;
-        return user.getGrantedAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .anyMatch(authority::equals);
     }
 }

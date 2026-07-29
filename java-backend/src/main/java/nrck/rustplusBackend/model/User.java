@@ -97,8 +97,38 @@ public class User {
     // sync on the user document.
     public List<GrantedAuthority> grantedAuthorities;
 
+    public boolean hasAuthority(String authority) {
+        if (grantedAuthorities == null) return false;
+        return grantedAuthorities.stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(authority::equals);
+    }
+
+    /**
+     * Idempotent. The list is a set in everything but its type, and a doubled
+     * grant would render twice in the admin panel and need two revokes to undo.
+     */
     public void addAuthority(String authority) {
         if (grantedAuthorities == null) grantedAuthorities = new ArrayList<>();
+        if (hasAuthority(authority)) return;
         grantedAuthorities.add(new SimpleGrantedAuthority(authority));
+    }
+
+    /**
+     * Matches on the authority STRING, not on object identity: what Mongo reads
+     * back is a freshly constructed SimpleGrantedAuthority, never the instance
+     * that was added.
+     *
+     * @return true if something was actually removed.
+     */
+    public boolean removeAuthority(String authority) {
+        if (grantedAuthorities == null) return false;
+        return grantedAuthorities.removeIf(a -> authority.equals(a.getAuthority()));
+    }
+
+    /** The plain strings, for DTOs and logs. Never null. */
+    public List<String> authorityNames() {
+        if (grantedAuthorities == null) return List.of();
+        return grantedAuthorities.stream().map(GrantedAuthority::getAuthority).toList();
     }
 }

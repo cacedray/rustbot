@@ -22,4 +22,15 @@ public class AuthUtils {
         return hasAuth(auth, StartupBootstrap.ADMIN_AUTHORITY) || hasAuth(auth, perm);
     }
 
+    /**
+     * The owner tier — the only one that may change another account's
+     * authorities. Note this is NOT implied by admin: an admin who could promote
+     * other admins would make the tier meaningless, since any of them could then
+     * promote anyone. Granted from OWNER_USERS at boot and never through the API
+     * (see {@link Authorities#OWNER}).
+     */
+    public static boolean isOwner(Authentication auth) {
+        return hasAuth(auth, Authorities.OWNER);
+    }
+
 }

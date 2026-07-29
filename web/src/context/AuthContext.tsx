@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from "react";
-import { loginApi, logoutApi, refreshApi, registerApi } from "../services/authService";
+import { loginApi, logoutApi, permissionsApi, refreshApi, registerApi } from "../services/authService";
 import { closeWebSocket } from "../backendConnection/websocket";
 import { SESSION_EXPIRED_EVENT } from "../services/session";
 import { BotData, TOKEN } from "../types";
@@ -9,11 +9,19 @@ type AuthResult = {
   error: string;
 };
 
-// Authority that lets a user generate registration tokens / manage onboarding.
-const ADMIN_PERMISSION = "generateRegistrationToken";
-// Authority for the system admin panel (/admin) — granted via the backend's
-// ADMIN_USERS bootstrap.
+// Authority that lets a user mint one-time invite codes.
+const INVITE_PERMISSION = "generateRegistrationToken";
+// Authority for the system admin panel (/admin) — granted via ADMIN_USERS at
+// boot, or by the owner from the panel's own Users table.
 const SYSTEM_ADMIN_PERMISSION = "admin";
+// The tier above admin: the only one that may change anyone's authorities.
+// Comes from OWNER_USERS in the deployment and has no API path, so admin does
+// NOT imply it — see the backend's Authorities.
+const OWNER_PERMISSION = "owner";
+
+// Permissions are read back from the server this often at most, so a focus-heavy
+// alt-tab session doesn't turn into a request per switch.
+const PERMISSION_SYNC_MS = 60 * 1000;
 
 // --- Rolling session ---------------------------------------------------------
 // Tokens are a fixed 24h with no refresh-token rotation, so anyone who did not
@@ -48,8 +56,11 @@ interface AuthContextType {
   token: TOKEN;
   user: string | null;
   permissions: string[];
-  isAdmin: boolean;
+  /** May mint invite codes — either directly, or via admin, which covers it. */
+  canInvite: boolean;
   isSystemAdmin: boolean;
+  /** May change other accounts' authorities. Nobody else can, admins included. */
+  isOwner: boolean;
   getBotsFromLogin: () => BotData[];
   login: (userName: string, password: string) => Promise<AuthResult>;
   /** Store a ready-made session (the Steam flow ends with a LoginResponse,
@@ -137,6 +148,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // seed for the dashboard's first paint, and overwriting it out of band is how
   // the dashboard used to blank itself.
   const refreshInFlight = useRef(false);
+  const lastPermissionSync = useRef(0);
   const slideSession = async (force = false) => {
     const current = localStorage.getItem("authToken");
     if (!current || refreshInFlight.current) return;
@@ -159,9 +171,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPermissions(result.permissions ?? []);
       localStorage.setItem("authToken", result.token);
       localStorage.setItem("permissions", JSON.stringify(result.permissions ?? []));
+      // These came from the server just now — no need for the sync to ask again.
+      lastPermissionSync.current = Date.now();
     } finally {
       refreshInFlight.current = false;
     }
+  };
+
+  // Re-read the authorities the server actually holds for this account.
+  //
+  // Everything the UI gates on comes out of a localStorage snapshot taken at
+  // login, so before this a role granted to somebody already signed in stayed
+  // invisible to them until their token happened to roll — up to a full day —
+  // and a revoked one kept offering controls the backend was already refusing.
+  // Neither is acceptable once roles are handed out from a panel rather than by
+  // editing the database, so this runs on every load and on tab focus.
+  //
+  // Cosmetic only: nothing is enforced from this list, on either side. The
+  // backend re-reads the real authorities from Mongo on every single request.
+  const syncPermissions = async (force = false) => {
+    const current = localStorage.getItem("authToken");
+    if (!current) return;
+    if (!force && Date.now() - lastPermissionSync.current < PERMISSION_SYNC_MS) return;
+    lastPermissionSync.current = Date.now();
+    const fresh = await permissionsApi(current);
+    // null is "couldn't ask" (offline, backend down, session ended). Keeping what
+    // we have beats blanking someone's menus over a dropped request; the 401 path
+    // is what ends a session.
+    if (!fresh) return;
+    setPermissions(fresh);
+    localStorage.setItem("permissions", JSON.stringify(fresh));
   };
 
   const isTokenExpired = (token: string): boolean => {
@@ -198,6 +237,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // The whole point of the rolling session: opening the app is what keeps it
     // alive. Fire-and-forget — nothing here blocks the first render.
     void slideSession();
+    // Unconditional, unlike slideSession: a token minted 5 minutes ago is fine
+    // as a token and can still carry a stale permission list.
+    void syncPermissions(true);
 
   }, []);
 
@@ -206,7 +248,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // laptop-lid case, where timers are throttled or suspended entirely and the
   // token can be hours past due the moment the machine wakes.
   useEffect(() => {
-    const tick = () => void slideSession();
+    const tick = () => {
+      void slideSession();
+      void syncPermissions();
+    };
     const timer = setInterval(tick, REFRESH_CHECK_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") tick();
@@ -230,15 +275,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, []);
 
+  // Exactly the backend's gate on /admin/** — hasAuthority("admin"), and owner
+  // does not stand in for it. The bootstrap grants both together, so an owner
+  // always has this; deriving it from ownership instead would show the panel to
+  // someone the API would then 403 on every call.
   const isSystemAdmin = permissions.includes(SYSTEM_ADMIN_PERMISSION);
-  // The system admin implicitly holds the onboarding permission — matches
+  const isOwner = permissions.includes(OWNER_PERMISSION);
+  // The system admin implicitly holds every operator permission — matches
   // AuthUtils.hasAuthOrAdmin on the backend. Keeping these two grants separate
   // is what hid auth-code creation from the admin panel: the only account with
   // "admin" never had the older "generateRegistrationToken" grant.
-  const isAdmin = isSystemAdmin || permissions.includes(ADMIN_PERMISSION);
+  const canInvite = isSystemAdmin || permissions.includes(INVITE_PERMISSION);
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, restoring, token, user, permissions, isAdmin, isSystemAdmin, getBotsFromLogin, login, adoptSession, register, logout, clearLocalSession }}>
+    <AuthContext.Provider value={{ isAuthenticated, restoring, token, user, permissions, canInvite, isSystemAdmin, isOwner, getBotsFromLogin, login, adoptSession, register, logout, clearLocalSession }}>
       {children}
     </AuthContext.Provider>
   );

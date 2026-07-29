@@ -1,5 +1,6 @@
 package nrck.rustplusBackend.service;
 
+import nrck.rustplusBackend.Authorities;
 import nrck.rustplusBackend.BackendConfig;
 import nrck.rustplusBackend.model.RustPlusBot;
 import nrck.rustplusBackend.model.User;
@@ -9,7 +10,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
@@ -74,15 +74,18 @@ public class AdminService {
             Map<String, Object> u = new LinkedHashMap<>();
             u.put("id", user.getId());
             u.put("username", user.getUsername());
-            u.put("authorities", user.getGrantedAuthorities() == null
-                    ? List.of()
-                    : user.getGrantedAuthorities().stream().map(GrantedAuthority::getAuthority).toList());
+            u.put("authorities", user.authorityNames());
+            u.put("enabled", user.isEnabled());
             users.add(u);
         }
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("bots", bots);
         out.put("users", users);
+        // The roles the panel may hand out, with their labels — sent rather than
+        // hardcoded in the SPA so there is one description of what a role means,
+        // and the buttons cannot offer something the backend would refuse.
+        out.put("grantableAuthorities", Authorities.GRANTABLE);
         out.put("runningCount", running.size());
         return ResponseEntity.ok(out);
     }

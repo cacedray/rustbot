@@ -42,7 +42,7 @@ const UserSettings: React.FC = () => {
     const [open, setOpen] = useState(false);
     const [listenState, setListenState] = useState(false);
     const { savedJson, startListen, getFcmState } = useBots();
-    const { token, isAdmin, user, clearLocalSession } = useAuth();
+    const { token, canInvite, user, clearLocalSession } = useAuth();
 
     const [savedConfig, setSavedConfig] = useState<SavedConfig | null>(null);
     const [deleteConfirm, setDeleteConfirm] = useState("");
@@ -244,11 +244,20 @@ const UserSettings: React.FC = () => {
                             <h2>User Settings</h2>
                         </div>
 
-                        {isAdmin && (
+                        {/* Shown to anyone actually holding the grant, not only to
+                            admins — the owner can hand "Invites" to a regular
+                            account from the admin panel, and this is where that
+                            person then uses it. canInvite covers admins too (admin
+                            implies every operator permission, backend-side). */}
+                        {canInvite && (
                             <section className="settings-card">
-                                <h3>User Management</h3>
+                                <h3>Invite codes</h3>
+                                <div className="cred-sub">
+                                    Sign-ups are invite-only. Each code admits one account and
+                                    expires in 24 hours.
+                                </div>
                                 <button className="primary-btn" onClick={handleGenerateToken}>
-                                    Generate Registration Token
+                                    Generate invite code
                                 </button>
                                 {regToken && (
                                     <div
@@ -258,11 +267,13 @@ const UserSettings: React.FC = () => {
                                     >
                                         <code>{regToken}</code>
                                         <span className="token-hint">
-                                            {regCopied ? "Copied to clipboard ✓" : "Share with the new user, click to copy."}
+                                            {regCopied
+                                                ? "Copied to clipboard ✓"
+                                                : "Give it to the new user for Create account, click to copy."}
                                         </span>
                                     </div>
                                 )}
-                                {genError && <p className="settings-error">Could not generate a token.</p>}
+                                {genError && <p className="settings-error">Could not generate a code.</p>}
                             </section>
                         )}
 

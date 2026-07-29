@@ -103,6 +103,11 @@ services:
       REGISTER_SECRET: ${REGISTER_SECRET}
       SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}
       ADMIN_USERS: Nils
+      # The owner tier — the only accounts that can hand out authorities in the
+      # admin panel. Kept separate from ADMIN_USERS precisely so admins can be
+      # added (through the panel, or here) without any of them gaining the power
+      # to add more. Env-only: there is no API path to this authority.
+      OWNER_USERS: Nils
       DEV_ENDPOINTS: "true"
       # FCM listeners are OPT-IN here, unlike prod. This stack's database is a
       # copy of prod's, so its Rust+ credentials are the SAME credentials — a

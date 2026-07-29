@@ -5,6 +5,7 @@ import nrck.rustplusBackend.model.ChatLog;
 import nrck.rustplusBackend.observability.EventLog;
 import nrck.rustplusBackend.service.AccountDeletionService;
 import nrck.rustplusBackend.service.AdminService;
+import nrck.rustplusBackend.service.AuthorityService;
 import nrck.rustplusBackend.service.ChatLogService;
 import nrck.rustplusBackend.service.ConsoleService;
 import nrck.rustplusBackend.service.RustPlusService;
@@ -30,14 +31,17 @@ public class AdminController {
     private final SessionService sessionService;
     private final AccountDeletionService accountDeletionService;
     private final ConsoleService consoleService;
+    private final AuthorityService authorityService;
     private final EventLog events;
     private final AlertRouter alertRouter;
 
     public AdminController(AdminService adminService, RustPlusService rustPlusService, ChatLogService chatLogService,
                            SessionService sessionService, AccountDeletionService accountDeletionService,
-                           ConsoleService consoleService, EventLog events, AlertRouter alertRouter) {
+                           ConsoleService consoleService, AuthorityService authorityService,
+                           EventLog events, AlertRouter alertRouter) {
         this.events = events;
         this.alertRouter = alertRouter;
+        this.authorityService = authorityService;
         this.adminService = adminService;
         this.rustPlusService = rustPlusService;
         this.chatLogService = chatLogService;
@@ -122,6 +126,28 @@ public class AdminController {
                 .with("value", value)
                 .warn();
         return sessionService.setEnabled(username, value);
+    }
+
+    /**
+     * Grant or revoke one authority on another account — the supported way to
+     * make somebody an admin, or to let them hand out invite codes, without
+     * editing the environment and restarting (or editing Mongo by hand, which is
+     * what this replaces and which no backup restore preserves).
+     *
+     * <p>Reaching this route only proves the caller is an admin. The check that
+     * matters — the OWNER tier — is inside {@link AuthorityService}, along with
+     * the allowlist of what may be granted; see there for why admin deliberately
+     * does not imply the right to create more admins.
+     *
+     * <p>The audit event is emitted by the service, which is the only place that
+     * knows whether anything actually changed.
+     */
+    @PostMapping("/users/{username}/authorities")
+    public ResponseEntity<String> setAuthority(Authentication authentication,
+                                               @PathVariable String username,
+                                               @RequestParam String authority,
+                                               @RequestParam boolean value) {
+        return authorityService.setAuthority(authentication, username, authority, value);
     }
 
     // Erasure on someone's behalf — a data-deletion request that arrives by email

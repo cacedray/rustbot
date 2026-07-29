@@ -33,11 +33,22 @@ export interface AdminUser {
   id: string;
   username: string;
   authorities: string[];
+  enabled: boolean;
+}
+
+// A role the panel is allowed to hand out, described by the backend rather than
+// by this file — see Authorities.GRANTABLE. Anything a user holds that is NOT in
+// this list ("owner", "service") is shown but never editable.
+export interface GrantableAuthority {
+  name: string;
+  label: string;
+  description: string;
 }
 
 export interface AdminOverview {
   bots: AdminBot[];
   users: AdminUser[];
+  grantableAuthorities: GrantableAuthority[];
   runningCount: number;
 }
 
@@ -188,6 +199,34 @@ export interface ConsoleSnapshot {
 
 export const getAdminConsole = (source: ConsoleSource, token: TOKEN, lines = 300) =>
   getJson<ConsoleSnapshot>(`/admin/console/${source}?lines=${lines}`, token);
+
+// Grant or revoke one role on another account. Owner-only server-side; the panel
+// hides the controls from everyone else, but that is presentation — the refusal
+// is the backend's, and its plain-text reason is what gets shown on failure
+// rather than a generic "something went wrong".
+export type AuthorityResult = { ok: true } | { ok: false; error: string };
+
+export const setUserAuthority = async (
+  username: string,
+  authority: string,
+  value: boolean,
+  token: TOKEN,
+): Promise<AuthorityResult> => {
+  const query = `authority=${encodeURIComponent(authority)}&value=${value}`;
+  try {
+    const res = await authedFetch(
+      `/admin/users/${encodeURIComponent(username)}/authorities?${query}`,
+      token,
+      { method: "POST" },
+    );
+    if (res.ok) return { ok: true };
+    const body = (await res.text().catch(() => "")).trim();
+    return { ok: false, error: body || `Role change failed (${res.status}).` };
+  } catch (err) {
+    console.error("Set authority failed:", err);
+    return { ok: false, error: "Could not reach the server." };
+  }
+};
 
 // Admin kill switch / restart for any bot (not just owned ones).
 export const adminToggleBot = async (

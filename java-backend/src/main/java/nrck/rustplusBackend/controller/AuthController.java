@@ -20,6 +20,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -27,6 +28,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/auth")
@@ -222,6 +224,31 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
         return rustPlusService.loginResponse(jwtService.generateToken(user), user.getUsername());
+    }
+
+    /**
+     * The caller's CURRENT authorities, and nothing else.
+     *
+     * <p>The SPA caches its permission list in localStorage from whatever the
+     * login answered with, so an authority granted while somebody was signed in
+     * stayed invisible to them until their token happened to roll — up to a full
+     * day — and a revoked one kept offering controls the backend was already
+     * refusing. This is the cheap re-read that fixes both ends: {@code
+     * JwtAuthFilter} has already loaded the account for this request, so
+     * answering costs no database work at all.
+     *
+     * <p>Cosmetic, deliberately. Nothing is ever enforced from this list — every
+     * request re-reads the account's real authorities from Mongo.
+     */
+    @GetMapping("/permissions")
+    public ResponseEntity<Map<String, Object>> permissions(Authentication authentication) {
+        if (authentication == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(Map.of(
+                "username", authentication.getName(),
+                "permissions", authentication.getAuthorities().stream()
+                        .map(GrantedAuthority::getAuthority).toList()));
     }
 
     /**

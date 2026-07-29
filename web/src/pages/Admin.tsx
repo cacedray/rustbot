@@ -11,6 +11,7 @@ import {
   getAdminBm,
   getAdminOverview,
   getAdminRuntime,
+  setUserAuthority,
 } from "../services/adminService";
 import RateChip from "../components/RateChip";
 import { generateRegistrationToken } from "../services/botservices";
@@ -57,8 +58,31 @@ const StateDot = ({ on, labels }: { on: boolean; labels: [string, string] }) => 
   </span>
 );
 
+// Authorities that exist but are never handed out from here. The backend refuses
+// to grant or revoke either (Authorities.GRANTABLE), so they render as facts
+// about an account rather than as controls — and they DO render, because a role
+// list that quietly omits the most privileged entry is worse than no list.
+type FixedRole = { label: string; title: string };
+
+const FIXED_ROLES: Record<string, FixedRole> = {
+  owner: {
+    label: "Owner",
+    title: "Can grant and revoke roles. Set by OWNER_USERS in the deployment, not from here.",
+  },
+  service: {
+    label: "Service",
+    title: "The bot service's own account. Not a person, and not editable.",
+  },
+};
+
+// hasOwnProperty, not `in`: authority strings come out of the database, and `in`
+// would report a hand-written one called "constructor" or "toString" as a known
+// fixed role and lock the whole row.
+const fixedRole = (name: string): FixedRole | null =>
+  Object.prototype.hasOwnProperty.call(FIXED_ROLES, name) ? FIXED_ROLES[name] : null;
+
 const Admin = () => {
-  const { token, isSystemAdmin } = useAuth();
+  const { token, isSystemAdmin, isOwner } = useAuth();
   const navigate = useNavigate();
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [runtime, setRuntime] = useState<RuntimeStats | null>(null);
@@ -72,6 +96,9 @@ const Admin = () => {
   const [codeError, setCodeError] = useState<string | null>(null);
   const [minting, setMinting] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
+  // "<username>:<authority>" of the role toggle currently in flight.
+  const [roleBusy, setRoleBusy] = useState<string | null>(null);
+  const [roleError, setRoleError] = useState<string | null>(null);
 
   const refresh = async () => {
     const [o, r, b] = await Promise.all([
@@ -128,6 +155,21 @@ const Admin = () => {
   };
 
   const codeCopyHint = "click the code to copy · one use, expires in 24h";
+
+  // Grant or revoke a role, then re-read the overview so the row shows what the
+  // server actually stored rather than what we optimistically assumed.
+  const setRole = async (username: string, authority: string, value: boolean) => {
+    const key = `${username}:${authority}`;
+    setRoleBusy(key);
+    setRoleError(null);
+    const result = await setUserAuthority(username, authority, value, token);
+    if (!result.ok) setRoleError(result.error);
+    await refresh();
+    setRoleBusy(null);
+  };
+
+  // Sent by the backend, so the buttons can never offer a role it would refuse.
+  const roles = overview?.grantableAuthorities ?? [];
 
   const counters = bm ? Object.entries(bm.counters) : [];
 
@@ -456,22 +498,90 @@ const Admin = () => {
           {!overview ? (
             <p className="empty-note">—</p>
           ) : (
-            <table className="data-table dense">
-              <thead>
-                <tr>
-                  <th>username</th>
-                  <th>authorities</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.users.map((u) => (
-                  <tr key={u.id}>
-                    <td>{u.username}</td>
-                    <td>{u.authorities.length ? u.authorities.join(", ") : "—"}</td>
+            <>
+              <table className="data-table dense">
+                <thead>
+                  <tr>
+                    <th>username</th>
+                    <th>roles</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {overview.users.map((u) => {
+                    // Owner and the service account are off-limits as targets —
+                    // the backend refuses either, so offering the buttons would
+                    // only produce a 403 to explain away.
+                    const fixed = u.authorities
+                      .map(fixedRole)
+                      .filter((r): r is FixedRole => r !== null);
+                    const locked = fixed.length > 0;
+                    return (
+                      <tr key={u.id}>
+                        <td>
+                          {u.username}
+                          {!u.enabled && <span className="role-note">disabled</span>}
+                        </td>
+                        <td>
+                          <div className="role-chips">
+                            {fixed.map((r) => (
+                              <span key={r.label} className="role-chip on fixed" title={r.title}>
+                                {r.label}
+                              </span>
+                            ))}
+                            {roles.map((role) => {
+                              const held = u.authorities.includes(role.name);
+                              // Admin carries every operator permission
+                              // implicitly (backend AuthUtils.hasAuthOrAdmin), so
+                              // rendering "Invites" as off next to an admin who
+                              // can already mint codes would simply be wrong.
+                              const implied =
+                                !held &&
+                                role.name !== "admin" &&
+                                u.authorities.includes("admin");
+                              const key = `${u.username}:${role.name}`;
+                              const editable = isOwner && !locked && !implied;
+                              return (
+                                <button
+                                  key={role.name}
+                                  type="button"
+                                  className={`role-chip${held || implied ? " on" : ""}${
+                                    editable ? "" : " fixed"
+                                  }`}
+                                  disabled={!editable || roleBusy === key}
+                                  title={
+                                    implied
+                                      ? `${role.description} (already covered by Admin)`
+                                      : role.description
+                                  }
+                                  onClick={() => setRole(u.username, role.name, !held)}
+                                >
+                                  {roleBusy === key ? "…" : role.label}
+                                </button>
+                              );
+                            })}
+                            {/* Only when there is genuinely nothing to draw —
+                                the off-state toggles already say "holds
+                                neither", so a "no roles" label beside them
+                                would contradict the row it sits in. */}
+                            {!fixed.length && !roles.length && (
+                              <span className="role-note">—</span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className="admin-body">
+                <span className={`panel-meta${roleError ? " err" : ""}`}>
+                  {roleError ??
+                    (isOwner
+                      ? "click a role to grant or revoke it · takes effect on their next request"
+                      : "roles are read-only here — only the owner account can change them")}
+                </span>
+              </div>
+            </>
           )}
         </section>
       </div>

@@ -85,6 +85,27 @@ export const refreshApi = async (token: string): Promise<RefreshOutcome> => {
   }
 };
 
+// Re-read just the caller's authorities. Separate from /auth/refresh because the
+// two answer different questions: refresh is "keep me signed in" (mints a token,
+// rebuilds the bot list) and is deliberately rate-limited to once an hour, while
+// this is "what am I allowed to do right now" and needs to be current — a role
+// granted while someone is signed in has to show up without a re-login.
+//
+// null on any failure, including 401: an unreachable backend is not a reason to
+// strip a menu the user legitimately has. The session-expiry path owns that.
+export const permissionsApi = async (token: string): Promise<string[] | null> => {
+  try {
+    const res = await fetch(`${BASE_URL}/permissions`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return Array.isArray(data?.permissions) ? (data.permissions as string[]) : null;
+  } catch {
+    return null;
+  }
+};
+
 export type SteamAuthResult =
   | { ok: true; data: LoginApiResult }
   | { ok: false; error: string };

@@ -108,6 +108,11 @@ services:
       # (the server account already exists there; the grant is a no-op once done).
       SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}
       ADMIN_USERS: Nils
+      # The owner tier — the only accounts that can hand out authorities in the
+      # admin panel. Kept separate from ADMIN_USERS precisely so admins can be
+      # added (through the panel, or here) without any of them gaining the power
+      # to add more. Env-only: there is no API path to this authority.
+      OWNER_USERS: Nils
       DEV_ENDPOINTS: "false"
       # What an unset User.fcmListening means here. Defaults to prod's "on"; the
       # box this file runs on was demoted to DEV on 2026-07-28 and sets false in
