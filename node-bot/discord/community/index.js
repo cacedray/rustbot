@@ -8,6 +8,7 @@ const { makeLog } = require("../../util/log.js");
 const { BackendClient } = require("./backendClient.js");
 const { StatusPresence } = require("./presence.js");
 const { BetaAccess } = require("./betaAccess.js");
+const { Announcements } = require("./announcements.js");
 
 consoleBuffer.install();
 const log = makeLog("community");
@@ -75,6 +76,17 @@ if (!TOKEN) {
 			// The status light is the more visible half and must survive a broken
 			// queue: a missing channel should not cost the whole process.
 			log.error(`beta access failed to start: ${err.message}`);
+		}
+
+		// Release announcements, reusing the guild the queue already resolved.
+		// Guarded separately and deliberately last: a release notice must never be
+		// able to take down the status light or the request queue.
+		if (beta.guild) {
+			try {
+				await new Announcements(client, beta.guild).run();
+			} catch (err) {
+				log.error(`announcements failed: ${err.message}`);
+			}
 		}
 	});
 

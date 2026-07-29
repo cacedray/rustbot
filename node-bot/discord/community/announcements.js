@@ -1,0 +1,112 @@
+const { makeLog } = require("../../util/log.js");
+
+const log = makeLog("community").child("announce");
+
+const ANNOUNCE_CHANNEL = "announcements";
+
+/**
+ * Release announcements, posted by the bot itself.
+ *
+ * <p>Why this exists rather than someone pasting the text in: only this process
+ * holds the bot's token, so "the announcement comes from the status bot" is not
+ * something that can be done from outside it. Nils' call, and it is the right one
+ * — a release notice from the product's own bot beats one from a throwaway setup
+ * app or from a person's account.
+ *
+ * <p>Each entry posts ONCE, ever. The idempotency key is the first line: a
+ * re-deploy, a crash loop or a gateway reconnect must not produce a second copy,
+ * and there is no state on disk, so the channel's own history is the record —
+ * the same approach the beta-access cards and the request post use.
+ *
+ * <p>Editing the body of an already-posted version updates the existing message
+ * in place rather than adding a new one, so fixing a typo is a redeploy.
+ */
+const RELEASES = [
+	{
+		version: "v0.2.0",
+		// Nils' wording, kept verbatim. The heading is the idempotency key, so
+		// changing it would repost rather than edit.
+		body: [
+			"## v0.2.0 is live",
+			"",
+			"**Invites are links now.** Open the link, sign in through Steam, pick a username. That's it.",
+			"",
+			"**You can ask for beta access here.** New channel: <#1532144391303594014>. React to the post. If you're approved, your sign-up link arrives as a DM.",
+			"",
+			"**Sign-up is Steam only.** Existing password accounts still sign in normally, but new accounts go through Steam.",
+		].join("\n"),
+	},
+];
+
+/** The line both the post and the lookup agree on. */
+const keyLine = (body) => body.split("\n")[0].trim();
+
+class Announcements {
+	constructor(client, guild) {
+		this.client = client;
+		this.guild = guild;
+	}
+
+	async run(releases = RELEASES) {
+		const channel = this.guild.channels.cache.find(
+			(c) => c.name === ANNOUNCE_CHANNEL && c.isTextBased && c.isTextBased(),
+		);
+		if (!channel) {
+			log.warn(`no #${ANNOUNCE_CHANNEL} channel, nothing announced`);
+			return;
+		}
+
+		// Read the history ONCE, and treat a failed read as "already posted".
+		// Getting this backwards is the only way this class can spam a public
+		// channel, so the unsafe direction is the one that must never be the
+		// fallback. A rate limit or a missing permission means we do nothing.
+		let existing;
+		try {
+			existing = await channel.messages.fetch({ limit: 100 });
+		} catch (err) {
+			log.warn(`could not read #${ANNOUNCE_CHANNEL} (${err.message}), announcing nothing`);
+			return;
+		}
+
+		for (const release of releases) {
+			try {
+				await this.post(channel, existing, release);
+			} catch (err) {
+				log.warn(`${release.version} announcement failed: ${err.message}`);
+			}
+		}
+	}
+
+	async post(channel, existing, { version, body }) {
+		const key = keyLine(body);
+		const mine = existing.find(
+			(m) => m.author.id === this.client.user.id && keyLine(m.content || "") === key,
+		);
+
+		if (mine) {
+			if ((mine.content || "").trim() === body.trim()) {
+				log.info(`${version} already announced, unchanged`);
+				return;
+			}
+			await mine.edit({ content: body });
+			log.info(`${version} announcement updated in place`);
+			return;
+		}
+
+		const sent = await channel.send({ content: body });
+		log.info(`${version} announced in #${channel.name}`);
+
+		// #announcements is an Announcement channel so other servers can follow it,
+		// and a follower receives nothing until the message is PUBLISHED. Best
+		// effort: the announcement itself is already delivered locally, and the
+		// crosspost quota (10/hour) is not worth failing a release over.
+		try {
+			await sent.crosspost();
+			log.info(`${version} published to followers`);
+		} catch (err) {
+			log.info(`not published (${err.message}), the message itself is posted`);
+		}
+	}
+}
+
+module.exports = { Announcements, RELEASES, keyLine };

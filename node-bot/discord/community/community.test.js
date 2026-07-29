@@ -119,6 +119,94 @@ test("a truncated footer is refused rather than half-read", () => {
 	assert.strictEqual(parseCard(card("rustbot-beta-review · 12345"), "self"), null);
 });
 
+// ── release announcements ──────────────────────────────────────────────────
+// The only way this bot can spam a public channel, so the rules are pinned:
+// post once ever, edit in place on a change, and treat an unreadable history as
+// "already posted" rather than as permission to post again.
+
+const { Announcements, RELEASES, keyLine } = require("./announcements.js");
+
+// `existing` is a list of {content, authorId?} already in the channel. The fake
+// messages are built HERE so their edit() records into this harness's own array —
+// building them outside it was a bug in the first version of these tests, and it
+// showed up as the code looking broken when the harness was.
+const announceHarness = ({ existing = [], fetchThrows = false } = {}) => {
+	const sent = [];
+	const edited = [];
+	const messages = existing.map(({ content, authorId = "self" }) => ({
+		author: { id: authorId },
+		content,
+		edit: async ({ content: next }) => edited.push(next),
+	}));
+	const channel = {
+		name: "announcements",
+		isTextBased: () => true,
+		messages: {
+			fetch: async () => {
+				if (fetchThrows) throw new Error("429 rate limited");
+				return { find: (fn) => messages.find(fn) };
+			},
+		},
+		send: async ({ content }) => {
+			sent.push(content);
+			return { crosspost: async () => {} };
+		},
+	};
+	const guild = { channels: { cache: { find: (fn) => (fn(channel) ? channel : undefined) } } };
+	const client = { user: { id: "self" } };
+	return { guild, client, sent, edited };
+};
+
+const ONE = [{ version: "v9.9.9", body: "## v9.9.9 is live\n\nbody text" }];
+
+test("a release is announced when the channel has nothing", async () => {
+	const h = announceHarness();
+	await new Announcements(h.client, h.guild).run(ONE);
+	assert.deepStrictEqual(h.sent, ["## v9.9.9 is live\n\nbody text"]);
+});
+
+test("an already-announced release is not posted twice", async () => {
+	const h = announceHarness({ existing: [{ content: "## v9.9.9 is live\n\nbody text" }] });
+	await new Announcements(h.client, h.guild).run(ONE);
+	assert.deepStrictEqual(h.sent, []);
+	assert.deepStrictEqual(h.edited, []);
+});
+
+test("an edited body updates the existing message instead of adding one", async () => {
+	const h = announceHarness({ existing: [{ content: "## v9.9.9 is live\n\nOLD text" }] });
+	await new Announcements(h.client, h.guild).run(ONE);
+	assert.deepStrictEqual(h.sent, []);
+	assert.deepStrictEqual(h.edited, ["## v9.9.9 is live\n\nbody text"]);
+});
+
+test("somebody else's message with the same heading is not mistaken for ours", async () => {
+	const h = announceHarness({
+		existing: [{ content: "## v9.9.9 is live\n\nbody text", authorId: "someone-else" }],
+	});
+	await new Announcements(h.client, h.guild).run(ONE);
+	assert.deepStrictEqual(h.sent, ["## v9.9.9 is live\n\nbody text"]);
+});
+
+test("an unreadable history posts NOTHING, rather than assuming it is clear", async () => {
+	const harness = announceHarness({ fetchThrows: true });
+	await new Announcements(harness.client, harness.guild).run(ONE);
+	assert.deepStrictEqual(harness.sent, []);
+});
+
+test("the shipped v0.2.0 announcement is well formed", () => {
+	const release = RELEASES.find((r) => r.version === "v0.2.0");
+	assert.ok(release, "v0.2.0 must be in RELEASES");
+	// The heading is the idempotency key; a body whose first line drifted from the
+	// version would repost on the next deploy instead of editing.
+	assert.strictEqual(keyLine(release.body), "## v0.2.0 is live");
+	// Discord's own ceiling.
+	assert.ok(release.body.length <= 2000, "must fit one Discord message");
+	// The standing copy rule: no em dashes in anything a user reads.
+	assert.ok(!release.body.includes("—"), "no em dashes in user-facing copy");
+	// The channel mention has to be a real id or it renders as dead text.
+	assert.match(release.body, /<#\d{17,20}>/);
+});
+
 // ── who may approve ────────────────────────────────────────────────────────
 // The channel is staff-only by construction; this is the belt for the day its
 // overwrites get widened by accident.

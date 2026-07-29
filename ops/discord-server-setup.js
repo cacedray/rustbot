@@ -144,6 +144,13 @@ const LAYOUT = {
 					name: "announcements",
 					topic: "Releases, downtime notices, wipe-day news. Follow this channel to get it in your own server.",
 					announcement: true, // converted to an Announcement channel once Community is on
+					// The community bot posts release announcements here itself
+					// (discord/community/announcements.js) — only its own process
+					// holds its token, so a notice "from the bot" cannot come from
+					// anywhere else. MANAGE_MESSAGES in the preset is also what lets
+					// it PUBLISH, without which followers in other servers receive
+					// nothing.
+					botAccess: "community",
 				},
 				{
 					name: "status",
