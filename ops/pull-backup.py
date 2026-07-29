@@ -91,6 +91,29 @@ STACKS = {
 MIN_ARCHIVE_BYTES = 4096        # anything smaller is a failed dump wearing a filename
 
 
+def prune(out_dir: str, stack: str, keep: int) -> list:
+    """Delete all but the newest `keep` archives for THIS stack. Returns what went.
+
+    Scoped to the stack's own prefix on purpose: dev and prod archives share a
+    directory, and a retention rule that let one evict the other would quietly
+    delete the copies that matter while the loud, frequent job looked healthy.
+
+    The timestamp is YYYYmmddTHHMMSSZ, which sorts lexically as chronologically,
+    so a plain sort is the age order — no stat() and no clock involved.
+    """
+    prefix, ext = f"rustplus-{stack}-", ".tar.gz"
+    archives = sorted(f for f in os.listdir(out_dir)
+                      if f.startswith(prefix) and f.endswith(ext))
+    removed = []
+    for stale in archives[:-keep] if keep > 0 else []:
+        for suffix in (ext, ".sha256"):
+            path = os.path.join(out_dir, stale[:-len(ext)] + suffix)
+            if os.path.exists(path):
+                os.remove(path)
+        removed.append(stale)
+    return removed
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -101,6 +124,9 @@ def main() -> int:
                     help="leave the tar on the server as well (default: removed)")
     ap.add_argument("--force", action="store_true",
                     help="allow RUSTBOT_SSH_* to point somewhere other than the stack's own host")
+    ap.add_argument("--keep", type=int, default=0, metavar="N",
+                    help="after a successful pull, delete all but the newest N archives "
+                         "for THIS stack (0 = keep everything)")
     args = ap.parse_args()
 
     stack = STACKS[args.stack]
@@ -261,6 +287,16 @@ def main() -> int:
 
     run(f"rm -rf {work}" + ("" if args.keep_remote else f" {remote_tar}"))
     client.close()
+
+    # Pruning happens ONLY after the checksum matched. A scheduled job that
+    # deleted history before proving the new copy is good would turn one bad
+    # night into the loss of every previous night too.
+    #
+    # Scoped to this stack's own prefix: dev and prod archives share a directory
+    # and must never be able to evict each other.
+    if args.keep > 0:
+        for stale in prune(args.out, args.stack, args.keep):
+            print(f"   pruned {stale}")
 
     print("\nOK — checksum matches end to end.")
     print(local_tar)
