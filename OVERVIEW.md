@@ -107,12 +107,17 @@ themselves — every bot talks only to its own team.
 
 ## Deployments
 
-Two independent compose stacks can run on one box:
+Two environments on two machines:
 
-| | prod (`docker-compose.prod.yml`, branch `main`) | test (`docker-compose.test.yml`, branch `v2`) |
+| | dev (`docker-compose.dev.yml`) | prod (`docker-compose.prod.yml`) |
 |---|---|---|
-| containers | `mongodb`, `rustplusbackend`, `rustplusapp`, `rustplusweb`, `bmgateway` | `test-mongodb`, `test-backend`, `test-app`, `test-web`, `test-bmgateway` |
-| web / backend ports | 5173 / 8080 | 5174 / 8081 |
-| database | live data (`rustplusbot`) | fresh disposable volume |
-| Discord | real bot token | disabled (no token) |
-| BattleMetrics | budgeted via gateway | gateway `BM_DISABLED=true` (zero upstream) |
+| machine | the home server | the cloud VPS |
+| images | built from source on the box | pulled from GHCR, pinned to `${STACK_VERSION}` |
+| containers | `mongodb`, `rustplusbackend`, `rustplusapp`, `rustplusweb`, `bmgateway`, `rustplusmgr` | the same names |
+| web / backend ports | 5173 / 127.0.0.1:8080 | 5173 / 127.0.0.1:8080 |
+| database | a copy of prod's | live user data |
+| Discord | its own dev bot token | the real bot token |
+| deploys | after every change | only as a tagged release, on request |
+
+A `test` stack existed until 2026-07-28 (containers `test-*`, ports 5174/8081)
+and was deleted. Any reference to it elsewhere is stale.

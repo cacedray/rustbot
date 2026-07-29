@@ -1,32 +1,40 @@
-# Production stack for the rustplus monorepo.
+# PROD stack — the cloud VPS. Pull-based, not build-based.
 #
-# Builds all three apps from source in this repo and wires them together on the
-# default compose network by container name:
-#   web (nginx) ──/api,/ws──▶ rustplusbackend:8080
-#   rustplusbackend ──REST/WS──▶ rustplusapp:2266 / ws://rustplusapp:7090/ws
-#   rustplusapp ──login──▶ rustplusbackend:8080
-#   rustplusbackend ──▶ mongodb:27017
+# There are exactly two environments and these are their names:
+#   dev   = the home server, docker-compose.dev.yml
+#   prod  = the cloud VPS,   this file
+# Nothing else. The old `test` stack was deleted 2026-07-28.
 #
-# Container names are fixed (not derived from the project name) so the wiring
-# above keeps resolving regardless of where this file is checked out.
+# This file was called docker-compose.cloud.yml until 2026-07-29. "cloud" was a
+# migration-era word for the machine that has been production since the cutover.
 #
-# Secrets are read from a sibling .env file (gitignored, created on the server):
+# Identical wiring to docker-compose.dev.yml (same container names, same
+# network contract, same env). Three deliberate differences:
+#
+#  1. NO `build:` ANYWHERE. Every service runs a published image pinned to
+#     ${STACK_VERSION}. The box never compiles anything, so it never grows a
+#     build cache — the 25 GB that accumulated on the home server. Deploy is a
+#     download; rollback is the previous tag.
+#  2. `mongo_data` is a NORMAL named volume, not `external: stack_mongo_data`.
+#     The home server's prod database lives in a volume named after the retired
+#     2026-06 stack; carrying that name onto a clean box would preserve a piece
+#     of history nobody wants. Here the volume is created empty and the data is
+#     restored into it from a verified backup.
+#  3. Every ceiling is an env var. The home server had 32 GB and could afford
+#     defaults; a small cloud box cannot, and "re-tune at cutover" was an
+#     explicit decision. Defaults below suit a ~4 GB box — measure before
+#     trusting them on anything smaller.
+#
+# Deploy:
+#   STACK_VERSION=v1.4.0 docker compose -f docker-compose.prod.yml pull
+#   STACK_VERSION=v1.4.0 docker compose -f docker-compose.prod.yml up -d
+# (or put STACK_VERSION in .env, which is what the deploy script does)
+#
+# Secrets come from a sibling .env exactly as on the home server:
 #   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD, BOT_CONTROL_KEY,
 #   DISCORD_TOKEN, DISCORD_BOT_TOKEN, DISCORD_BOT_ID, BATTLEMETRICS,
 #   MONGO_ROOT_USER, MONGO_ROOT_PASSWORD, MONGO_APP_USER, MONGO_APP_PASSWORD
-#
-# MongoDB now runs with --auth (2026-07-27). On a stack that already holds data
-# the users must be created BEFORE this file is deployed:
-#   ops/mongo-enable-auth.sh.
-#
-# BOT_CONTROL_KEY is new and REQUIRED: it authenticates the backend to node-bot's
-# control surface, which can otherwise be driven by anything on this network.
-# `openssl rand -base64 32`. Compose refuses to start without it.
-#
-# Deploy:  docker compose -f docker-compose.prod.yml up -d --build
 
-# Log rotation for every service — without it docker's json-file logs grow
-# unbounded and a chatty bot can fill the disk.
 x-logging: &default-logging
   driver: json-file
   options:
@@ -39,11 +47,15 @@ services:
     container_name: mongodb
     restart: always
     logging: *default-logging
+    # NEW vs dev: mongod had no memory ceiling at all. WiredTiger sizes its
+    # cache at ~50% of (RAM - 1 GB) by default, which is harmless on a 32 GB
+    # host and ruinous on a 4 GB one — it would claim ~1.5 GB for a database
+    # that is currently 1.3 MB. Both bounds are set: the cgroup limit stops it
+    # taking the box down, and the explicit cache size stops it wanting to.
+    mem_limit: ${MEM_MONGO:-512m}
+    pids_limit: 256
     volumes:
       - mongo_data:/data/db
-      # Creates the scoped application user — but ONLY on an empty data volume
-      # (the image's init hook convention). An existing deployment makes the same
-      # users with ops/mongo-enable-auth.sh.
       - ./ops/mongo/init-users.sh:/docker-entrypoint-initdb.d/init-users.sh:ro
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?set MONGO_ROOT_USER in .env}
@@ -51,61 +63,43 @@ services:
       MONGO_INITDB_DATABASE: rustplusbot
       MONGO_APP_USER: ${MONGO_APP_USER:?set MONGO_APP_USER in .env}
       MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env - openssl rand -hex 24}
-    # --auth: mongod ran completely unauthenticated until 2026-07-27. It is not
-    # published to the host, but "inside the compose network" is not a security
-    # boundary — a foothold in ANY container (nginx, gateway, node-bot) read and
-    # wrote every user's plaintext Rust+ credentials.
-    # ⚠ The users must exist BEFORE this lands on a stack that already has data:
-    # run ops/mongo-enable-auth.sh first, or the backend cannot connect.
-    command: ["--auth", "--bind_ip_all"]
+    command:
+      - "--auth"
+      - "--bind_ip_all"
+      - "--wiredTigerCacheSizeGB"
+      - "${MONGO_WT_CACHE_GB:-0.25}"
     healthcheck:
-      # Authenticated on purpose: it now proves the credentials work, not merely
-      # that a process is listening.
       test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval \"db.adminCommand('ping')\" || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 20s
-    # Internal only — backend reaches it via docker DNS. No host port (the box
-    # already has bare-metal mongo on 27017 and the old stack used 27018).
 
   backend:
-    build:
-      context: ./java-backend
-      dockerfile: dockerfile
+    # Compose does not interpolate inside a YAML anchor, so the full ref is
+    # spelled out per service. Keep these four in lockstep — a mixed-version
+    # stack is the failure mode the release workflow's verify job guards.
+    image: ghcr.io/cacedray/rustplus-backend:${STACK_VERSION:?set STACK_VERSION in .env - e.g. v1.4.0}
     container_name: rustplusbackend
     restart: always
     logging: *default-logging
-    # Memory/pids ceilings (audit: no limits meant one leaking container let the
-    # kernel OOM-killer pick a victim — possibly mongod or another stack). Java
-    # 17 is cgroup-aware, so the JVM sizes its heap from this limit.
-    mem_limit: 768m
+    mem_limit: ${MEM_BACKEND:-640m}
     pids_limit: 512
     healthcheck:
-      # temurin-alpine runtime: busybox wget (no curl)
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 60s
     environment:
-      # Scoped credential (readWrite on this database only) — NOT the root user,
-      # so a leaked backend credential cannot read admin or drop other databases.
-      # Passwords are hex by convention: they ride inside this URI, where +, /
-      # and = would each need percent-encoding.
       MONGODB_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongodb:27017/rustplusbot?authSource=rustplusbot
       MONGODB_DATABASE: rustplusbot
       BOT_REST_URL: http://rustplusapp:2266
       BOT_WS_URL: ws://rustplusapp:7090/ws
-      # Shared secret for node-bot's control surface. The `:?` makes compose stop
-      # with this message instead of starting a backend that cannot drive any bot.
       BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
-      # /admin/bm proxies the gateway's stats/ban ledger into the admin panel.
       BM_GATEWAY_URL: http://bmgateway:3000
       JWT_SECRET: ${JWT_SECRET}
       REGISTER_SECRET: ${REGISTER_SECRET}
-      # StartupBootstrap: create-only / grant-only, both idempotent on the live DB
-      # (the server account already exists there; the grant is a no-op once done).
       SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}
       ADMIN_USERS: Nils
       # The owner tier — the only accounts that can hand out authorities in the
@@ -114,47 +108,41 @@ services:
       # to add more. Env-only: there is no API path to this authority.
       OWNER_USERS: Nils
       DEV_ENDPOINTS: "false"
-      # What an unset User.fcmListening means here. Defaults to prod's "on"; the
-      # box this file runs on was demoted to DEV on 2026-07-28 and sets false in
-      # its .env, so a listener there never starts by itself and contends with
-      # the live stack for the same push registration.
+      # This IS prod, so listeners are on by default. Stated explicitly rather
+      # than inherited, because the value differs per stack and the wrong one is
+      # silent — a listener that never starts produces no error, just missing
+      # raid alerts.
       FCM_LISTEN_DEFAULT: ${FCM_LISTEN_DEFAULT:-true}
-      # Admin console viewer: where nginx's mirrored logs live (web_logs volume).
       WEB_LOG_DIR: /var/log/rustweb
-      # Alerting. Detection is always on; these decide whether
-      # anything leaves the box. Unset = alerts go to the log and /admin/alerts
-      # only, which is a pull and wakes nobody. A Discord channel webhook, a
-      # Slack URL or an ntfy.sh topic (with FORMAT=text) all work here.
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       ALERT_WEBHOOK_FORMAT: ${ALERT_WEBHOOK_FORMAT:-json}
       ALERT_WEBHOOK_MIN_SEVERITY: ${ALERT_WEBHOOK_MIN_SEVERITY:-WARNING}
+      # EXPLICIT heap. On the home server this was unset, so the JVM inferred
+      # 25% of the 768 MB cgroup limit = 192 MB — which meant prod silently ran
+      # a SMALLER heap than the 256m that was declared elsewhere. Inferring the
+      # most important number in the stack from a limit nobody set for that
+      # purpose is how it stayed wrong for months. Measured live RSS was 276 MB
+      # with a 192 MB heap, so mem_limit must stay ~2.5x this value.
+      JAVA_TOOL_OPTIONS: -Xmx${BACKEND_HEAP:-256m} -XX:MaxMetaspaceSize=128m
     volumes:
       - web_logs:/var/log/rustweb:ro
     depends_on:
       - mongodb
     ports:
-      # Loopback only: everything external reaches the backend through nginx's
-      # /api proxy (and the Cloudflare tunnel in front of it). Publishing on
-      # 0.0.0.0 exposed the API to the LAN, bypassing the edge entirely — the
-      # 127.0.0.1 bind keeps on-box diagnostics (curl :8080) working.
       - "127.0.0.1:8080:8080"
 
   app:
-    build:
-      context: ./node-bot
-      dockerfile: dockerfile
+    image: ghcr.io/cacedray/rustplus-app:${STACK_VERSION:?set STACK_VERSION in .env - e.g. v1.4.0}
     container_name: rustplusapp
     restart: always
     logging: *default-logging
-    # Node-bot is the process with known memory growth — bound it so a leak
-    # restarts THIS container instead of OOM-killing a sibling. Headroom is
-    # generous vs the observed ~150-300MB RSS.
-    mem_limit: 768m
+    mem_limit: ${MEM_APP:-640m}
     pids_limit: 256
     healthcheck:
-      # node, not curl: node:20-slim (since the image slimming) has neither curl
-      # nor wget, so the old probe reported "curl: not found" on a service that
-      # was working fine. node is the entrypoint, so it is always there.
+      # node, not curl: the node:20-slim base has neither curl nor wget, and the
+      # old curl probe failed with "curl: not found" while the service itself was
+      # perfectly healthy — an unhealthy mark that means nothing is worse than no
+      # healthcheck. node is guaranteed present; it is the entrypoint.
       test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:2266/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
@@ -164,7 +152,6 @@ services:
       BACKEND_URL: http://rustplusbackend:8080
       APPLICATION_PORT: "2266"
       STATUS_SOCKET_PORT: "7090"
-      # Must match the backend's value — node-bot refuses to listen without it.
       BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
       BACKEND_USERNAME: server
       BACKEND_PASSWORD: ${BACKEND_PASSWORD}
@@ -174,37 +161,38 @@ services:
       DISCORD_BRIDGE_URL: http://rustplusmgr:2277
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
       DISCORD_BOT_ID: ${DISCORD_BOT_ID}
-      # All BattleMetrics traffic goes through the gateway — node-bot no longer
-      # holds the BM token or talks to api.battlemetrics.com itself.
       BM_GATEWAY_URL: http://bmgateway:3000
-      # Feed event history (!heli/!cargo "last seen", armed loot timers) — on a
-      # volume so restarts/redeploys don't reset it. Removing the volume (or
-      # just the file) is the "start clean" debugging path.
       FEED_STATE_FILE: /data/feedState.json
-      # Facepunch keys push registrations by (Steam account, DeviceId), so the
-      # LAST stack to link an account wins. Default stays prod's historical
-      # value; the demoted dev box sets rustplus-mono-dev in its .env so a
-      # re-link there cannot steal the live stack's pairings.
+      # The dashboard's map-JPEG LRU (~1 MB per map watched). 32 MB process-wide
+      # is the code default and was right on a 32 GB host; on a small box this
+      # is the single largest tunable in node-bot. It costs a re-fetch (5 Rust+
+      # tokens) when a viewer returns to a map that aged out, so do not drop it
+      # below ~4 unless RAM is genuinely scarce.
+      MAP_IMAGE_CACHE_MB: ${MAP_IMAGE_CACHE_MB:-32}
+      # Prod owns the historical DeviceId — every existing Rust+ registration
+      # points at it, which is why the move needed no re-pairing. The demoted
+      # home box uses rustplus-mono-dev so it can never take them back.
       FCM_DEVICE_ID: ${FCM_DEVICE_ID:-rustplus-mono}
     volumes:
       - feed_state:/data
     depends_on:
       - backend
       - bmgateway
-    # Ports 2266 (REST) and 7090 (status WS) are internal — reached by the
-    # backend over the compose network as rustplusapp.
 
   bmgateway:
-    build:
-      context: ./bm-gateway
-      dockerfile: dockerfile
+    image: ghcr.io/cacedray/rustplus-bmgateway:${STACK_VERSION:?set STACK_VERSION in .env - e.g. v1.4.0}
     container_name: bmgateway
     restart: always
     logging: *default-logging
-    # 512m for the same reason as the cloud stack: at 256m V8's own heap ceiling
-    # lands on the container limit, so the process is cgroup-killed before it can
-    # GC. See docker-compose.cloud.yml for the measurement.
-    mem_limit: 512m
+    # 512m, not 256m, and the reason is V8 rather than the cache. The TTL cache
+    # is bounded (500 entries, FIFO) and one roster measures ~31 KiB of JSON for
+    # 78 players, so even at the ~110 servers the BM budget ceiling allows it is
+    # tens of MB — comfortable. What is NOT comfortable: at a 256m limit V8 sets
+    # its own heap ceiling to 259m, i.e. the entire container, because that is
+    # near its floor for 64-bit. The heap can then never GC its way out of
+    # pressure — the cgroup kills the process before V8 defends itself, and no
+    # OOM handling runs. At 512m V8 picks roughly half and real headroom exists.
+    mem_limit: ${MEM_GATEWAY:-512m}
     pids_limit: 128
     healthcheck:
       # See the app service: node:20-slim ships no curl.
@@ -214,59 +202,53 @@ services:
       retries: 3
       start_period: 20s
     environment:
-      NODE_OPTIONS: --max-old-space-size=320
-      # The relay (Vercel, clean egress IP) holds the real BM token; the
-      # gateway only needs a non-empty BATTLEMETRICS to arm itself — the
-      # sentinel "relay-anon" means "no local token, relay decides auth".
+      # Explicit, for the same reason BACKEND_HEAP is explicit on the backend:
+      # an inferred heap is one a container silently gets a different value for.
+      # Keep it well under mem_limit — the gap is non-heap RSS (native, buffers,
+      # stacks), which the cgroup counts and the heap ceiling does not.
+      NODE_OPTIONS: --max-old-space-size=${GATEWAY_HEAP:-320}
       BATTLEMETRICS: ${BATTLEMETRICS:-relay-anon}
-      # All upstream traffic rides the relay — never api.battlemetrics.com
-      # directly (home IP is CF-1006-banned, and BM's WAF blocks rustplus* UAs).
+      # On a clean cloud IP this may no longer need the relay at all — the
+      # BattleMetrics block was a Cloudflare edge rule against the RESIDENTIAL
+      # IP, and a cloud IP returned 200 in the 2026-07-18 test. Retest from the
+      # new box and, if it passes, set
+      # BM_BASE_URL=https://api.battlemetrics.com with a real BATTLEMETRICS
+      # token — that retires the free-tier relay and its ToS exposure.
       BM_BASE_URL: ${BM_BASE_URL:-https://bm-relay.example.vercel.app}
-      # Shared secret the relay requires on every BM-touching route; the
-      # gateway is its only holder. Set in the server's .env.
       BM_RELAY_KEY: ${BM_RELAY_KEY:-}
-      # BM allows 60/min & 15/s — stay strictly under both. index.js also
-      # hard-clamps to 59/14, so larger .env values cannot exceed them.
       BM_MAX_RPM: ${BM_MAX_RPM:-59}
       BM_BURST: ${BM_BURST:-14}
       BM_DISABLED: ${BM_DISABLED:-false}
       BM_CONTACT: ${BM_CONTACT:-}
-    # Port 3000 is internal — the single BattleMetrics egress for the stack,
-    # with a hard global request budget, cache, ban breaker and /stats ledger.
 
   web:
-    build:
-      context: ./web
-      dockerfile: dockerfile
-      # Vite bakes VITE_* in at build time. Optional — set in .env once the extension
-      # is published (browser-extension/README.md); without them the dashboard just
-      # can't probe for the extension and says "Not detected" instead of guessing.
-      args:
-        VITE_EXT_STORE_URL: ${VITE_EXT_STORE_URL:-}
-        VITE_EXT_ID: ${VITE_EXT_ID:-}
+    # VITE_* are baked in at BUILD time, so unlike the home server this stack
+    # cannot set them here — they are build-args in the release workflow
+    # (repository variables VITE_EXT_STORE_URL / VITE_EXT_ID). Changing them
+    # means cutting a new tag, not editing .env.
+    image: ghcr.io/cacedray/rustplus-web:${STACK_VERSION:?set STACK_VERSION in .env - e.g. v1.4.0}
     container_name: rustplusweb
     restart: always
     logging: *default-logging
-    mem_limit: 128m
+    mem_limit: ${MEM_WEB:-128m}
     pids_limit: 128
     healthcheck:
-      # nginx:alpine: busybox wget
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5173/ >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
     environment:
-      # nginx.conf.template renders /api and /ws proxies against this host.
       BACKEND_HOST: rustplusbackend
     volumes:
-      # nginx mirrors access/error logs here for the admin console viewer;
-      # the backend mounts the same volume read-only and tails it.
       - web_logs:/var/log/rustweb
     depends_on:
       - backend
     ports:
-      - "5173:5173"
+      # Bound to loopback: on the home server this was 0.0.0.0 because the LAN
+      # was trusted. A cloud box's 5173 would be open to the internet, next to
+      # the Cloudflare tunnel rather than behind it.
+      - "127.0.0.1:5173:5173"
 
   # The Discord gateway, split out of node-bot 2026-07-29.
   #
@@ -280,9 +262,7 @@ services:
   # Same image as `app`, different entrypoint, so CI keeps building four images
   # and there is no fifth to publish.
   discord:
-    build:
-      context: ./node-bot
-      dockerfile: dockerfile
+    image: ghcr.io/cacedray/rustplus-app:${STACK_VERSION:?set STACK_VERSION in .env - e.g. v1.4.0}
     container_name: rustplusmgr
     command: ["node", "./discord/index.js"]
     restart: unless-stopped
@@ -309,14 +289,8 @@ services:
       - app
 
 volumes:
-  # Reuse the existing volume from the old stack so its data is retained as a
-  # backup. The new backend uses the fresh `rustplusbot` database inside it; the
-  # old `test` database is left untouched.
+  # Created empty on this box and restored into — NOT the home server's
+  # externally-named stack_mongo_data.
   mongo_data:
-    external: true
-    name: stack_mongo_data
-  # node-bot's persisted MarkerFeed event history (see FEED_STATE_FILE above).
   feed_state:
-  # nginx's mirrored access/error logs, tailed by the backend for the admin
-  # console viewer (size-capped by web/rotate-logs.sh inside the web container).
   web_logs:

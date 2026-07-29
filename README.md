@@ -1,7 +1,7 @@
 # RustPlus
 
 > **[OVERVIEW.md](OVERVIEW.md)** — diagrams of how the systems interact (architecture,
-> BattleMetrics flow, shared polling, prod vs test stacks).
+> BattleMetrics flow, shared polling, the dev and prod environments).
 
 Monorepo for a self-hostable Rust+ companion platform. Four apps work together to
 run automated bots on Rust game servers, expose a control API/dashboard (with an
@@ -54,10 +54,19 @@ upload). See its [README](browser-extension/README.md).
 
 ## Deployments
 
-Two compose stacks can run side by side on one box: `docker-compose.prod.yml`
-(containers `mongodb`/`rustplusbackend`/`rustplusapp`/`rustplusweb`/`bmgateway`) and
-`docker-compose.test.yml` (isolated `test-*` clones on ports 8081/5174 with a fresh
-DB, Discord off, BM disabled — see the file's header for the isolation rules).
+Two environments, and only two:
+
+| | machine | compose file | how it deploys |
+|---|---|---|---|
+| **dev** | the home server | `docker-compose.dev.yml` | builds from source, `git pull` + `up -d --build` |
+| **prod** | the cloud VPS | `docker-compose.prod.yml` | pulls published images pinned to `${STACK_VERSION}` |
+
+Same container names on both (`mongodb`, `rustplusbackend`, `rustplusapp`,
+`rustplusweb`, `bmgateway`, `rustplusmgr`) — they are different machines, so the
+names never collide, and the wiring contract stays identical.
+
+A third `test` stack existed until 2026-07-28 and is gone: containers, network
+and compose file. If you find it referenced anywhere, that text is stale.
 
 ## Local development
 
