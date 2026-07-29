@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import {
   AdminOverview,
   BmStats,
+  GrantableAuthority,
   RuntimeStats,
   adminToggleBot,
   getAdminBm,
@@ -80,6 +81,20 @@ const FIXED_ROLES: Record<string, FixedRole> = {
 // fixed role and lock the whole row.
 const fixedRole = (name: string): FixedRole | null =>
   Object.prototype.hasOwnProperty.call(FIXED_ROLES, name) ? FIXED_ROLES[name] : null;
+
+// Everything an account holds that is not one of the toggles: owner, service,
+// and any legacy string predating the allowlist (the original `admin` account
+// still carries "addAuthorities", from an endpoint that no longer exists). All
+// of it is shown and none of it is editable — a row that silently drops what it
+// doesn't recognise can hide the most privileged grant on the account, which is
+// the one thing this table exists to make visible.
+const otherRoles = (held: string[], grantable: GrantableAuthority[]): FixedRole[] =>
+  held
+    .filter((a) => !grantable.some((g) => g.name === a))
+    .map(
+      (a) =>
+        fixedRole(a) ?? { label: a, title: `Legacy authority, not managed from this panel.` },
+    );
 
 const Admin = () => {
   const { token, isSystemAdmin, isOwner } = useAuth();
@@ -508,13 +523,12 @@ const Admin = () => {
                 </thead>
                 <tbody>
                   {overview.users.map((u) => {
+                    const others = otherRoles(u.authorities, roles);
                     // Owner and the service account are off-limits as targets —
                     // the backend refuses either, so offering the buttons would
-                    // only produce a 403 to explain away.
-                    const fixed = u.authorities
-                      .map(fixedRole)
-                      .filter((r): r is FixedRole => r !== null);
-                    const locked = fixed.length > 0;
+                    // only produce a 403 to explain away. A legacy authority is
+                    // NOT a lock: that account's real roles stay editable.
+                    const locked = u.authorities.some((a) => fixedRole(a) !== null);
                     return (
                       <tr key={u.id}>
                         <td>
@@ -523,7 +537,7 @@ const Admin = () => {
                         </td>
                         <td>
                           <div className="role-chips">
-                            {fixed.map((r) => (
+                            {others.map((r) => (
                               <span key={r.label} className="role-chip on fixed" title={r.title}>
                                 {r.label}
                               </span>
@@ -563,7 +577,7 @@ const Admin = () => {
                                 the off-state toggles already say "holds
                                 neither", so a "no roles" label beside them
                                 would contradict the row it sits in. */}
-                            {!fixed.length && !roles.length && (
+                            {!others.length && !roles.length && (
                               <span className="role-note">—</span>
                             )}
                           </div>
