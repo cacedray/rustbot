@@ -187,7 +187,10 @@ services:
     container_name: test-bmgateway
     restart: unless-stopped
     logging: *default-logging
-    mem_limit: 192m
+    # 512m for the same reason as the cloud stack: at 256m V8's own heap ceiling
+    # lands on the container limit, so the process is cgroup-killed before it can
+    # GC. See docker-compose.cloud.yml for the measurement.
+    mem_limit: 512m
     pids_limit: 128
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://127.0.0.1:3000/stats || exit 1"]
@@ -196,6 +199,7 @@ services:
       retries: 3
       start_period: 20s
     environment:
+      NODE_OPTIONS: --max-old-space-size=320
       # The relay (Vercel) holds the real token; "relay-anon" just arms the gateway.
       BATTLEMETRICS: ${BATTLEMETRICS:-relay-anon}
       # Point upstream at the Vercel relay (bm-edge-probe) — the only path that

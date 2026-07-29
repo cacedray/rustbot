@@ -173,7 +173,15 @@ services:
     container_name: bmgateway
     restart: always
     logging: *default-logging
-    mem_limit: ${MEM_GATEWAY:-192m}
+    # 512m, not 256m, and the reason is V8 rather than the cache. The TTL cache
+    # is bounded (500 entries, FIFO) and one roster measures ~31 KiB of JSON for
+    # 78 players, so even at the ~110 servers the BM budget ceiling allows it is
+    # tens of MB — comfortable. What is NOT comfortable: at a 256m limit V8 sets
+    # its own heap ceiling to 259m, i.e. the entire container, because that is
+    # near its floor for 64-bit. The heap can then never GC its way out of
+    # pressure — the cgroup kills the process before V8 defends itself, and no
+    # OOM handling runs. At 512m V8 picks roughly half and real headroom exists.
+    mem_limit: ${MEM_GATEWAY:-512m}
     pids_limit: 128
     healthcheck:
       # See the app service: node:20-slim ships no curl.
@@ -183,6 +191,11 @@ services:
       retries: 3
       start_period: 20s
     environment:
+      # Explicit, for the same reason BACKEND_HEAP is explicit on the backend:
+      # an inferred heap is one a container silently gets a different value for.
+      # Keep it well under mem_limit — the gap is non-heap RSS (native, buffers,
+      # stacks), which the cgroup counts and the heap ceiling does not.
+      NODE_OPTIONS: --max-old-space-size=${GATEWAY_HEAP:-320}
       BATTLEMETRICS: ${BATTLEMETRICS:-relay-anon}
       # On a clean cloud IP this may no longer need the relay at all — the
       # BattleMetrics block was a Cloudflare edge rule against the RESIDENTIAL

@@ -198,7 +198,10 @@ services:
     container_name: bmgateway
     restart: always
     logging: *default-logging
-    mem_limit: 256m
+    # 512m for the same reason as the cloud stack: at 256m V8's own heap ceiling
+    # lands on the container limit, so the process is cgroup-killed before it can
+    # GC. See docker-compose.cloud.yml for the measurement.
+    mem_limit: 512m
     pids_limit: 128
     healthcheck:
       # See the app service: node:20-slim ships no curl.
@@ -208,6 +211,7 @@ services:
       retries: 3
       start_period: 20s
     environment:
+      NODE_OPTIONS: --max-old-space-size=320
       # The relay (Vercel, clean egress IP) holds the real BM token; the
       # gateway only needs a non-empty BATTLEMETRICS to arm itself — the
       # sentinel "relay-anon" means "no local token, relay decides auth".
