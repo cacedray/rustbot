@@ -35,13 +35,15 @@ const HOT_PERCENTILE = 0.97;
 // put HALF the live cells above 50% alpha). Above 1 collapses the low and mid
 // range so only genuinely dense ground reads as hot — the point of a heat map.
 const GAMMA = 1.5;
-// Deep navy in the thin areas, a muted blue in the dense ones. Deliberately
-// dark: the terrain has to stay readable through it, and a brighter blue reads
-// as water on a map that already has plenty.
-const COLD: [number, number, number] = [6, 15, 36];
-const HOT: [number, number, number] = [26, 62, 128];
-// Ceiling on the hottest cell, so even peak density never fully hides the map.
-const MAX_ALPHA = 0.58;
+// Mid blue in the thin areas, a bright vibrant blue in the dense ones. Both
+// stops stay saturated on purpose — desaturating toward navy made the layer
+// read as shadow rather than data.
+const COLD: [number, number, number] = [16, 62, 140];
+const HOT: [number, number, number] = [64, 156, 245];
+// Ceiling on the hottest cell. High enough to read as solid colour rather than
+// a tint, low enough that monuments and roads still show through the densest
+// ground instead of being painted over.
+const MAX_ALPHA = 0.8;
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
