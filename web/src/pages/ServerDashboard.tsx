@@ -33,6 +33,7 @@ import {
   monumentName,
   UNDERWATER_LAB_NAME,
 } from "../utils/monumentNames";
+import { toNodeHeatmap } from "../utils/nodeHeatmap";
 import {
   duskNote,
   fmtDuration,
@@ -215,8 +216,13 @@ const ServerDashboard = () => {
     if (!botId || !token || !layerPrefs.nodes || !meta || overlayUrl) return;
     let live = true;
     const load = async () => {
-      const url = await fetchRustmapsOverlay(botId, "nodes", token, meta.mapVersion);
-      if (!url) return;
+      const raw = await fetchRustmapsOverlay(botId, "nodes", token, meta.mapVersion);
+      if (!raw) return;
+      // Rebuild the raw stencil as a density heat map (once — see nodeHeatmap).
+      // If that fails for any reason the raw layer is still correct, just noisier.
+      const heat = await toNodeHeatmap(raw);
+      if (heat) URL.revokeObjectURL(raw);
+      const url = heat ?? raw;
       if (live) setOverlayUrl(url);
       else URL.revokeObjectURL(url);
     };

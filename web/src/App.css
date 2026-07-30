@@ -2031,7 +2031,8 @@
 
 .live-overlay-img {
   position: absolute;
-  opacity: 0.85;
+  /* No blanket opacity: the heat map bakes its own per-density alpha, so
+     flattening it here would crush the ramp back into a single wash. */
   -webkit-user-drag: none;
 }
 
