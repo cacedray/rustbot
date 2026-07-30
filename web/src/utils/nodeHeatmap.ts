@@ -32,16 +32,16 @@ const HOT_PERCENTILE = 0.97;
 // histogram is broad and flat: measured on a live 4500 map, ~31% of cells carry
 // nodes and the median live cell sits at ~38% of the hot reference. A gamma
 // below 1 lifts that middle and the map disappears under one flat wash (0.72
-// put HALF the live cells above 50% alpha). Pushing it above 1 collapses the
-// low and mid range and leaves only genuinely dense ground reading as hot —
-// which is the whole point of a heat map.
-const GAMMA = 2.0;
-// Deep navy in the thin areas, a mid blue in the dense ones. Kept dark so the
-// terrain underneath stays readable; anything brighter reads as water.
-const COLD: [number, number, number] = [12, 28, 62];
-const HOT: [number, number, number] = [46, 104, 190];
+// put HALF the live cells above 50% alpha). Above 1 collapses the low and mid
+// range so only genuinely dense ground reads as hot — the point of a heat map.
+const GAMMA = 1.5;
+// Deep navy in the thin areas, a muted blue in the dense ones. Deliberately
+// dark: the terrain has to stay readable through it, and a brighter blue reads
+// as water on a map that already has plenty.
+const COLD: [number, number, number] = [6, 15, 36];
+const HOT: [number, number, number] = [26, 62, 128];
 // Ceiling on the hottest cell, so even peak density never fully hides the map.
-const MAX_ALPHA = 0.62;
+const MAX_ALPHA = 0.58;
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -50,6 +50,36 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
     img.onerror = () => resolve(null);
     img.src = src;
   });
+}
+
+/**
+ * Get the source already reduced to the density grid.
+ *
+ * The straightforward `new Image()` route decodes the WHOLE 5500x5500 source
+ * first — 30 megapixels, ~120MB of RGBA — on the main thread, before anything
+ * is scaled down. That is what made the layer take ~20s to appear and look
+ * broken. createImageBitmap decodes and resizes in one step off the main
+ * thread, so the full-size bitmap never has to exist. The <img> path stays as
+ * the fallback for browsers without it.
+ */
+async function decodeToGrid(
+  srcUrl: string,
+): Promise<{ source: CanvasImageSource; release: () => void } | null> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const blob = await (await fetch(srcUrl)).blob(); // blob: URL, no network
+      const bitmap = await createImageBitmap(blob, {
+        resizeWidth: GRID,
+        resizeHeight: GRID,
+        resizeQuality: "high",
+      });
+      return { source: bitmap, release: () => bitmap.close() };
+    } catch {
+      /* not supported / decode refused — fall through */
+    }
+  }
+  const img = await loadImage(srcUrl);
+  return img ? { source: img, release: () => {} } : null;
 }
 
 // Separable box blur over a single-channel field, edge-clamped.
@@ -95,18 +125,22 @@ function hotReference(field: Float32Array, p: number): number {
  * existing placement maths still applies.
  */
 export async function toNodeHeatmap(srcUrl: string): Promise<string | null> {
-  const img = await loadImage(srcUrl);
-  if (!img) return null;
+  const decoded = await decodeToGrid(srcUrl);
+  if (!decoded) return null;
 
   const canvas = document.createElement("canvas");
   canvas.width = GRID;
   canvas.height = GRID;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return null;
+  if (!ctx) {
+    decoded.release();
+    return null;
+  }
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, 0, 0, GRID, GRID);
+  ctx.drawImage(decoded.source, 0, 0, GRID, GRID);
+  decoded.release();
 
   const image = ctx.getImageData(0, 0, GRID, GRID);
   const px = image.data;

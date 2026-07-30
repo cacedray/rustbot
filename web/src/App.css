@@ -2029,6 +2029,21 @@
   pointer-events: none;
 }
 
+/* "this layer is still fetching", so a slow layer never reads as a dead toggle */
+.live-chip-busy {
+  margin-left: 6px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.75;
+  animation: live-chip-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes live-chip-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.9; }
+}
+
 .live-overlay-img {
   position: absolute;
   /* No blanket opacity: the heat map bakes its own per-density alpha, so

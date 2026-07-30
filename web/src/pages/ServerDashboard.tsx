@@ -482,14 +482,19 @@ const ServerDashboard = () => {
 
   const actionsDisabled = !push || !!push.error || stale;
 
-  const chip = (key: keyof LayerPrefs, label: string) => (
+  // `busy` marks a layer that is on but whose data is still coming. The node
+  // heat map needs a BattleMetrics lookup, a CDN download and an image pass, so
+  // without this the map just sits there and reads as "the toggle did nothing".
+  const chip = (key: keyof LayerPrefs, label: string, busy = false) => (
     <button
       type="button"
       className="live-chip"
       aria-pressed={layerPrefs[key]}
+      aria-busy={busy || undefined}
       onClick={() => setLayerPrefs((p) => ({ ...p, [key]: !p[key] }))}
     >
       {label}
+      {busy && <span className="live-chip-busy">loading</span>}
     </button>
   );
 
@@ -634,7 +639,7 @@ const ServerDashboard = () => {
                 {chip("monuments", "Monuments")}
                 {chip("vendys", "Shops")}
                 {chip("events", "Events")}
-                {chip("nodes", "Nodes")}
+                {chip("nodes", "Nodes", layerPrefs.nodes && !overlayUrl)}
                 <button
                   type="button"
                   className="live-chip"
