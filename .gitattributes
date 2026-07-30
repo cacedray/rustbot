@@ -1,0 +1,5 @@
+# Shell scripts must stay LF. core.autocrlf=true on Windows checkouts would give
+# them CRLF, and bash fails on the stray \r ("$'\r': command not found") — which
+# would silently break the ops/*.sh scripts on the
+# servers.
+*.sh text eol=lf
