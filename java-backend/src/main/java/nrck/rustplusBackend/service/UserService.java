@@ -41,11 +41,26 @@ public class UserService {
     private final CacheService cacheService;
     private final RestoreExecutor restoreExecutor;
     /**
-     * What an unset {@code User.fcmListening} means on THIS stack. True on prod
-     * (alerts are the product); false on test, where the database is a copy of
-     * prod's and a listener would contend with the live one for the same push
-     * registration. Constructor-injected with a default so existing tests and
-     * any non-Spring construction keep prod's behaviour.
+     * Whether THIS stack is allowed to open FCM connections at all — true on
+     * prod (alerts are the product), false on dev/test, whose database is a
+     * COPY of prod's. Constructor-injected with a default so existing tests
+     * and any non-Spring construction keep prod's behaviour.
+     *
+     * <p>Originally this only supplied the fallback for a never-set
+     * {@code User.fcmListening} ({@link User#wantsFcmListener}), on the theory
+     * that a dev/test stack would only ever have fresh, explicitly-opted-in
+     * users. That assumption broke live 2026-07-30: dev's Mongo holds a copy
+     * of prod's real user docs, where {@code fcmListening} is already
+     * persisted {@code true} for real accounts — not unset — so the fallback
+     * was never consulted and every start path below opened a live listener
+     * anyway, on the SAME credentials as prod's already-running one. Facepunch
+     * keys push registration by (Steam account, DeviceId); the two listeners
+     * fought over it and prod's four users lost their push. This flag now
+     * gates every path that can open a connection on the node
+     * ({@link #restoreFCMListeners}, {@link #uploadCredentials},
+     * {@link #linkRustPlus}, {@link #startFCMListener}) — false means NONE of
+     * them may start one, regardless of what any individual user's persisted
+     * {@code fcmListening} says.
      */
     private final boolean fcmListenByDefault;
 
@@ -93,11 +108,15 @@ public class UserService {
             String previousCredId = user.getCredId();
             user.setCredId(credId);
             // Fresh credentials imply the user wants alerts: listener is always-on
-            // unless they explicitly turn it off later.
+            // unless they explicitly turn it off later. That's the PERSISTED
+            // intent regardless of stack; whether it starts LIVE right now is
+            // gated separately below (fcmListenByDefault is the stack-wide switch).
             user.setFcmListening(true);
             userRepository.save(user);
             discardSupersededCredentials(previousCredId, credId);
-            restartFCMListenerOnNode(user.getId(), credentials);
+            if (fcmListenByDefault) {
+                restartFCMListenerOnNode(user.getId(), credentials);
+            }
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
     }
@@ -156,13 +175,18 @@ public class UserService {
             String previousCredId = user.getCredId();
             user.setCredId(credId);
             // Linking (or re-linking) means the user wants alerts — on prod.
-            // On a stack that defaults to off (test), linking must NOT start a
+            // On a stack that defaults to off (test/dev), linking must NOT start a
             // listener either: its credentials are prod's, so an automatic
             // listener here is exactly the contention the opt-in prevents.
+            // (The persisted flag alone used to be the only guard here, but
+            // restartFCMListenerOnNode below was called unconditionally — see
+            // the fcmListenByDefault field doc. Fixed 2026-07-30.)
             user.setFcmListening(fcmListenByDefault);
             userRepository.save(user);
             discardSupersededCredentials(previousCredId, credId);
-            restartFCMListenerOnNode(user.getId(), credentials);
+            if (fcmListenByDefault) {
+                restartFCMListenerOnNode(user.getId(), credentials);
+            }
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
     }
@@ -199,6 +223,14 @@ public class UserService {
             if (user.getCredId() == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).<String>build();
             return rustPlusCredentialsRepository.findById(user.getCredId()).map(credentials -> {
                 boolean turnOn = !currentlyListening(user);
+                // Same stack-wide switch as every other start path. Turning OFF
+                // is always allowed; turning ON is refused outright rather than
+                // silently no-op'd, so the dashboard shows a real error instead
+                // of a toggle that looks like it worked but didn't.
+                if (turnOn && !fcmListenByDefault) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                            .body("FCM listening is disabled on this stack (app.fcm-listen-by-default=false)");
+                }
                 FCMCredentials fcm = new FCMCredentials(credentials, user.getId(), turnOn ? "on" : "off");
                 String res;
                 try {
@@ -236,6 +268,19 @@ public class UserService {
      * "on" is idempotent — an already-running listener is left alone.
      */
     public void restoreFCMListeners() {
+        // The actual incident path (2026-07-30): this runs on EVERY node-bot
+        // (re)connect, including a plain container restart with no human
+        // intent behind it. wantsFcmListener()'s per-user fallback only fires
+        // for a NEVER-SET flag, so on a stack whose database is a copy of
+        // prod's — where real users already have fcmListening=true persisted
+        // — it iterated straight past the "off by default" intent and
+        // reconnected four real listeners, knocking prod's off the same push
+        // registration. This is the actual stack-wide kill switch: false
+        // means skip the pass entirely, no per-user exceptions.
+        if (!fcmListenByDefault) {
+            log.info("FCM listener restore skipped: disabled on this stack (app.fcm-listen-by-default=false)");
+            return;
+        }
         // Fanned out with bounded concurrency. This was a sequential HTTP POST per
         // user on one thread, so a single unresponsive connect held up every tenant
         // queued behind it — the mechanism behind "one hanging FCM connect stalls
