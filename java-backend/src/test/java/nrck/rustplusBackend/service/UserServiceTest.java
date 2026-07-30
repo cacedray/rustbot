@@ -21,15 +21,22 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * Regression coverage for the 2026-07-30 incident: dev's Mongo holds a COPY of
- * prod's real user docs, where {@code fcmListening} is already persisted
- * {@code true}. {@code app.fcm-listen-by-default=false} is meant to be a
- * stack-wide kill switch, but every path that can open a live FCM connection
- * used to only consult it for a never-set flag ({@link User#wantsFcmListener})
- * — so booting node-bot on dev re-armed four real listeners and knocked prod's
- * off the same push registration. These tests pin the fix: false means none of
- * these paths may open a connection, full stop, regardless of any persisted
- * per-user preference.
+ * Regression coverage for the 2026-07-30 incident and for the overcorrection
+ * that followed it.
+ *
+ * <p>The incident: dev's Mongo holds a COPY of prod's real user docs, where
+ * {@code fcmListening} is already persisted {@code true}.
+ * {@code app.fcm-listen-by-default=false} was only consulted for a never-set
+ * flag ({@link User#wantsFcmListener}), so booting node-bot on dev re-armed four
+ * real listeners and knocked prod's off the same push registration.
+ *
+ * <p>The overcorrection: the fix then gated the settings toggle as well, so dev
+ * answered 403 to a user explicitly asking for a listener.
+ *
+ * <p>These tests pin BOTH halves of the line between them. The flag stops this
+ * stack starting listeners on its own initiative — the restore pass, and the
+ * implicit starts on credential upload/link. It does not stop a person pressing
+ * the toggle.
  */
 class UserServiceTest {
 
@@ -103,8 +110,14 @@ class UserServiceTest {
 
     // ---- startFCMListener: the manual dashboard toggle ----------------------
 
+    /**
+     * The toggle is a HUMAN asking for a listener, which is the entire point of
+     * a stack that may not start them by itself. It briefly answered 403 here,
+     * which made the switch unusable on dev — the flag is "do not connect on
+     * your own", not "FCM is off".
+     */
     @Test
-    void startFCMListener_refusesToTurnOn_whenDisabled() {
+    void startFCMListener_turnsOn_evenWhenAutoStartIsDisabled() {
         UserService service = serviceWithDefault(false);
         User user = new User();
         user.setId("u1");
@@ -115,12 +128,54 @@ class UserServiceTest {
         // (unset, default false) -> not listening -> turnOn = true.
         when(restTemplate.getForObject(contains("getFCMState"), eq(String.class)))
                 .thenThrow(new RestClientException("unreachable"));
+        when(restTemplate.postForObject(contains("fcmListen"), any(), eq(String.class))).thenReturn("on");
 
         ResponseEntity<String> res = service.startFCMListener(caller("u1"));
 
-        assertEquals(HttpStatus.FORBIDDEN, res.getStatusCode());
-        verify(restTemplate, never()).postForObject(contains("fcmListen"), any(), eq(String.class));
-        verify(userRepository, never()).save(any());
+        assertEquals(HttpStatus.OK, res.getStatusCode());
+        verify(restTemplate).postForObject(contains("fcmListen"), any(), eq(String.class));
+        verify(cacheService).addFcmUser("u1");
+        assertEquals(Boolean.TRUE, user.getFcmListening());
+    }
+
+    /** Turning OFF was never gated, and must stay ungated on either stack. */
+    @Test
+    void startFCMListener_turnsOff_whenAlreadyListening() {
+        UserService service = serviceWithDefault(false);
+        User user = new User();
+        user.setId("u1");
+        user.setCredId("c1");
+        user.setFcmListening(true);
+        when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+        when(credentialsRepository.findById("c1")).thenReturn(Optional.of(credentials()));
+        when(restTemplate.getForObject(contains("getFCMState"), eq(String.class))).thenReturn("on");
+        when(restTemplate.postForObject(contains("fcmListen"), any(), eq(String.class))).thenReturn("off");
+
+        ResponseEntity<String> res = service.startFCMListener(caller("u1"));
+
+        assertEquals(HttpStatus.OK, res.getStatusCode());
+        verify(cacheService).removeFcmUser("u1");
+        assertEquals(Boolean.FALSE, user.getFcmListening());
+    }
+
+    /**
+     * The two must not undo each other: a manual opt-in on a no-auto-start stack
+     * persists, but the restore pass still refuses to act on it. The consequence
+     * is by design — press the toggle again after a restart.
+     */
+    @Test
+    void manualOptIn_isStillNotAutoRestored_whenAutoStartIsDisabled() {
+        UserService service = serviceWithDefault(false);
+        User user = new User();
+        user.setId("u1");
+        user.setCredId("c1");
+        user.setFcmListening(true); // as left by the manual toggle above
+        when(userRepository.findAll()).thenReturn(List.of(user));
+
+        service.restoreFCMListeners();
+
+        verifyNoInteractions(restTemplate);
+        verifyNoInteractions(restoreExecutor);
     }
 
     @Test

@@ -41,26 +41,32 @@ public class UserService {
     private final CacheService cacheService;
     private final RestoreExecutor restoreExecutor;
     /**
-     * Whether THIS stack is allowed to open FCM connections at all — true on
-     * prod (alerts are the product), false on dev/test, whose database is a
-     * COPY of prod's. Constructor-injected with a default so existing tests
-     * and any non-Spring construction keep prod's behaviour.
+     * Whether this stack may open FCM connections <em>on its own initiative</em>
+     * — true on prod (alerts are the product), false on dev, whose database is a
+     * COPY of prod's. Constructor-injected with a default so existing tests and
+     * any non-Spring construction keep prod's behaviour.
+     *
+     * <p>It gates the AUTOMATIC paths only: {@link #restoreFCMListeners} (which
+     * runs on every node-bot reconnect, with no human behind it) and the
+     * implicit starts inside {@link #uploadCredentials} and
+     * {@link #linkRustPlus}. It deliberately does NOT gate
+     * {@link #startFCMListener}, the settings toggle: that is a person asking
+     * for a listener, which is exactly what a manual-only stack is for. The
+     * distinction is the whole design — "do not connect by yourself", not "FCM
+     * is off here".
      *
      * <p>Originally this only supplied the fallback for a never-set
      * {@code User.fcmListening} ({@link User#wantsFcmListener}), on the theory
-     * that a dev/test stack would only ever have fresh, explicitly-opted-in
-     * users. That assumption broke live 2026-07-30: dev's Mongo holds a copy
-     * of prod's real user docs, where {@code fcmListening} is already
-     * persisted {@code true} for real accounts — not unset — so the fallback
-     * was never consulted and every start path below opened a live listener
-     * anyway, on the SAME credentials as prod's already-running one. Facepunch
-     * keys push registration by (Steam account, DeviceId); the two listeners
-     * fought over it and prod's four users lost their push. This flag now
-     * gates every path that can open a connection on the node
-     * ({@link #restoreFCMListeners}, {@link #uploadCredentials},
-     * {@link #linkRustPlus}, {@link #startFCMListener}) — false means NONE of
-     * them may start one, regardless of what any individual user's persisted
-     * {@code fcmListening} says.
+     * that a dev stack would only ever have fresh, explicitly-opted-in users.
+     * That assumption broke live 2026-07-30: dev's Mongo holds a copy of prod's
+     * real user docs, where {@code fcmListening} is already persisted
+     * {@code true} for real accounts — not unset — so the fallback was never
+     * consulted and every start path opened a live listener anyway, on the SAME
+     * credentials as prod's already-running one. Facepunch keys push
+     * registration by (Steam account, DeviceId); the two listeners fought over
+     * it and prod's four users lost their push. The fix for that overshot and
+     * also 403'd the manual toggle, which was never the intent; the automatic
+     * paths below are what had to stop.
      */
     private final boolean fcmListenByDefault;
 
@@ -223,14 +229,11 @@ public class UserService {
             if (user.getCredId() == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).<String>build();
             return rustPlusCredentialsRepository.findById(user.getCredId()).map(credentials -> {
                 boolean turnOn = !currentlyListening(user);
-                // Same stack-wide switch as every other start path. Turning OFF
-                // is always allowed; turning ON is refused outright rather than
-                // silently no-op'd, so the dashboard shows a real error instead
-                // of a toggle that looks like it worked but didn't.
-                if (turnOn && !fcmListenByDefault) {
-                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                            .body("FCM listening is disabled on this stack (app.fcm-listen-by-default=false)");
-                }
+                // Deliberately NOT gated on fcmListenByDefault. That flag stops
+                // this stack opening listeners BY ITSELF; this is a human at the
+                // settings toggle asking for one, which is the whole point of a
+                // manual-only stack. It briefly answered 403 here, which made the
+                // switch unusable on dev.
                 FCMCredentials fcm = new FCMCredentials(credentials, user.getId(), turnOn ? "on" : "off");
                 String res;
                 try {

@@ -284,12 +284,14 @@ public class HealthMonitor {
         int live = stats.path("fcmConnections").asInt(0);
         long expected;
         try {
-            // On a stack where unset means OFF, only an explicit opt-in counts —
-            // otherwise every linked user looks like a missing listener and this
-            // alerts forever on a stack that is off by design.
-            expected = fcmListenByDefault
-                    ? userRepository.countExpectedFcmListeners()
-                    : userRepository.countOptedInFcmListeners();
+            // This check polices the ALWAYS-ON contract: a listener that should
+            // have been restored and wasn't. A stack that may not auto-start has
+            // no such contract, and a manual opt-in there is deliberately not
+            // restored after a restart, so a persisted "on" with nothing live is
+            // the expected resting state rather than a fault. Counting opted-in
+            // users here would alert on exactly that. Zero short-circuits to
+            // "resolved" below; `live` is still reported either way.
+            expected = fcmListenByDefault ? userRepository.countExpectedFcmListeners() : 0;
         } catch (Exception e) {
             // mongo already alerted; don't double-report. -1 marks the count as
             // unknown rather than as zero, which would read as "nobody expects a

@@ -32,13 +32,9 @@ public interface UserRepository extends MongoRepository<User, String> {
     @Query(value = "{ 'credId': { $ne: null }, 'fcmListening': { $ne: false } }", count = true)
     long countExpectedFcmListeners();
 
-    /**
-     * The same count for a stack where an unset flag means OFF
-     * ({@code app.fcm-listen-by-default=false}, i.e. test). Only an explicit
-     * true counts there. Without this the health check would expect a listener
-     * for every linked user and alert "listeners down" forever on a stack whose
-     * listeners are off on purpose.
-     */
-    @Query(value = "{ 'credId': { $ne: null }, 'fcmListening': true }", count = true)
-    long countOptedInFcmListeners();
+    // A countOptedInFcmListeners() used to live here, for stacks that may not
+    // auto-start listeners. It was the wrong question: on such a stack a manual
+    // opt-in is deliberately NOT restored after a restart, so counting opted-in
+    // users made the health monitor alert on the resting state. Those stacks now
+    // expect zero (see HealthMonitor.checkFcm).
 }
