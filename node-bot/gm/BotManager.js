@@ -772,6 +772,47 @@ class BotManager {
 		return `${bot.server}:${bot.port}`;
 	}
 
+	// Why can't this bot serve its map right now? Every failure in the live-map
+	// path used to surface as the same opaque 404 — "map not available yet" —
+	// whether the bot was missing, the game server had answered nothing, the
+	// socket was down, the fetch was cooling down, or BattleMetrics had no map
+	// for the server. That made "the map isn't loading" undiagnosable without
+	// shell access. This is the one place that names them.
+	//
+	// `blocking` marks states that will NOT clear on their own within a retry or
+	// two, so a route can log those and stay quiet about the ordinary warm-up.
+	describeMapReadiness(botId) {
+		const bot = this.runningServers[botId];
+		if (!bot) return { blocking: true, detail: "bot is not running" };
+		const connected = !!(
+			bot.rustplus &&
+			bot.rustplus.websocket &&
+			bot.rustplus.isConnected()
+		);
+		if (!connected) return { blocking: true, detail: "rust+ socket is not connected" };
+		const info = bot.serverInfo || null;
+		if (!info || !info.mapSize || !info.wipeTime) {
+			return {
+				blocking: true,
+				detail:
+					"the game server has not answered getInfo (no map size yet) - " +
+					"stale rust+ pairing, or the account is paired elsewhere",
+			};
+		}
+		const feed = bot.feed || this.markerFeeds[this.feedKeyOf(bot)] || null;
+		if (feed && Date.now() < feed.mapImageCooldownUntil) {
+			const secs = Math.ceil((feed.mapImageCooldownUntil - Date.now()) / 1000);
+			return { blocking: false, detail: `map fetch is cooling down (${secs}s left)` };
+		}
+		if (feed && feed.mapImageFetch) {
+			return { blocking: false, detail: "map fetch in flight" };
+		}
+		if (bot.hibernating) {
+			return { blocking: false, detail: "bot is hibernating; fetching on demand" };
+		}
+		return { blocking: false, detail: "map not fetched yet" };
+	}
+
 	getMapMeta(botId) {
 		const bot = this.runningServers[botId];
 		if (!bot) return null;

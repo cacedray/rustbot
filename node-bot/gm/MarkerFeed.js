@@ -68,6 +68,14 @@ class MarkerFeed {
 	// spend 5 Rust+ tokens per request out of the bucket EVERY bot on this
 	// server shares (readiness audit, 2026-07-27).
 	static MAP_IMAGE_COOLDOWN_MS = 30 * 1000;
+	// Cooldown after a fetch that FAILED. The 30s above exists to stop a client
+	// looping on a cold cache from spending 5 tokens a go — but it was applied
+	// to failures too, and the dashboard retries every 5s, so a single dropped
+	// getMap bought a 30s window in which every retry was answered "no map"
+	// instantly. That is most of the "why is the map taking so long" time: the
+	// wait was our own backoff, not the game server. A failure only needs long
+	// enough to avoid hammering a sick socket.
+	static MAP_IMAGE_RETRY_MS = 6 * 1000;
 	// Floor on the gap between GEOMETRY getMap attempts (monuments + the scalars
 	// mapMeta needs). This used to retry on EVERY tick while `map` was unset —
 	// 5 tokens and ~1MB every 1.5s, i.e. 3.3 tokens/s against a bucket of 25 that
@@ -371,7 +379,17 @@ class MarkerFeed {
 
 		// Rate-limited: see MAP_GEOMETRY_RETRY_MS. The gate is armed BEFORE the
 		// call so a request that never answers still costs only one attempt.
-		if (!this.map && Date.now() >= this.mapGeometryRetryAt) {
+		//
+		// Skipped while an on-demand image fetch is already in flight: that is the
+		// SAME getMap (one AppMap response carries both the jpg and the monuments,
+		// and its handler calls retainMapGeometry too). Without this check a
+		// dashboard opening on a cold server fired two 5-token getMap calls at
+		// once — 10 of a 25-token bucket, for one answer.
+		if (
+			!this.map &&
+			!this.mapImageFetch &&
+			Date.now() >= this.mapGeometryRetryAt
+		) {
 			this.mapGeometryRetryAt = Date.now() + MarkerFeed.MAP_GEOMETRY_RETRY_MS;
 			try {
 				bot.rustplus.getMap((msg) => {
@@ -469,7 +487,17 @@ class MarkerFeed {
 			}
 		})
 			.then((jpg) => {
-				if (jpg) mapImageCache.set(key, jpg);
+				if (jpg) {
+					mapImageCache.set(key, jpg);
+				} else {
+					// It failed, so the long cooldown is the wrong penalty — it would
+					// answer every dashboard retry "no map" for half a minute. Drop to
+					// the short retry so recovery is quick, while still not hammering.
+					this.mapImageCooldownUntil = Date.now() + MarkerFeed.MAP_IMAGE_RETRY_MS;
+					this.log.warn(
+						"on-demand map fetch returned no image (socket stalled or server did not answer getMap)",
+					);
+				}
 				return jpg;
 			})
 			.finally(() => {

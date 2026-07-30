@@ -182,17 +182,26 @@ const ServerDashboard = () => {
   useEffect(() => {
     if (!botId || !token || (meta && imageUrl)) return;
     let live = true;
+    // In PARALLEL, not one after the other. These hit different node-bot state
+    // (mapMeta is a memory read, mapImage can wait on a real getMap), and
+    // awaiting them in sequence meant a slow or failed image pushed the meta
+    // request into the NEXT 5s retry — the map sat blank for the sum of both
+    // instead of the slower of the two.
     const load = async () => {
-      if (live && !meta) {
-        const m = await getMapMeta(botId, token);
-        if (live && m) setMeta(m);
-      }
-      if (live && !imageUrl) {
-        const url = await fetchMapImage(botId, token, pushedMapVersion);
-        if (!url) return;
-        if (live) setImageUrl(url);
-        else URL.revokeObjectURL(url);
-      }
+      await Promise.all([
+        (async () => {
+          if (!live || meta) return;
+          const m = await getMapMeta(botId, token);
+          if (live && m) setMeta(m);
+        })(),
+        (async () => {
+          if (!live || imageUrl) return;
+          const url = await fetchMapImage(botId, token, pushedMapVersion);
+          if (!url) return;
+          if (live) setImageUrl(url);
+          else URL.revokeObjectURL(url);
+        })(),
+      ]);
     };
     load();
     const t = setInterval(load, MAP_RETRY_MS);
@@ -213,10 +222,15 @@ const ServerDashboard = () => {
   // on and we have a resolved map; retried on the same clock as the base image
   // (the node needs a BattleMetrics match first, which can lag the map itself).
   useEffect(() => {
-    if (!botId || !token || !layerPrefs.nodes || !meta || overlayUrl) return;
+    // Gated on the map VERSION, not on full mapMeta. The overlay only needs the
+    // version for its cache key, and mapMeta additionally waits on the feed's
+    // map geometry — waiting for that serialised the overlay behind a fetch it
+    // does not depend on, adding a retry period before it could even start.
+    const version = pushedMapVersion ?? meta?.mapVersion ?? null;
+    if (!botId || !token || !layerPrefs.nodes || !version || overlayUrl) return;
     let live = true;
     const load = async () => {
-      const raw = await fetchRustmapsOverlay(botId, "nodes", token, meta.mapVersion);
+      const raw = await fetchRustmapsOverlay(botId, "nodes", token, version);
       if (!raw) return;
       // Rebuild the raw stencil as a density heat map (once — see nodeHeatmap).
       // If that fails for any reason the raw layer is still correct, just noisier.
@@ -232,7 +246,7 @@ const ServerDashboard = () => {
       live = false;
       clearInterval(t);
     };
-  }, [botId, token, layerPrefs.nodes, meta, overlayUrl]);
+  }, [botId, token, layerPrefs.nodes, meta, pushedMapVersion, overlayUrl]);
 
   // Drop the overlay on wipe (new map) so it re-fetches against the new mapid.
   useEffect(() => {

@@ -1,4 +1,46 @@
 const express = require("express");
+const { makeLog } = require("../../util/log.js");
+
+const log = makeLog("maproute");
+
+// Map/overlay images are the ONLY cacheable answers here. Everything else —
+// every 404 and 500 — must be `no-store`.
+//
+// This is not tidiness. A 404 IS cacheable when it carries explicit freshness
+// (RFC 7234), and these handlers used to set Cache-Control + ETag BEFORE the
+// failure branches, so a transient miss ("map not fetched yet") was stored by
+// the browser and served back to the client's own retry loop. The retry could
+// not do anything but re-read its own cached failure, so the map stayed broken
+// long after the cause cleared — for a full YEAR while the header still said
+// `max-age=31536000, immutable`. Found 2026-07-30 while chasing "the map just
+// wasn't loading at all".
+function cacheable(res, etag) {
+	res.set("ETag", etag);
+	// Short + revalidating rather than `immutable`: the map version is already
+	// in the URL, so this only covers same-map re-checks, and an If-None-Match
+	// answer never touches the game server.
+	res.set("Cache-Control", "private, max-age=60");
+	return res;
+}
+
+// A failure the client must be free to retry immediately. Also carries WHY, so
+// "the map is not loading" is answerable without shell access to the box.
+function failNoStore(res, status, error, botManager, botId) {
+	res.set("Cache-Control", "no-store");
+	res.removeHeader("ETag");
+	let reason;
+	if (botManager && botId) {
+		try {
+			reason = botManager.describeMapReadiness(botId);
+		} catch {
+			reason = undefined;
+		}
+		if (status >= 500 || (reason && reason.blocking)) {
+			log.warn(`${error} for bot ${botId}: ${reason ? reason.detail : "no detail"}`);
+		}
+	}
+	return res.status(status).json(reason ? { error, reason: reason.detail } : { error });
+}
 
 module.exports = function (botManager) {
 	const router = express.Router();
@@ -126,26 +168,23 @@ module.exports = function (botManager) {
 	// answer never touches the game server).
 	router.get("/mapImage", async (req, res) => {
 		const { botId } = req.query;
-		if (!botId) return res.status(400).json({ error: "botId required" });
+		if (!botId) return failNoStore(res, 400, "botId required");
 		try {
 			const version = botManager.getMapVersion(botId);
 			if (!version) {
-				return res.status(404).json({ error: "map not available yet" });
+				return failNoStore(res, 404, "map not available yet", botManager, botId);
 			}
 			const etag = `"${version}"`;
-			res.set("ETag", etag);
-			// NOT `immutable` — see the note on revalidation below.
-			res.set("Cache-Control", "private, max-age=60");
 			if (req.headers["if-none-match"] === etag) {
-				return res.status(304).end();
+				return cacheable(res, etag).status(304).end();
 			}
 			const jpg = await botManager.fetchMapImage(botId);
 			if (!jpg) {
-				return res.status(404).json({ error: "map not available yet" });
+				return failNoStore(res, 404, "map not available yet", botManager, botId);
 			}
-			res.type("image/jpeg").send(jpg);
+			cacheable(res, etag).type("image/jpeg").send(jpg);
 		} catch (err) {
-			res.status(500).json({ error: "couldnt read map image" });
+			failNoStore(res, 500, "couldnt read map image", botManager, botId);
 		}
 	});
 
@@ -162,22 +201,18 @@ module.exports = function (botManager) {
 		}
 		try {
 			const version = botManager.getMapVersion(botId);
-			if (version) {
-				const etag = `"${layer}:${version}"`;
-				res.set("ETag", etag);
-				// NOT `immutable` — see the note on revalidation below.
-			res.set("Cache-Control", "private, max-age=60");
-				if (req.headers["if-none-match"] === etag) {
-					return res.status(304).end();
-				}
+			const etag = version ? `"${layer}:${version}"` : null;
+			if (etag && req.headers["if-none-match"] === etag) {
+				return cacheable(res, etag).status(304).end();
 			}
 			const png = await botManager.getRustmapsLayer(botId, String(layer));
 			if (!png) {
-				return res.status(404).json({ error: "overlay not available" });
+				return failNoStore(res, 404, "overlay not available", botManager, botId);
 			}
+			if (etag) cacheable(res, etag);
 			res.type("image/png").send(png);
 		} catch (err) {
-			res.status(500).json({ error: "couldnt read overlay" });
+			failNoStore(res, 500, "couldnt read overlay", botManager, botId);
 		}
 	});
 
