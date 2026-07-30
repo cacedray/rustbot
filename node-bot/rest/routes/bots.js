@@ -23,6 +23,30 @@ function cacheable(res, etag) {
 	return res;
 }
 
+// Blocking reasons are worth a log line, but the caller is a 5s retry loop, so
+// the SAME reason for the SAME bot must not write one every time. A stopped bot
+// with one dashboard tab open produced ~24 warn lines a minute here (and as many
+// again in the backend) for as long as the tab stayed open. Keyed by bot+reason
+// so a CHANGE of reason still reports immediately — that transition is the
+// interesting part.
+const LOG_REPEAT_MS = 60000;
+const lastLogged = new Map(); // `${botId}|${detail}` -> ts
+
+function shouldLogReadiness(botId, detail, now) {
+	const key = `${botId}|${detail}`;
+	if (now - (lastLogged.get(key) || 0) < LOG_REPEAT_MS) return false;
+	lastLogged.set(key, now);
+	// A bot's reason set is tiny and bounded, but bot ids are not: prune whole
+	// stale entries so a long-lived process with churning bots can't grow this
+	// without limit.
+	if (lastLogged.size > 500) {
+		for (const [k, ts] of lastLogged) {
+			if (now - ts >= LOG_REPEAT_MS) lastLogged.delete(k);
+		}
+	}
+	return true;
+}
+
 // A failure the client must be free to retry immediately. Also carries WHY, so
 // "the map is not loading" is answerable without shell access to the box.
 function failNoStore(res, status, error, botManager, botId) {
@@ -36,7 +60,10 @@ function failNoStore(res, status, error, botManager, botId) {
 			reason = undefined;
 		}
 		if (status >= 500 || (reason && reason.blocking)) {
-			log.warn(`${error} for bot ${botId}: ${reason ? reason.detail : "no detail"}`);
+			const detail = reason ? reason.detail : "no detail";
+			if (shouldLogReadiness(botId, detail, Date.now())) {
+				log.warn(`${error} for bot ${botId}: ${detail}`);
+			}
 		}
 	}
 	return res.status(status).json(reason ? { error, reason: reason.detail } : { error });

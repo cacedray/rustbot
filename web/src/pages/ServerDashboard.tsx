@@ -167,6 +167,30 @@ const ServerDashboard = () => {
 
   const snapshot = push?.snapshot ?? null;
 
+  // The game server refuses this bot's Rust+ pairing (see the banner below).
+  const pairing = snapshot?.pairing ?? null;
+
+  // Is it worth asking for the map at all right now?
+  //
+  // The two retry loops below are unconditional 5s timers keyed only on "do I
+  // have the thing yet". Nothing in them ever asked whether an answer was
+  // POSSIBLE, so a stopped bot left the page requesting mapMeta + mapImage +
+  // rustmapsLayer every 5 seconds for as long as the tab stayed open — forever,
+  // since a stopped bot never starts itself. Each attempt also wrote a WARN in
+  // BOTH the backend and node-bot (the reason is `blocking`), so one idle
+  // browser tab produced a steady ~24 warn lines a minute across two services.
+  // Observed 2026-07-30 right after stopping a bot.
+  //
+  // These three states cannot resolve without something else changing, and that
+  // something (a start, a re-pair, the node coming back) arrives as a NEW push,
+  // which re-runs these effects on its own. So stopping is safe: nothing is
+  // waiting on the timer to notice.
+  const mapFetchable =
+    !!push &&
+    push.error !== "bot-offline" &&
+    push.error !== "node-unreachable" &&
+    !pairing;
+
   // Wipe mid-view: the pushes now describe a different map than the one we
   // rendered — drop meta+image and let the retry loop below refetch.
   const pushedMapVersion = snapshot?.mapVersion ?? null;
@@ -180,7 +204,7 @@ const ServerDashboard = () => {
   // Fetch map meta + image; retry while either is missing (bot just started,
   // just wiped, or node-bot briefly down).
   useEffect(() => {
-    if (!botId || !token || (meta && imageUrl)) return;
+    if (!botId || !token || !mapFetchable || (meta && imageUrl)) return;
     let live = true;
     // In PARALLEL, not one after the other. These hit different node-bot state
     // (mapMeta is a memory read, mapImage can wait on a real getMap), and
@@ -209,7 +233,7 @@ const ServerDashboard = () => {
       live = false;
       clearInterval(t);
     };
-  }, [botId, token, meta, imageUrl, pushedMapVersion]);
+  }, [botId, token, mapFetchable, meta, imageUrl, pushedMapVersion]);
 
   // Blob URLs are manual memory: revoke each one when it's replaced/unmounted.
   useEffect(() => {
@@ -227,7 +251,9 @@ const ServerDashboard = () => {
     // map geometry — waiting for that serialised the overlay behind a fetch it
     // does not depend on, adding a retry period before it could even start.
     const version = pushedMapVersion ?? meta?.mapVersion ?? null;
-    if (!botId || !token || !layerPrefs.nodes || !version || overlayUrl) return;
+    if (!botId || !token || !mapFetchable || !layerPrefs.nodes || !version || overlayUrl) {
+      return;
+    }
     let live = true;
     const load = async () => {
       const raw = await fetchRustmapsOverlay(botId, "nodes", token, version);
@@ -246,7 +272,7 @@ const ServerDashboard = () => {
       live = false;
       clearInterval(t);
     };
-  }, [botId, token, layerPrefs.nodes, meta, pushedMapVersion, overlayUrl]);
+  }, [botId, token, mapFetchable, layerPrefs.nodes, meta, pushedMapVersion, overlayUrl]);
 
   // Drop the overlay on wipe (new map) so it re-fetches against the new mapid.
   useEffect(() => {
@@ -441,12 +467,10 @@ const ServerDashboard = () => {
   const mapSize = snapshot?.server?.mapSize ?? meta?.mapSize ?? null;
   const stale = lastPushAt !== null && Date.now() - lastPushAt > STALE_AFTER_MS;
 
-  // The game server actively REFUSES this bot's pairing (getInfo -> not_found).
-  // Confirmed node-side over two consecutive probes, so this is never a blip.
-  // It outranks serverSilent below: both look identical from here (no server
-  // info ever arrives), but only this one has a cause and a cure worth naming.
-  const pairing = snapshot?.pairing ?? null;
-
+  // `pairing` is derived above, with the map-fetch gate that depends on it. It
+  // outranks serverSilent below: both look identical from here (no server info
+  // ever arrives), but only this one has a cause and a cure worth naming.
+  //
   // The bot is up and pushing, but the GAME server has answered nothing — no
   // getInfo, so no map size, so no map and no overlays. Distinct from the case
   // above: here the server is silent rather than refusing, which is usually
