@@ -2357,19 +2357,25 @@
   box-sizing: border-box;
 }
 
-/* God rock: violet pentagon. Stone grey was the honest colour and also the
-   invisible one — it is exactly the palette of the terrain underneath. Violet is
-   the one hue no other marker uses (accent red, vendy green, event amber, lab
-   blue, well cyan), so a rock is never mistaken for anything else. */
-.mm-rock .mm-label { color: #d3aaff; }
+/* God rock: near-black slate pentagon with a white ring. It was violet first,
+   which stopped working the moment the node heatmap became purple — a violet
+   chip on a purple wash is invisible, which is the same mistake as the original
+   stone grey on terrain, just with a different background.
+
+   Dark fill + white ring is the one combination that needs no free hue: the fill
+   carries it on light ground (snow, desert, the hot end of the heatmap) and the
+   ring carries it on dark (water, forest). Every saturated colour on this map is
+   already taken — accent red, vendy green, event amber, lab blue, well cyan,
+   heatmap purple — so not competing for one is the robust answer. */
+.mm-rock .mm-label { color: #ece7dd; }
 
 .mm-rock::before {
   content: "";
   width: 11px;
   height: 11px;
-  background: #8b5cf6;
+  background: #24272d;
   border: 1.5px solid #fff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
   box-sizing: border-box;
   clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%);
 }

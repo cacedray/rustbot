@@ -35,11 +35,17 @@ const HOT_PERCENTILE = 0.97;
 // put HALF the live cells above 50% alpha). Above 1 collapses the low and mid
 // range so only genuinely dense ground reads as hot — the point of a heat map.
 const GAMMA = 1.5;
-// Mid blue in the thin areas, a bright vibrant blue in the dense ones. Both
-// stops stay saturated on purpose — desaturating toward navy made the layer
-// read as shadow rather than data.
-const COLD: [number, number, number] = [16, 62, 140];
-const HOT: [number, number, number] = [64, 156, 245];
+// Deep purple in the thin areas, a brighter violet in the dense ones. Both stops
+// stay saturated on purpose — desaturating the low end made the layer read as
+// shadow rather than as data.
+//
+// Purple rather than the original blue for two reasons: blue is the map's own
+// water, so a blue wash over a coastline was ambiguous, and it collided with the
+// water-well markers, which are deliberately cyan. Nothing else on the map is
+// purple except the god-rock marker, and that carries a white ring so it still
+// separates from the wash underneath it.
+const COLD: [number, number, number] = [48, 18, 92];
+const HOT: [number, number, number] = [149, 82, 226];
 // Ceiling on the hottest cell. High enough to read as solid colour rather than
 // a tint, low enough that monuments and roads still show through the densest
 // ground instead of being painted over.

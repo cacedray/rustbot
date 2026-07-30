@@ -94,26 +94,36 @@ function describe(health) {
 	}
 
 	if (verdict === "ok") {
-		return { status: "online", text: clamp(`service live${botSuffix(health)}`) };
+		return { status: "online", text: "service live" };
 	}
 
 	const worst = worstAlert(health);
 	return {
 		status: verdict === "outage" ? "dnd" : "idle",
-		text: clamp(worst || (verdict === "outage" ? "service outage" : "service degraded")),
+		text: clamp(redactCounts(worst) || (verdict === "outage" ? "service outage" : "service degraded")),
 	};
 }
 
-function botSuffix(health) {
-	const bots = health.bots || {};
-	const total = Number(bots.total) || 0;
-	if (total === 0) return "";
-	const connected = Number(bots.connected) || 0;
-	// Naming both numbers only when they disagree: "3 of 3 bots" reads like a
-	// problem where "3 bots" reads like a fact.
-	return connected === total
-		? ` · ${total} bot${total === 1 ? "" : "s"}`
-		: ` · ${connected}/${total} bots`;
+/**
+ * Strip quantities out of anything shown on the PUBLIC status light.
+ *
+ * This surface sits in a community Discord that anyone can join, and the numbers
+ * that reach it are business metrics, not diagnostics: how many servers we run
+ * (so, roughly, how many users) and how many have linked Rust+. The
+ * healthy line used to append "· 3 bots" outright, and two backend alert titles
+ * still carry counts of their own ("3 of 12 bots are disconnected", "4 of 9 push
+ * listeners are running"), so removing only the suffix would have leaked the same
+ * fact the moment anything went wrong.
+ *
+ * Redacted HERE rather than in the backend on purpose: the same alert titles go
+ * to the ops webhook, the admin console and /system/health, where the counts are
+ * the whole point. This is the one public consumer.
+ */
+function redactCounts(text) {
+	if (!text) return text;
+	return String(text)
+		.replace(/\b\d+\s+of\s+\d+\b/g, "some")
+		.replace(/\b\d+\b/g, "some");
 }
 
 /** The loudest thing wrong, preferring CRITICAL over WARNING. */
@@ -129,4 +139,4 @@ function clamp(text) {
 	return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text;
 }
 
-module.exports = { StatusPresence, describe };
+module.exports = { StatusPresence, describe, redactCounts };
