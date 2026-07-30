@@ -635,6 +635,13 @@ class RustPlusBot {
 		const ws = rp && rp.websocket;
 
 		if (rp && ws && rp.isConnected()) {
+			// A REJECTED pairing makes silence meaningless: the bot has stopped
+			// polling altogether, so nothing is expected to answer and "no responses
+			// for 30s" is the correct steady state, not a fault. Left to run, the
+			// guard below redialled every 30s forever and wrote an admin-log row
+			// each time. A genuinely dead socket still surfaces through the
+			// 'error'/'disconnected' events, which do not depend on traffic.
+			if (this.pairingBroken) return;
 			// Half-open guard: "connected" is only trusted while responses flow.
 			// Without this, a server whose reboot never closed our TCP link reads
 			// as up for the whole outage, and the eventual RST logs it as "down 1s".
@@ -886,6 +893,11 @@ class RustPlusBot {
 	// is already idempotent across reconnects, so it is the honest way to rebuild
 	// exactly what the failure released.
 	exitPairingFailure() {
+		// The re-probe's answer IS proof of life, and nothing else has stamped one
+		// for as long as the latch held. Without this the stall guard (re-armed the
+		// moment pairingBroken clears) would see a stale lastAliveAt and tear the
+		// socket down before the first team poll could land.
+		this.noteAlive();
 		this.log.info("rust+ pairing accepted again - resuming normal polling");
 		this.botManager.logChat(this.botId, {
 			kind: "system",
