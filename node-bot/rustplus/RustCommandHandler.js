@@ -161,6 +161,11 @@ class RustCommandHandler {
 			"!watchlist": (args) => {
 				this.rustBot.listWatched();
 			},
+			// Translate <text> to <lang> via DeepL, replied dual-surface (see
+			// RustPlusBot.translateMessage for the ASCII-script caveat).
+			"!translate": (args, sender) => {
+				this.rustBot.translateMessage(args, sender);
+			},
 			"!upkeep": (args) => {
 				this.rustBot.upkeepInfo(args);
 			},

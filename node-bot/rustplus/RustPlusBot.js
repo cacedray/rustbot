@@ -54,6 +54,8 @@ const {
 	competeMarket,
 	competeLines,
 } = require("./competeLookup.js");
+const { createTranslateClient } = require("./translateClient.js");
+const { normalizeTargetLang, isAsciiSafeLang } = require("./translateLangs.js");
 const { makeLog } = require("../util/log.js");
 const { clearInterval } = require("timers");
 
@@ -262,6 +264,11 @@ class RustPlusBot {
 		this.playerTracker = new PlayerTracker(this);
 		// Map groups (dashboard "add group") ride the tracker's roster poll.
 		this.groupTracker = new GroupTracker(this);
+		// !translate — unset DEEPL_API_KEY just makes the command reply "not set
+		// up" instead of the bot erroring out.
+		this.translateClient = process.env.DEEPL_API_KEY
+			? createTranslateClient(process.env.DEEPL_API_KEY)
+			: null;
 		// Armed BEFORE the first dial, not inside startUp(). startUp() only ever runs on
 		// a successful 'connected', so a bot whose FIRST dial failed — one started while
 		// its game server was mid-restart, e.g. a redeploy landing in the nightly window —
@@ -2425,6 +2432,51 @@ class RustPlusBot {
 			);
 			for (const line of competeLines(label, market, (m) => this.mapCoords(m))) {
 				this.sendTeamMessage(line);
+			}
+		});
+	}
+
+	// !translate <lang> <text> — translate `text` to `lang` via DeepL (source is
+	// auto-detected) and reply on both surfaces. Rust chat is ASCII-only
+	// (chatSanitizer.js): a target written in a non-Latin script would fold to a
+	// wall of "?" in-game, so those go to the bound Discord channel only, with a
+	// short heads-up left in-game instead of garbage.
+	translateMessage(args, sender) {
+		const usage = "Wrong syntax! Try: !translate <lang> <text>, e.g. !translate es hey guys";
+		const raw = (args || "").trim();
+		const spaceIdx = raw.indexOf(" ");
+		if (!raw || spaceIdx === -1) {
+			this.sendTeamMessage(usage);
+			return;
+		}
+		const target = normalizeTargetLang(raw.slice(0, spaceIdx));
+		const text = raw.slice(spaceIdx + 1).trim();
+		if (!target || !text) {
+			this.sendTeamMessage(usage);
+			return;
+		}
+		if (!this.translateClient) {
+			this.sendTeamMessage("Translation isn't set up on this bot.");
+			return;
+		}
+		this.translateClient.translate(text, target).then((result) => {
+			if (!result.ok) {
+				this.log.info(`!translate failed (${target}): ${result.message}`);
+				this.sendTeamMessage(
+					result.quotaExceeded
+						? "Translation quota is used up for now."
+						: "Translation failed, try again.",
+				);
+				return;
+			}
+			const discordText = `${sender} -> ${target}: ${result.text}`;
+			if (isAsciiSafeLang(target)) {
+				this.replyDual(`[${target}] ${result.text}`, discordText);
+			} else {
+				this.replyDual(
+					`[${target}] posted to Discord - script doesn't render in-game.`,
+					discordText,
+				);
 			}
 		});
 	}

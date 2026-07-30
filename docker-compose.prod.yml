@@ -162,6 +162,8 @@ services:
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
       DISCORD_BOT_ID: ${DISCORD_BOT_ID}
       BM_GATEWAY_URL: http://bmgateway:3000
+      # !translate. Unset = the command replies "isn't set up" instead of erroring.
+      DEEPL_API_KEY: ${DEEPL_API_KEY:-}
       FEED_STATE_FILE: /data/feedState.json
       # The dashboard's map-JPEG LRU (~1 MB per map watched). 32 MB process-wide
       # is the code default and was right on a 32 GB host; on a small box this

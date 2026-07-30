@@ -186,6 +186,8 @@ services:
       # All BattleMetrics traffic goes through the gateway — node-bot no longer
       # holds the BM token or talks to api.battlemetrics.com itself.
       BM_GATEWAY_URL: http://bmgateway:3000
+      # !translate. Unset = the command replies "isn't set up" instead of erroring.
+      DEEPL_API_KEY: ${DEEPL_API_KEY:-}
       # Feed event history (!heli/!cargo "last seen", armed loot timers) — on a
       # volume so restarts/redeploys don't reset it. Removing the volume (or
       # just the file) is the "start clean" debugging path.
