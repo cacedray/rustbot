@@ -478,11 +478,24 @@ export const fetchMapImage = async (botId: string, token: TOKEN): Promise<string
 // JPEG it can't ride a bare <img src> (needs the Bearer), so it comes back as a
 // blob URL the caller owns (revoke on replace/unmount/wipe). null = not
 // available yet (BM has no map for this server, or serverInfo not landed).
+// TEMPORARY debug shape (2026-07-30): mapid/saveVersion ride response headers
+// and naturalWidth is read off the decoded PNG, so a wrong or oddly-scaled
+// overlay can be diagnosed on screen. Drop back to `string | null` when the
+// dashboard's debug box goes.
+export interface RustmapsOverlayResult {
+  url: string;
+  mapid: string | null;
+  saveVersion: string | null;
+  naturalWidth: number | null;
+  naturalHeight: number | null;
+  bytes: number;
+}
+
 export const fetchRustmapsOverlay = async (
   botId: string,
   layer: string,
   token: TOKEN,
-): Promise<string | null> => {
+): Promise<RustmapsOverlayResult | null> => {
   try {
     const res = await authedFetch(
       `/bots/dashboard/rustmapsLayer?botId=${botId}&layer=${encodeURIComponent(layer)}`,
@@ -490,7 +503,23 @@ export const fetchRustmapsOverlay = async (
     );
     if (!res.ok) return null;
     const blob = await res.blob();
-    return URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
+    // Decode just to learn the PNG's real pixel size — if that isn't
+    // mapSize + 1000, the whole placement assumption is wrong for this map.
+    const size = await new Promise<{ w: number; h: number } | null>((resolve) => {
+      const probe = new Image();
+      probe.onload = () => resolve({ w: probe.naturalWidth, h: probe.naturalHeight });
+      probe.onerror = () => resolve(null);
+      probe.src = url;
+    });
+    return {
+      url,
+      mapid: res.headers.get("X-Rustmaps-Mapid"),
+      saveVersion: res.headers.get("X-Rustmaps-Save-Version"),
+      naturalWidth: size?.w ?? null,
+      naturalHeight: size?.h ?? null,
+      bytes: blob.size,
+    };
   } catch (err) {
     console.error("GET rustmapsOverlay failed:", err);
     return null;

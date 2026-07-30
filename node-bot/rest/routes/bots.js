@@ -164,6 +164,14 @@ module.exports = function (botManager) {
 			if (!png) {
 				return res.status(404).json({ error: "overlay not available" });
 			}
+			// TEMPORARY (overlay debugging, 2026-07-30): tell the dashboard WHICH
+			// rustmaps map this is, so a wrong/odd overlay is diagnosable on screen.
+			// Remove with the dashboard's debug box.
+			const ref = botManager.getRustmapsRef(botId);
+			if (ref) {
+				res.set("X-Rustmaps-Mapid", ref.mapid);
+				res.set("X-Rustmaps-Save-Version", ref.saveVersion);
+			}
 			res.type("image/png").send(png);
 		} catch (err) {
 			res.status(500).json({ error: "couldnt read overlay" });
