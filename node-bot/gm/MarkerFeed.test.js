@@ -904,3 +904,76 @@ test("fetchMapImage: the cooldown is armed before the request, not after", async
 		MarkerFeed.MAP_IMAGE_TIMEOUT_MS = saved;
 	}
 });
+
+// --- map geometry fetch: the 2026-07-30 token-bucket death spiral ---
+//
+// tick() used to fire a getMap (5 tokens + ~1MB) on EVERY tick while `map` was
+// unset. On a server where the first one didn't land, that storm drained the
+// 25-token bucket in ~8s, starved getInfo (no map size, so no mapVersion, so a
+// permanent 404 on the dashboard map) and starved the getMap itself — so `map`
+// stayed null and the next tick fired another. It never recovered.
+
+function silentMapBot(id) {
+	// getMap that NEVER answers — exactly the starved-socket case.
+	const bot = fakeBot(id, () => []);
+	bot.mapCalls = 0;
+	bot.rustplus.getMap = () => {
+		bot.mapCalls++;
+	};
+	return bot;
+}
+
+test("geometry getMap is rate-limited when it never answers (no token storm)", () => {
+	const bot = silentMapBot("A");
+	const feed = makeFeed();
+	feed.subscribeQuiet(bot);
+
+	for (let i = 0; i < 20; i++) feed.tick(); // 20 ticks = 30s of real time
+	assert.equal(bot.mapCalls, 1, "one attempt, not one per tick");
+
+	// Once the retry gate lapses, exactly one more attempt is allowed.
+	feed.mapGeometryRetryAt = 0;
+	feed.tick();
+	feed.tick();
+	assert.equal(bot.mapCalls, 2, "gate re-arms after each attempt");
+});
+
+test("geometry getMap stops entirely once the map lands", () => {
+	const bot = fakeBot("A", () => [], [{ token: "airfield", x: 1, y: 2 }]);
+	let calls = 0;
+	const inner = bot.rustplus.getMap;
+	bot.rustplus.getMap = (cb) => {
+		calls++;
+		inner(cb);
+	};
+	const feed = makeFeed();
+	feed.subscribeQuiet(bot);
+
+	feed.tick();
+	assert.equal(calls, 1);
+	assert.ok(feed.map, "geometry retained on the first answer");
+	for (let i = 0; i < 5; i++) feed.tick();
+	assert.equal(calls, 1, "never asked again once we have it");
+});
+
+test("fetchMapImage: an explicit delegate serves a bot with no subscription", async () => {
+	// The hibernating case: the bot released its feed subscription, so
+	// pickDelegate() finds nobody, but its socket is still live.
+	const bot = fakeBot("A", () => []);
+	bot.rustplus.getMap = (cb) =>
+		cb({ response: { map: { monuments: [], jpgImage: [1, 2, 3] } } });
+	const feed = makeFeed(); // deliberately NO subscribers
+
+	assert.equal(await feed.fetchMapImage(null), null, "no delegate -> no image");
+
+	const jpg = await feed.fetchMapImage(null, bot);
+	assert.ok(Buffer.isBuffer(jpg) && jpg.length === 3, "explicit delegate works");
+	assert.ok(feed.map, "and the response also fills the geometry mapMeta needs");
+});
+
+test("fetchMapImage: a disconnected explicit delegate is refused", async () => {
+	const bot = fakeBot("A", () => []);
+	bot.connected = false;
+	const feed = makeFeed();
+	assert.equal(await feed.fetchMapImage(null, bot), null);
+});

@@ -68,6 +68,18 @@ class MarkerFeed {
 	// spend 5 Rust+ tokens per request out of the bucket EVERY bot on this
 	// server shares (readiness audit, 2026-07-27).
 	static MAP_IMAGE_COOLDOWN_MS = 30 * 1000;
+	// Floor on the gap between GEOMETRY getMap attempts (monuments + the scalars
+	// mapMeta needs). This used to retry on EVERY tick while `map` was unset —
+	// 5 tokens and ~1MB every 1.5s, i.e. 3.3 tokens/s against a bucket of 25 that
+	// refills at 3/s. On any server where the first getMap didn't land instantly
+	// that was a death spiral: the storm drained the bucket, the drained bucket
+	// starved getInfo (so the bot never learned its map size) AND starved the
+	// getMap itself, so `map` stayed null and the next tick fired another one.
+	// Observed live 2026-07-30: bucket 25 -> 0 in 8s, "getInfo returned no map
+	// size after 8 attempts", dashboard map 404 forever. A timestamp (not an
+	// in-flight flag) is the gate on purpose — it self-heals if a callback never
+	// fires, which is exactly what happens when the socket is starved.
+	static MAP_GEOMETRY_RETRY_MS = 15 * 1000;
 
 	// opts.restore    — event state a previous process persisted (feedStateStore)
 	// opts.onEventState — callback handed every changed event-state snapshot
@@ -97,6 +109,7 @@ class MarkerFeed {
 		this.map = null; // map geometry (monuments/width/height/oceanMargin) — oil calls + dashboard mapMeta
 		this.mapImageFetch = null; // in-flight on-demand getMap for the JPEG (concurrent viewers share it)
 		this.mapImageCooldownUntil = 0; // no cold JPEG fetch before this (MAP_IMAGE_COOLDOWN_MS)
+		this.mapGeometryRetryAt = 0; // no geometry getMap before this (MAP_GEOMETRY_RETRY_MS)
 		this.latestMarkers = null; // last snapshot, type-1 filtered (for !price/!find/!watch)
 		this.initialized = false; // seed pass done
 		this.interval = null;
@@ -356,14 +369,17 @@ class MarkerFeed {
 			this.mapSize = bot.serverInfo.mapSize;
 		}
 
-		if (!this.map) {
+		// Rate-limited: see MAP_GEOMETRY_RETRY_MS. The gate is armed BEFORE the
+		// call so a request that never answers still costs only one attempt.
+		if (!this.map && Date.now() >= this.mapGeometryRetryAt) {
+			this.mapGeometryRetryAt = Date.now() + MarkerFeed.MAP_GEOMETRY_RETRY_MS;
 			try {
 				bot.rustplus.getMap((msg) => {
 					const map = msg && msg.response && msg.response.map;
 					if (map) this.retainMapGeometry(map);
 				});
 			} catch (err) {
-				/* map is only needed for oil calls + mapMeta; retry next tick */
+				/* map is only needed for oil calls + mapMeta; retried on the gate */
 			}
 		}
 
@@ -409,12 +425,20 @@ class MarkerFeed {
 	//
 	// `version` is the wipe fingerprint from the caller's serverInfo; without
 	// one (serverInfo not landed yet) the fetch still works, just uncached.
-	fetchMapImage(version) {
+	// `delegate` lets a caller supply the socket to ask. A HIBERNATING bot has
+	// released its feed subscription (so pickDelegate finds nobody) but its
+	// websocket is still connected — without this it could never serve the
+	// dashboard its map, which is precisely when someone is looking at it.
+	fetchMapImage(version, delegate) {
 		const key = version ? `${this.serverKey}|${version}` : null;
 		const cached = mapImageCache.get(key);
 		if (cached) return Promise.resolve(cached);
 		if (this.mapImageFetch) return this.mapImageFetch;
-		const bot = this.pickDelegate();
+		const usable =
+			delegate && delegate.rustplus && delegate.rustplus.isConnected()
+				? delegate
+				: null;
+		const bot = usable || this.pickDelegate();
 		if (!bot) return Promise.resolve(null);
 		const now = Date.now();
 		if (now < this.mapImageCooldownUntil) return Promise.resolve(null);

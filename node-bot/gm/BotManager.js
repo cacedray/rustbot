@@ -764,10 +764,19 @@ class BotManager {
 		return true;
 	}
 
+	// The feed key a bot's server uses (same construction as RustPlusBot and
+	// releaseMarkerFeed). A hibernating bot has no `feed` of its own, but the
+	// server's feed may still exist for another bot — and its retained geometry
+	// is what mapMeta reads.
+	feedKeyOf(bot) {
+		return `${bot.server}:${bot.port}`;
+	}
+
 	getMapMeta(botId) {
 		const bot = this.runningServers[botId];
 		if (!bot) return null;
-		return mapMetaOf(bot.feed, bot.serverInfo);
+		const feed = bot.feed || this.markerFeeds[this.feedKeyOf(bot)];
+		return mapMetaOf(feed, bot.serverInfo);
 	}
 
 	// Wipe fingerprint for the map image's ETag — answerable without the image
@@ -784,10 +793,17 @@ class BotManager {
 	// null while the bot/feed is down, the fetch times out, or a cold fetch is
 	// cooling down. The wipe fingerprint goes in as the cache key, so viewers
 	// after the first are answered without touching the game server at all.
+	// A HIBERNATING bot has no feed subscription, but its socket is live and the
+	// dashboard is asking — so borrow (or lazily create) the server's feed and
+	// hand it this bot as the delegate. Creating a feed does NOT start the 1.5s
+	// poll (that begins on subscribe), so this never wakes a sleeping server; it
+	// just gives the on-demand fetch its cache/cooldown/timeout, and parks the
+	// retained geometry where getMapMeta will find it.
 	fetchMapImage(botId) {
 		const bot = this.runningServers[botId];
-		if (!bot || !bot.feed) return Promise.resolve(null);
-		return bot.feed.fetchMapImage(mapVersionOf(bot.serverInfo));
+		if (!bot) return Promise.resolve(null);
+		const feed = bot.feed || this.getMarkerFeed(this.feedKeyOf(bot));
+		return feed.fetchMapImage(mapVersionOf(bot.serverInfo), bot);
 	}
 
 	// A RustMaps content-CDN overlay PNG (node-spawn heatmap etc.) for the live
