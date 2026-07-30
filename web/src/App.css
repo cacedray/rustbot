@@ -2315,14 +2315,16 @@
   box-sizing: border-box;
 }
 
-/* Water wells + god rocks (RustMaps). There are up to ~31 of these on a map,
-   far more than the ~20 named monuments, so both are deliberately QUIETER than
-   a monument: a small mark, and a label that only appears on hover. Drawn full
-   strength they turned the map into a wall of text.
+/* Water wells + god rocks (RustMaps). These first shipped muted and
+   hover-labelled, on the theory that ~31 marks would swamp the map. That was the
+   wrong trade: desaturated fills on a map JPEG that is mostly tan, green and
+   white read as dirt, and a label you have to hunt for with the cursor is not a
+   label. Density is already handled the right way, by two toggles that are off
+   by default, so the marks themselves should be unambiguous.
 
-   Both are off by default, and each has its own toggle: a well is a
-   destination, a god rock is a build spot, and people want them at different
-   times. */
+   Both follow the teammate marker's proven recipe for surviving any biome:
+   saturated fill, white ring, dark halo. That combination is legible on desert,
+   forest, snow and water alike, which no single flat colour is. */
 .mm-well,
 .mm-rock {
   pointer-events: auto;
@@ -2331,47 +2333,48 @@
 
 .mm-well .mm-label,
 .mm-rock .mm-label {
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  opacity: 0;
-  transition: opacity 0.12s ease;
+  /* Inherits .mm-label's dark double text-shadow, which is what lets a bright
+     colour stay readable over a light desert as well as over water. */
 }
 
-.mm-well:hover .mm-label,
-.mm-rock:hover .mm-label {
-  opacity: 1;
-}
-
-/* Well: blue droplet-ish dot. Blue reads as water against every biome. */
-.mm-well .mm-label { color: #bfe4f5; }
+/* Well: bright cyan teardrop. Blue reads as water on every biome, and nothing
+   else on the map is cyan. */
+.mm-well .mm-label { color: #7fd4ff; }
 
 .mm-well::before {
   content: "";
-  width: 7px;
-  height: 7px;
+  width: 10px;
+  height: 10px;
   border-radius: 50% 50% 50% 0;
   transform: rotate(-45deg);
-  background: #2f6f92;
-  border: 1.5px solid #bfe4f5;
+  background: #1f9fe0;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
   box-sizing: border-box;
 }
 
-/* God rock: grey pentagon-ish chip, clearly mineral and clearly not a well. */
-.mm-rock .mm-label { color: #e0dcd2; }
+/* God rock: violet pentagon. Stone grey was the honest colour and also the
+   invisible one — it is exactly the palette of the terrain underneath. Violet is
+   the one hue no other marker uses (accent red, vendy green, event amber, lab
+   blue, well cyan), so a rock is never mistaken for anything else. */
+.mm-rock .mm-label { color: #d3aaff; }
 
 .mm-rock::before {
   content: "";
-  width: 8px;
-  height: 8px;
-  background: #6b6459;
-  border: 1.5px solid #ddd6c8;
+  width: 11px;
+  height: 11px;
+  background: #8b5cf6;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
   box-sizing: border-box;
   clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%);
 }
 
-/* Hover pad: the marks are tiny and shrink further at low zoom. */
+/* Hover pad: the marks shrink with the map at low zoom. */
 .mm-well::after,
 .mm-rock::after {
   content: "";

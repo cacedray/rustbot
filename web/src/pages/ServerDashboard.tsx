@@ -402,7 +402,12 @@ const ServerDashboard = () => {
               id: `${kind}:${i}`,
               world: { x: f.x, y: f.y },
               kind,
-              label: f.label,
+              // "Large God Rock" -> "LARGE". The layer toggle already says God
+              // rocks, so repeating the noun on 25 markers is what actually
+              // crowds the map; the size is the only part that varies and the
+              // only part worth reading. Wells keep their full name: there are
+              // six, and "Water Well" IS the name.
+              label: f.kind === "godrock" ? f.label.replace(/\s*god rock$/i, "") : f.label,
             })),
         });
       }
