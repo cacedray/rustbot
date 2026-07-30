@@ -161,15 +161,31 @@ class RustMapsOverlays {
 		const hit = this.images.get(key);
 		if (hit) return hit;
 		if (this.inflightImg.has(key)) return this.inflightImg.get(key);
+		if (Date.now() < (this.negativeUntil.get(key) || 0)) return null;
 		const url = layerUrl(ref.mapid, ref.saveVersion, layer);
 		const p = (async () => {
 			let buf = null;
+			let failure = null;
 			try {
 				buf = await this.fetchImage(url);
-			} catch {
-				buf = null;
+				if (!buf || !buf.length) failure = "CDN returned no image";
+			} catch (err) {
+				failure = (err && err.message) || String(err);
 			}
-			if (buf && buf.length) this.images.set(key, buf);
+			if (buf && buf.length) {
+				this.images.set(key, buf);
+			} else {
+				// Back off. Without this a CDN failure was retried on EVERY dashboard
+				// request — the 2s snapshot loop meant a down or slow CDN turned into
+				// a hot outbound retry loop, silently, for as long as the page was open.
+				this.negativeUntil.set(key, Date.now() + this.negativeMs);
+				if (this.log) {
+					this.log.warn(
+						`rustmaps ${layer} fetch failed (${failure}) for map ${ref.mapid} - ` +
+							`retrying in ${Math.round(this.negativeMs / 1000)}s`,
+					);
+				}
+			}
 			this.inflightImg.delete(key);
 			return buf;
 		})();

@@ -977,3 +977,31 @@ test("fetchMapImage: a disconnected explicit delegate is refused", async () => {
 	const feed = makeFeed();
 	assert.equal(await feed.fetchMapImage(null, bot), null);
 });
+
+test("fetchMapImage: a delegate mid-reconnect (socket not built yet) does not throw", async () => {
+	// initConnection assigns a fresh RustPlus whose `websocket` is only created
+	// later inside connect(). isConnected() reads this.websocket.readyState with
+	// no null guard, so a map request landing in that window used to throw
+	// TypeError out of fetchMapImage -> 500 -> a bodyless 502 at the browser.
+	const bot = fakeBot("A", () => []);
+	bot.rustplus.websocket = undefined;
+	bot.rustplus.isConnected = () => bot.rustplus.websocket.readyState === 1; // the real one
+	const feed = makeFeed();
+	assert.equal(await feed.fetchMapImage(null, bot), null, "refused, not thrown");
+});
+
+test("fetchMapImage: a failed fetch backs off briefly, not for the full cooldown", async () => {
+	// The 30s cooldown is for SUCCESS (the cache serves it anyway). Applying it to
+	// failures answered every 5s dashboard retry "no map" instantly for half a
+	// minute, which was most of the perceived load time.
+	const bot = fakeBot("A", () => []);
+	bot.rustplus.getMap = (cb) => cb({ response: { map: {} } }); // answers, no jpg
+	const feed = makeFeed();
+	feed.subscribeQuiet(bot);
+	assert.equal(await feed.fetchMapImage(null), null);
+	const waited = feed.mapImageCooldownUntil - Date.now();
+	assert.ok(
+		waited <= MarkerFeed.MAP_IMAGE_RETRY_MS + 50,
+		`failure backoff should be ~${MarkerFeed.MAP_IMAGE_RETRY_MS}ms, got ${waited}ms`,
+	);
+});

@@ -187,3 +187,27 @@ test("getLayer: unknown layer is refused without any fetch", async () => {
 	assert.equal(r, null);
 	assert.equal(touched, false);
 });
+
+test("getLayer: a failing CDN fetch is negative-cached, not retried every request", async () => {
+	// The dashboard polls; without a backoff a down CDN became a hot outbound
+	// retry loop for as long as the page stayed open — and silently.
+	let cdnCalls = 0;
+	const warnings = [];
+	const ov = new RustMapsOverlays({
+		log: { warn: (m) => warnings.push(m) },
+		fetchImage: async () => {
+			cdnCalls++;
+			throw new Error("ECONNRESET");
+		},
+	});
+	const ctx = {
+		wipeVersion: "764813198:4500:1",
+		expected: { seed: 764813198, size: 4500 },
+		fetchServerDetail: async () => bmBody(THUMB, URL_, { seed: 764813198, size: 4500 }),
+	};
+	assert.equal(await ov.getLayer("nodes", ctx), null);
+	assert.equal(await ov.getLayer("nodes", ctx), null);
+	assert.equal(await ov.getLayer("nodes", ctx), null);
+	assert.equal(cdnCalls, 1, "one attempt, then backed off");
+	assert.match(warnings.join(" "), /ECONNRESET/, "and it is diagnosable from the log");
+});

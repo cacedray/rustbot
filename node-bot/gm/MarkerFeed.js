@@ -452,8 +452,17 @@ class MarkerFeed {
 		const cached = mapImageCache.get(key);
 		if (cached) return Promise.resolve(cached);
 		if (this.mapImageFetch) return this.mapImageFetch;
+		// The `.websocket` check is NOT redundant: isConnected() reads
+		// this.websocket.readyState with no null guard, and initConnection assigns
+		// a fresh RustPlus whose socket is only created later inside connect().
+		// Every dial re-opens that window, so without this a map request landing
+		// mid-reconnect throws TypeError -> 500 -> a bodyless 502 at the browser.
+		// pickDelegate has always had the guard; this call site was missing it.
 		const usable =
-			delegate && delegate.rustplus && delegate.rustplus.isConnected()
+			delegate &&
+			delegate.rustplus &&
+			delegate.rustplus.websocket &&
+			delegate.rustplus.isConnected()
 				? delegate
 				: null;
 		const bot = usable || this.pickDelegate();

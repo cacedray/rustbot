@@ -810,12 +810,29 @@ public class RustPlusService {
                 copyHeader(upstream.getHeaders(), out, HttpHeaders.CACHE_CONTROL);
                 return ResponseEntity.status(upstream.getStatusCode()).headers(out).body(upstream.getBody());
             } catch (HttpClientErrorException e) {
-                // 404 = map not fetched yet (bot just started / just wiped).
-                return ResponseEntity.status(e.getStatusCode()).<byte[]>build();
+                // 404 = map not fetched yet (bot just started / just wiped). The node
+                // says WHY in the body ({error, reason}) — pass it through instead of
+                // dropping it, or the dashboard can only ever report "not available".
+                return passThroughError(e, "mapImage", botId);
             } catch (Exception e) {
+                log.warn("mapImage proxy to node-bot failed for bot {}: {}", botId, e.toString());
                 return ResponseEntity.status(HttpStatus.BAD_GATEWAY).<byte[]>build();
             }
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    // Keep the node's diagnostic body (and its content type) on an error hop.
+    // Both image proxies used to answer `.build()` — no body at all — so every
+    // failure reached the browser as a bare status code and the reason the node
+    // had already worked out was discarded in transit.
+    private ResponseEntity<byte[]> passThroughError(HttpClientErrorException e, String what, String botId) {
+        byte[] body = e.getResponseBodyAsByteArray();
+        log.warn("{} unavailable for bot {}: {} {}", what, botId, e.getStatusCode(),
+                body.length > 0 ? new String(body, java.nio.charset.StandardCharsets.UTF_8) : "(no body)");
+        HttpHeaders out = new HttpHeaders();
+        out.setContentType(MediaType.APPLICATION_JSON);
+        out.set(HttpHeaders.CACHE_CONTROL, "no-store");
+        return ResponseEntity.status(e.getStatusCode()).headers(out).body(body);
     }
 
     // A RustMaps content-CDN overlay (node-spawn heatmap etc.). Same shape as the
@@ -838,9 +855,10 @@ public class RustPlusService {
                 return ResponseEntity.status(upstream.getStatusCode()).headers(out).body(upstream.getBody());
             } catch (HttpClientErrorException e) {
                 // 404 = overlay not resolvable yet (bot just started, just wiped,
-                // or BM has no map for this server).
-                return ResponseEntity.status(e.getStatusCode()).<byte[]>build();
+                // or BM has no map for this server). The node names which.
+                return passThroughError(e, "rustmapsLayer", botId);
             } catch (Exception e) {
+                log.warn("rustmapsLayer proxy to node-bot failed for bot {}: {}", botId, e.toString());
                 return ResponseEntity.status(HttpStatus.BAD_GATEWAY).<byte[]>build();
             }
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
