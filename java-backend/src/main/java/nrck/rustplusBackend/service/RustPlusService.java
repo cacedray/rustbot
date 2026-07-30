@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -827,12 +828,36 @@ public class RustPlusService {
     // had already worked out was discarded in transit.
     private ResponseEntity<byte[]> passThroughError(HttpClientErrorException e, String what, String botId) {
         byte[] body = e.getResponseBodyAsByteArray();
-        log.warn("{} unavailable for bot {}: {} {}", what, botId, e.getStatusCode(),
-                body.length > 0 ? new String(body, java.nio.charset.StandardCharsets.UTF_8) : "(no body)");
+        String detail = body.length > 0
+                ? new String(body, java.nio.charset.StandardCharsets.UTF_8)
+                : "(no body)";
+        // Throttled for the same reason node-bot throttles its side: the caller is
+        // a 5s retry loop in the browser, so an unchanging failure wrote a WARN
+        // every 5 seconds per open tab. Keyed by the full message, so a CHANGE of
+        // reason still reports at once — that transition is the informative part.
+        if (shouldLogProxyFailure(what + "|" + botId + "|" + detail)) {
+            log.warn("{} unavailable for bot {}: {} {}", what, botId, e.getStatusCode(), detail);
+        }
         HttpHeaders out = new HttpHeaders();
         out.setContentType(MediaType.APPLICATION_JSON);
         out.set(HttpHeaders.CACHE_CONTROL, "no-store");
         return ResponseEntity.status(e.getStatusCode()).headers(out).body(body);
+    }
+
+    private static final long PROXY_LOG_REPEAT_MS = 60_000;
+    private final Map<String, Long> lastProxyFailureLog = new ConcurrentHashMap<>();
+
+    /** True at most once a minute per distinct message. Bounded: bot ids churn. */
+    private boolean shouldLogProxyFailure(String key) {
+        long now = System.currentTimeMillis();
+        Long previous = lastProxyFailureLog.get(key);
+        if (previous != null && now - previous < PROXY_LOG_REPEAT_MS) return false;
+        lastProxyFailureLog.put(key, now);
+        if (lastProxyFailureLog.size() > 500) {
+            lastProxyFailureLog.entrySet()
+                    .removeIf(entry -> now - entry.getValue() >= PROXY_LOG_REPEAT_MS);
+        }
+        return true;
     }
 
     // A RustMaps content-CDN overlay (node-spawn heatmap etc.). Same shape as the
