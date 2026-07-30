@@ -441,14 +441,21 @@ const ServerDashboard = () => {
   const mapSize = snapshot?.server?.mapSize ?? meta?.mapSize ?? null;
   const stale = lastPushAt !== null && Date.now() - lastPushAt > STALE_AFTER_MS;
 
+  // The game server actively REFUSES this bot's pairing (getInfo -> not_found).
+  // Confirmed node-side over two consecutive probes, so this is never a blip.
+  // It outranks serverSilent below: both look identical from here (no server
+  // info ever arrives), but only this one has a cause and a cure worth naming.
+  const pairing = snapshot?.pairing ?? null;
+
   // The bot is up and pushing, but the GAME server has answered nothing — no
-  // getInfo, so no map size, so no map and no overlays. Left unexplained this
-  // reads as "the dashboard is broken" (it isn't) and the map just spins
-  // forever. Seen live on a server that refused every Rust+ request.
+  // getInfo, so no map size, so no map and no overlays. Distinct from the case
+  // above: here the server is silent rather than refusing, which is usually
+  // rate limiting or a restart stampede and usually clears on its own.
   const serverSilent =
     !!push &&
     !push.error &&
     !stale &&
+    !pairing &&
     !snapshot?.server &&
     firstPushAt.current !== null &&
     Date.now() - firstPushAt.current > SERVER_SILENT_AFTER_MS;
@@ -461,9 +468,11 @@ const ServerDashboard = () => {
         ? "bot service unreachable"
         : push.error === "bot-offline"
           ? "bot is not running, hit Start bot on the left"
-          : serverSilent
-            ? "the game server is not answering this bot, so there is no map yet. Its Rust+ pairing may be stale, or the same account may be paired somewhere else."
-            : null;
+          : pairing
+            ? `${pairing.detail} Pair this server again in the Rust+ mobile app and the bot picks it up on its own. Until then it stays idle, so there is no map, team or events.`
+            : serverSilent
+              ? "the game server is not answering this bot, so there is no map yet. It may be rate limiting us after a restart; this usually clears on its own."
+              : null;
 
   const team = snapshot?.team ?? null;
   const teamMeta = team

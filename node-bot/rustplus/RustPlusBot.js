@@ -36,6 +36,12 @@ const {
 const { RecentMessages } = require("./recentMessages.js");
 const { shouldSend } = require("./outboundGate.js");
 const { stepChatSend } = require("./chatMute.js");
+const {
+	initPairing,
+	classifyInfoResponse,
+	stepPairing,
+	describePairing,
+} = require("./pairingState.js");
 const { splitForChat } = require("./chatSplit.js");
 const { reconnectDelay, formatDuration } = require("./reconnectPolicy.js");
 const { ApiLedger, classifyAppRequest } = require("./apiLedger.js");
@@ -133,6 +139,11 @@ class RustPlusBot {
 	connectionTimeout;
 	serverInfo;
 	teamInfo;
+	// "The game server refuses this pairing" latch (rustplus/pairingState.js).
+	// A dead playerToken is invisible at the socket layer — Rust+ has no login —
+	// so this is the only thing that tells a connected-but-rejected bot apart
+	// from a healthy one.
+	pairing = initPairing();
 	// --- connection lifecycle (see initConnection / keepConAlive / noteDown) ---
 	// Terminal flag. stop() sets it first, and every timer callback, retry chain and
 	// reconnect path checks it — a stopped bot must never dial, poll or send again.
@@ -499,6 +510,18 @@ class RustPlusBot {
 	}
 
 	startUp() {
+		// A reconnect does not mint a new playerToken, so re-arming every poll here
+		// would just resume being refused at ~40 calls/min. The half-hour re-probe
+		// armed by enterPairingFailure is the only thing that may bring us back,
+		// and it survives reconnects (it lives in this.timers, which only stop()
+		// clears).
+		if (this.pairingBroken) {
+			this.log.warn(
+				"socket connected, but the rust+ pairing is still rejected - staying idle",
+			);
+			return;
+		}
+
 		// Shared module-level tables — see ALL_ITEMS. startUp() runs on every
 		// reconnect, so these used to be re-read and re-parsed per bot per redial.
 		this.allItems = ALL_ITEMS;
@@ -692,9 +715,41 @@ class RustPlusBot {
 	// per 5 min is nothing next to a permanently crippled bot.
 	static SERVER_INFO_SLOW_RETRY_MS = 5 * 60 * 1000;
 
+	// A getInfo that came back REJECTED but hasn't latched yet: re-probe fast, so
+	// the second sample lands in seconds instead of holding a doomed bot at full
+	// polling for the 15s transient clock.
+	static PAIRING_PROBE_MS = 3000;
+	// Once latched, the ONLY thing that can bring the bot back is new credentials
+	// (a re-pair restarts it outright) or the server changing its mind. One token
+	// every half hour keeps the door open without polling a wall.
+	static PAIRING_REPROBE_MS = 30 * 60 * 1000;
+
 	setServerInfo(attempt = 0) {
 		this.rustplus.getInfo((res) => {
-			const info = res && res.response && res.response.info;
+			const response = (res && res.response) || null;
+			// getInfo is the closest thing Rust+ has to a login result (no team, no
+			// entity, no map, no permissions involved), so classify it BEFORE
+			// looking for payload — an explicit refusal is a different problem from
+			// silence and must not be retried like one.
+			const { verdict, error } = classifyInfoResponse(response);
+			if (verdict !== "transient") {
+				const event = this.notePairingVerdict(verdict, error);
+				// exitPairingFailure ran startUp(), which armed a fresh chain.
+				if (event === "recovered") return;
+			}
+			if (this.pairingBroken) {
+				// Latched: enterPairingFailure owns the slow re-probe clock. Falling
+				// through here would stack a second chain on top of it.
+				return;
+			}
+			if (verdict === "rejected") {
+				// Refused but not latched yet. Nothing below applies (there is no
+				// info to read), so just get the confirming sample.
+				this.later(() => this.setServerInfo(), RustPlusBot.PAIRING_PROBE_MS);
+				return;
+			}
+
+			const info = response && response.info;
 			if (info) {
 				this.serverInfo = info;
 				this.serverName = info.name;
@@ -724,6 +779,127 @@ class RustPlusBot {
 					: RustPlusBot.SERVER_INFO_RETRY_MS,
 			);
 		});
+	}
+
+	get pairingBroken() {
+		return !!(this.pairing && this.pairing.broken);
+	}
+
+	// Feed one classified getInfo verdict to the latch and run the transition.
+	// Returns the event so the caller can tell a recovery (which re-armed
+	// everything via startUp) from an ordinary sample.
+	notePairingVerdict(verdict, error) {
+		const { next, event } = stepPairing(this.pairing, verdict, Date.now(), error);
+		this.pairing = next;
+		if (event === "broken") {
+			this.guard("pairing failure", () => this.enterPairingFailure());
+		}
+		if (event === "recovered") {
+			this.guard("pairing recovery", () => this.exitPairingFailure());
+		}
+		return event;
+	}
+
+	// The game server has now refused this pairing twice in a row. Nothing the
+	// bot does can change that answer: the playerToken is minted by pairing the
+	// server in the Rust+ mobile app, so the fix is entirely the user's, and the
+	// only useful things to do here are SAY so and STOP SPENDING.
+	//
+	// The teardown is hibernation's, plus the team poll. Hibernation keeps that
+	// one running as its wake sensor; here it would just be 40 refusals a minute,
+	// and the half-hour re-probe is the wake sensor instead.
+	enterPairingFailure() {
+		const detail = describePairing(this.pairing);
+		const mins = Math.round(RustPlusBot.PAIRING_REPROBE_MS / 60000);
+		this.log.error(
+			`rust+ pairing REJECTED by ${this.server}:${this.port} ` +
+				`(getInfo -> ${this.pairing.error}) - ${detail} ` +
+				`Stopping all polling for this bot; re-checking every ${mins} min. ` +
+				"Re-pair this server in the Rust+ mobile app to fix it.",
+		);
+		this.botManager.logChat(this.botId, {
+			kind: "system",
+			sender: null,
+			steamId: null,
+			message:
+				`Rust+ pairing rejected by the game server (${this.pairing.error}). ${detail} ` +
+				"Re-pair this server in the Rust+ mobile app and the bot picks it up automatically.",
+		});
+		if (this.discordChannel) {
+			this.botManager.sendMessageToBoundChannels(
+				this.discordChannel,
+				`⚠️ ${detail} Re-pair this server in the Rust+ mobile app and the bot will ` +
+					"reconnect on its own. Until then it stays idle.",
+			);
+		}
+		this.stopPollingForPairingFailure();
+		this.schedulePairingReprobe();
+	}
+
+	// The one call a latched bot still makes. It re-arms itself BEFORE probing on
+	// purpose: setServerInfo returns early while the latch holds, so scheduling
+	// the next tick from there would let the chain die after a single attempt and
+	// the bot could never recover without a manual restart. startUp() is also
+	// short-circuited while broken, so this timer is the only way back.
+	schedulePairingReprobe() {
+		this.later(() => {
+			if (this.stopped || !this.pairingBroken) return;
+			this.schedulePairingReprobe();
+			const connected = !!(
+				this.rustplus &&
+				this.rustplus.websocket &&
+				this.rustplus.isConnected()
+			);
+			if (connected) this.setServerInfo();
+		}, RustPlusBot.PAIRING_REPROBE_MS);
+	}
+
+	// Everything this bot would otherwise keep spending on a server that refuses
+	// every request. Mirrors enterHibernation's releases so there is one shape to
+	// reason about, and clears the per-bot intervals on top.
+	stopPollingForPairingFailure() {
+		if (this.feed) {
+			this.botManager.releaseMarkerFeed(this);
+			this.feed = null;
+		}
+		if (this.playerTracker) this.playerTracker.stop();
+		if (this.groupTracker) this.groupTracker.stop();
+		if (this.deathInterval) {
+			clearInterval(this.deathInterval);
+			this.deathInterval = null;
+		}
+		if (this.maintenanceInterval) {
+			clearInterval(this.maintenanceInterval);
+			this.maintenanceInterval = null;
+		}
+		if (this.statusInterval) {
+			clearInterval(this.statusInterval);
+			this.statusInterval = null;
+		}
+		if (this.wipeCheckTimeout) {
+			clearTimeout(this.wipeCheckTimeout);
+			this.wipeCheckTimeout = null;
+		}
+	}
+
+	// The server accepted us again (re-paired, or it changed its mind). startUp()
+	// is already idempotent across reconnects, so it is the honest way to rebuild
+	// exactly what the failure released.
+	exitPairingFailure() {
+		this.log.info("rust+ pairing accepted again - resuming normal polling");
+		this.botManager.logChat(this.botId, {
+			kind: "system",
+			sender: null,
+			steamId: null,
+			message: "Rust+ pairing accepted again - the bot is back to normal.",
+		});
+		if (this.discordChannel) {
+			this.botManager.sendMessageToBoundChannels(
+				this.discordChannel,
+				"✅ The game server accepts this bot's Rust+ pairing again. Back to normal.",
+			);
+		}
+		this.startUp();
 	}
 
 	// Right after a container start the backend re-pushes bots BEFORE our own

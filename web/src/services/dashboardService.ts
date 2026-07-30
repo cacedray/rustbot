@@ -218,10 +218,26 @@ export interface DashboardChatRow {
   createdAt: number;
 }
 
+// The game server refuses this bot's Rust+ pairing. Present (non-null) only
+// when that has been confirmed twice in a row, so it is never a transient blip.
+//
+// This is the one bot failure the user can fix, and the only fix is re-pairing
+// the server in the Rust+ mobile app, so it gets its own banner rather than
+// being folded into the generic "no data yet" state. `detail` is written
+// node-side and rendered as-is.
+export interface DashboardPairing {
+  ok: false;
+  error: string | null; // the raw Rust+ error ("not_found", "banned")
+  since: number | null; // when it latched
+  detail: string; // the user-facing sentence
+}
+
 // One /ws push frame's payload (node-bot gm/dashboardSnapshot.js). Sub-fields
 // are null while the bot's polls haven't landed yet (first ~2s, or mid-wipe).
 export interface DashboardSnapshot {
   now: number;
+  // Optional: a node-bot from before this field simply doesn't send it.
+  pairing?: DashboardPairing | null;
   server: DashboardServerInfo | null;
   mapVersion: string | null;
   team: DashboardTeam | null;

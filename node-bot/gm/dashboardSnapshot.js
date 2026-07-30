@@ -16,6 +16,7 @@ const {
 	UPKEEP_MATERIAL_ORDER,
 } = require("../rustplus/upkeep.js");
 const { dedupeMembership } = require("../rustplus/deviceGroups.js");
+const { describePairing } = require("../rustplus/pairingState.js");
 
 // AppEntityType.Switch — dashboard switch rows are type-filtered so alarms
 // and storage monitors never grow a toggle.
@@ -235,12 +236,29 @@ function trackedOf(playerTracker) {
 // The 2s push payload. null only when the bot itself is gone; missing
 // sub-state (first team poll pending, feed not seeded) yields null fields the
 // client renders as "waiting".
+// The game server refusing this bot's Rust+ pairing (rustplus/pairingState.js).
+// null while healthy. It gets its own snapshot field rather than riding the
+// generic "no server info" emptiness because it is the one bot failure the USER
+// can fix, and the only fix is re-pairing — so the page has to say that outright
+// instead of showing a blank map and a shrug.
+function pairingOf(bot) {
+	const p = bot && bot.pairing;
+	if (!p || !p.broken) return null;
+	return {
+		ok: false,
+		error: p.error || null,
+		since: p.since || null,
+		detail: describePairing(p),
+	};
+}
+
 function buildDashboardSnapshot(bot, now) {
 	if (!bot) return null;
 	const info = bot.serverInfo || null;
 	const feed = bot.feed || null;
 	return {
 		now,
+		pairing: pairingOf(bot),
 		server: info
 			? {
 					name: info.name || null,

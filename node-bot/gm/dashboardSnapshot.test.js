@@ -38,6 +38,30 @@ test("buildDashboardSnapshot is null without a bot, degrades per-field otherwise
 	assert.equal(snap.events, null);
 	assert.deepEqual(snap.vendys, []);
 	assert.deepEqual(snap.groups, []);
+	// A healthy (and an unset) pairing latch must read as null, not as an object
+	// with ok:false — the web treats any truthy `pairing` as "refused".
+	assert.equal(snap.pairing, null);
+});
+
+test("a healthy pairing latch is still null in the snapshot", () => {
+	const bot = { botId: "b1", pairing: { broken: false, rejects: 1, since: 0, error: null } };
+	assert.equal(buildDashboardSnapshot(bot, NOW).pairing, null);
+});
+
+test("a rejected pairing rides the snapshot with a user-facing detail", () => {
+	// The state a bot lands in after two consecutive getInfo -> not_found, which
+	// is what [US East] Facepunch Premium 4 did on 2026-07-30.
+	const bot = {
+		botId: "b1",
+		pairing: { broken: true, rejects: 2, since: NOW - 60_000, error: "not_found" },
+	};
+	const snap = buildDashboardSnapshot(bot, NOW);
+	assert.equal(snap.pairing.ok, false);
+	assert.equal(snap.pairing.error, "not_found");
+	assert.equal(snap.pairing.since, NOW - 60_000);
+	assert.match(snap.pairing.detail, /no record/i);
+	// User-visible copy: no em dashes (house rule).
+	assert.ok(!snap.pairing.detail.includes("—"));
 });
 
 test("groups ride the snapshot with per-member online flags", () => {

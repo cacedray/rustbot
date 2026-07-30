@@ -351,6 +351,13 @@ class BotManager {
 					// (rustplus/chatMute.js). Announcements mirror to Discord.
 					chatMuted: !!(bot.chatMute && bot.chatMute.active),
 					chatMutedSince: (bot.chatMute && bot.chatMute.since) || null,
+					// The game server refuses the PAIRING itself (getInfo -> not_found).
+					// wsConnected stays true for these — Rust+ has no login, so the
+					// socket is happy while every request is rejected. Without this
+					// column such a bot is indistinguishable from a healthy one.
+					pairingRejected: !!bot.pairingBroken,
+					pairingError: bot.pairingBroken ? bot.pairing.error : null,
+					pairingSince: bot.pairingBroken ? bot.pairing.since || null : null,
 					trackedCount: tracker ? tracker.tracked.size : 0,
 					bmServerId: tracker ? tracker.bmServerId : null,
 					bmBlocked: tracker ? tracker.bmBlocked() : false,
@@ -798,13 +805,24 @@ class BotManager {
 			bot.rustplus.isConnected()
 		);
 		if (!connected) return { blocking: true, detail: "rust+ socket is not connected" };
+		// Checked before the serverInfo test below, because it is the REASON that
+		// test fails on a rejected pairing — and the old wording ("has not answered
+		// getInfo") actively misled: the server answers instantly, with a refusal.
+		if (bot.pairingBroken) {
+			return {
+				blocking: true,
+				detail:
+					`the game server rejected this bot's rust+ pairing (getInfo -> ${bot.pairing.error}) - ` +
+					"the pairing must be re-made in the Rust+ mobile app",
+			};
+		}
 		const info = bot.serverInfo || null;
 		if (!info || !info.mapSize || !info.wipeTime) {
 			return {
 				blocking: true,
 				detail:
 					"the game server has not answered getInfo (no map size yet) - " +
-					"stale rust+ pairing, or the account is paired elsewhere",
+					"rate limiting, or a restart stampede; the pairing itself is accepted",
 			};
 		}
 		const feed = bot.feed || this.markerFeeds[this.feedKeyOf(bot)] || null;
