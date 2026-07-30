@@ -2,29 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- ?v= is a cache-buster, not decoration: browsers keep favicons in a store
-         keyed by URL that a hard reload does NOT clear, and Cloudflare edge-caches
-         .svg for 4h. Both kept serving the pre-redesign icon. Bump v on every
-         icon change. -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=5" />
-    <!-- Raster fallback for anything that will not take an SVG icon (Safari's
-         tab bar, pinned tiles, Discord/Slack link unfurls). -->
     <link rel="alternate icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=5" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Rustbot: Rust+ beta sign-in</title>
-    <!-- These describe a SIGN-IN BOX, because that is what "/" is: it bounces to
-         /login while the landing page sits unrouted (see App.tsx). They used to
-         describe the landing page, headline and all, which meant posting the link
-         anywhere unfurled a marketing card for a page nobody could reach.
-
-         og:image/og:url must be ABSOLUTE — Discord and Twitter will not resolve a
-         relative one — so they name the prod host even when served from dev.
-
-         og-cover.jpg is deliberately no longer referenced. It is the landing
-         page's card ("Stop checking your phone.") and belongs with it; the small
-         logo is the honest unfurl for a closed beta. Both files are still in
-         public/ ready for the landing page to ship. -->
     <meta
       name="description"
       content="Rustbot is a Rust+ companion bot, currently in closed beta. Invited testers can sign in here through Steam."
@@ -40,8 +22,6 @@
     <meta property="og:image" content="https://rustbot.ccdray.com/logo-512.png" />
     <meta property="og:image:width" content="512" />
     <meta property="og:image:height" content="512" />
-    <!-- summary, not summary_large_image: a large card is mostly empty space
-         around a 512px logo, and there is no longer a 1200x630 image to fill it. -->
     <meta name="twitter:card" content="summary" />
     <meta name="theme-color" content="#121110" />
   </head>
