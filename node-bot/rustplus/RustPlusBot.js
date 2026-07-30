@@ -683,6 +683,14 @@ class RustPlusBot {
 	// leaving that bot with no map size until the next reconnect hours later.
 	static SERVER_INFO_RETRY_MS = 15000;
 	static SERVER_INFO_MAX_ATTEMPTS = 8;
+	// After the fast attempts, keep asking — slowly — instead of giving up for the
+	// life of the connection. serverInfo is load-bearing far beyond grid refs: no
+	// mapSize means mapVersionOf() is null, which means the live dashboard's map
+	// and every overlay 404 FOREVER (observed 2026-07-30 on a server that answered
+	// nothing for its first two minutes). Whatever suppressed getInfo — a restart
+	// stampede, throttling, a rival session — clears eventually, and one request
+	// per 5 min is nothing next to a permanently crippled bot.
+	static SERVER_INFO_SLOW_RETRY_MS = 5 * 60 * 1000;
 
 	setServerInfo(attempt = 0) {
 		this.rustplus.getInfo((res) => {
@@ -692,18 +700,28 @@ class RustPlusBot {
 				this.serverName = info.name;
 				this.pushServerName();
 			}
-			if (info && info.mapSize) return;
+			if (info && info.mapSize) {
+				// Recovered on a slow retry: say so, since the give-up was logged.
+				if (attempt >= RustPlusBot.SERVER_INFO_MAX_ATTEMPTS) {
+					this.log.info("getInfo recovered - map size known again");
+				}
+				return;
+			}
 
-			if (attempt + 1 >= RustPlusBot.SERVER_INFO_MAX_ATTEMPTS) {
+			const slow = attempt + 1 >= RustPlusBot.SERVER_INFO_MAX_ATTEMPTS;
+			// Log the transition ONCE, not on every slow retry.
+			if (attempt + 1 === RustPlusBot.SERVER_INFO_MAX_ATTEMPTS) {
 				this.log.warn(
 					`getInfo returned no map size after ${RustPlusBot.SERVER_INFO_MAX_ATTEMPTS} attempts - ` +
-						"grid refs will read 'unknown' until the next reconnect",
+						"grid refs read 'unknown' and the dashboard map is unavailable; " +
+						"retrying every 5 min until the server answers",
 				);
-				return;
 			}
 			this.later(
 				() => this.setServerInfo(attempt + 1),
-				RustPlusBot.SERVER_INFO_RETRY_MS,
+				slow
+					? RustPlusBot.SERVER_INFO_SLOW_RETRY_MS
+					: RustPlusBot.SERVER_INFO_RETRY_MS,
 			);
 		});
 	}
