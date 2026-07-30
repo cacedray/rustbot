@@ -30,7 +30,7 @@ class BotManager {
 	// RustMaps CDN overlays (node-spawn heatmap etc.) for the live map. One
 	// BM call + one CDN GET per wipe, cached by rustmaps mapid (see
 	// rustmapsOverlay.js). Process-wide like mapImageCache.
-	rustmapsOverlays = new RustMapsOverlays();
+	rustmapsOverlays = new RustMapsOverlays({ log: makeLog("rustmaps") });
 
 	constructor() {}
 
@@ -802,8 +802,13 @@ class BotManager {
 		if (!bot) return Promise.resolve(null);
 		const wipeVersion = mapVersionOf(bot.serverInfo);
 		if (!wipeVersion) return Promise.resolve(null);
+		const info = bot.serverInfo || {};
 		return this.rustmapsOverlays.getLayer(layer, {
 			wipeVersion,
+			// Our own world, from getInfo. The BM listing must describe THIS map
+			// or no overlay is served — the tracker resolves BM servers by IP,
+			// and one IP can host several Rust worlds (see rustmapsOverlay.js).
+			expected: { seed: info.seed, size: info.mapSize },
 			fetchServerDetail: async () => {
 				const tracker = bot.playerTracker;
 				if (!tracker) return null;

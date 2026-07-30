@@ -220,6 +220,53 @@ test("resolveServer falls back to name+seed when connect-IP != BM-listed IP (pro
 	assert.equal(tracker.bmServerId, "RIGHT", "seed+size must disambiguate same-named servers");
 });
 
+test("resolveServer: same IP, several worlds — seed+size picks OUR server", { skip }, async () => {
+	// The live 2026-07-30 miss: Facepunch runs many servers on one IP, and BM's
+	// search order is not stable, so "first online with this IP" bound the
+	// neighbouring 3750 world instead of our 4500 one. That mis-binding polls
+	// the wrong roster AND (before the guard) drew the wrong node heatmap.
+	const IP = "40.160.19.218";
+	const fake = {
+		get: async (path, params) => {
+			if (path !== "/v1/servers/search") throw new Error("unexpected GET " + path);
+			assert.equal(params.q, IP);
+			return ok({
+				data: [
+					// Listed FIRST and online — what the old code would have taken.
+					{ id: "SMALL1", attributes: { ip: IP, port: 28020, status: "online", name: "[US East] Facepunch Premium Small 1", details: { rust_world_seed: 366323230, rust_world_size: 3750 } } },
+					{ id: "PREMIUM2", attributes: { ip: IP, port: 28015, status: "online", name: "[US East] Facepunch Premium 2", details: { rust_world_seed: 764813198, rust_world_size: 4500 } } },
+				],
+			});
+		},
+		post: async () => ok({ data: [] }),
+	};
+	const bot = {
+		server: IP,
+		serverName: "[US East] Facepunch Premium 2",
+		serverInfo: { name: "[US East] Facepunch Premium 2", seed: 764813198, mapSize: 4500 },
+	};
+	const tracker = new PlayerTracker(bot, fake);
+	await tracker.resolveServer();
+	assert.equal(tracker.bmServerId, "PREMIUM2", "our world must win over list order");
+});
+
+test("resolveServer: no world info yet — still resolves (old online-first behavior)", { skip }, async () => {
+	const IP = "1.2.3.4";
+	const fake = {
+		get: async () =>
+			ok({
+				data: [
+					{ id: "DEAD", attributes: { ip: IP, status: "dead", name: "a" } },
+					{ id: "LIVE", attributes: { ip: IP, status: "online", name: "b" } },
+				],
+			}),
+		post: async () => ok({ data: [] }),
+	};
+	const tracker = new PlayerTracker({ server: IP, serverInfo: {} }, fake);
+	await tracker.resolveServer();
+	assert.equal(tracker.bmServerId, "LIVE", "falls back to online-first, not nothing");
+});
+
 test("poll: one roster read announces joins/leaves; first read after a gap seeds silently", { skip }, async () => {
 	let roster = { 1: "Alice" }; // Alice online, Bob gone
 	let calls = 0;

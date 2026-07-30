@@ -33,12 +33,28 @@ function isKnownLayer(layer) {
 	return Object.prototype.hasOwnProperty.call(LAYER_FILES, layer);
 }
 
+// Does this rust_maps block describe the world we are actually connected to?
+// Fails CLOSED: a field we can't compare (missing on either side) counts as a
+// mismatch, because serving the wrong map is worse than serving none.
+function sameWorld(rm, expected) {
+	if (expected.size != null && String(rm.size) !== String(expected.size)) return false;
+	if (expected.seed != null && String(rm.seed) !== String(expected.seed)) return false;
+	return true;
+}
+
 // Pull { mapid, saveVersion } out of a BM `GET /servers/{id}` body. Both live on
 // `attributes.details.rust_maps`: thumbnailUrl embeds them as
 // `/maps/<saveVersion>/<mapid>/thumbnail.webp`, and `url` carries the mapid as a
 // fallback. Returns null on anything unexpected (a server BM can't map, a
 // Cloudflare HTML page, a shape change) — never throws.
-function parseRustMapsRef(body) {
+//
+// `expected` ({ seed, size } from our own getInfo) is the correctness guard, and
+// it is not optional paranoia: a busy host runs MANY Rust servers on ONE IP
+// (Facepunch had a 4500 and a 3750 world on ours), and the tracker resolves the
+// BM server by IP — so a mis-resolution hands us a DIFFERENT map's heatmap,
+// which renders perfectly and is silently, completely wrong. Verified live
+// 2026-07-30: the dashboard drew a 3750-world node layer over a 4500 map.
+function parseRustMapsRef(body, expected) {
 	const rm =
 		body &&
 		body.data &&
@@ -46,6 +62,7 @@ function parseRustMapsRef(body) {
 		body.data.attributes.details &&
 		body.data.attributes.details.rust_maps;
 	if (!rm || typeof rm !== "object") return null;
+	if (expected && !sameWorld(rm, expected)) return null;
 	let mapid = null;
 	let saveVersion = null;
 	const thumb = String(rm.thumbnailUrl || "");
@@ -84,7 +101,9 @@ class RustMapsOverlays {
 				ttlMs: 12 * 60 * 60 * 1000,
 			});
 		this.fetchImage = opts.fetchImage || defaultFetchImage;
-		this.negativeMs = opts.negativeMs || 5 * 60 * 1000;
+		this.log = opts.log || null; // optional; "why is there no overlay" is worth a line
+		// ?? not ||: 0 is a meaningful value ("retry immediately", used by tests).
+		this.negativeMs = opts.negativeMs ?? 5 * 60 * 1000;
 		this.refs = new Map(); // wipeVersion -> { mapid, saveVersion }
 		this.inflightRef = new Map(); // wipeVersion -> Promise
 		this.inflightImg = new Map(); // "mapid|layer" -> Promise
@@ -94,8 +113,10 @@ class RustMapsOverlays {
 	// Resolve (and cache) the rustmaps ref for a wipe. `fetchServerDetail` is an
 	// async () => BM body, called at most once per wipe (in-flight deduped); a
 	// failed/unmapped resolve is negative-cached briefly so it doesn't hammer
-	// the gateway.
-	async resolveRef(wipeVersion, fetchServerDetail) {
+	// the gateway. `expected` ({ seed, size }) is checked EVERY resolve — a ref
+	// that describes another world is refused rather than cached, so a wrong
+	// answer can never get locked in for the rest of the wipe.
+	async resolveRef(wipeVersion, fetchServerDetail, expected) {
 		if (!wipeVersion) return null;
 		const cached = this.refs.get(wipeVersion);
 		if (cached) return cached;
@@ -104,12 +125,20 @@ class RustMapsOverlays {
 		const p = (async () => {
 			let ref = null;
 			try {
-				ref = parseRustMapsRef(await fetchServerDetail());
+				ref = parseRustMapsRef(await fetchServerDetail(), expected);
 			} catch {
 				ref = null;
 			}
-			if (ref) this.refs.set(wipeVersion, ref);
-			else this.negativeUntil.set(wipeVersion, Date.now() + this.negativeMs);
+			if (ref) {
+				this.refs.set(wipeVersion, ref);
+			} else {
+				this.negativeUntil.set(wipeVersion, Date.now() + this.negativeMs);
+				if (this.log) {
+					this.log.warn(
+						`no rustmaps map for ${wipeVersion} (BattleMetrics has no map, or its listing describes a different world) - overlay unavailable`,
+					);
+				}
+			}
 			this.inflightRef.delete(wipeVersion);
 			return ref;
 		})();
@@ -118,10 +147,15 @@ class RustMapsOverlays {
 	}
 
 	// The PNG bytes for a layer, or null. `ctx.wipeVersion` keys the ref cache;
-	// `ctx.fetchServerDetail` is the BM call, used only on a ref miss.
+	// `ctx.fetchServerDetail` is the BM call, used only on a ref miss;
+	// `ctx.expected` is our own { seed, size } — the world the ref must describe.
 	async getLayer(layer, ctx) {
 		if (!isKnownLayer(layer)) return null;
-		const ref = await this.resolveRef(ctx.wipeVersion, ctx.fetchServerDetail);
+		const ref = await this.resolveRef(
+			ctx.wipeVersion,
+			ctx.fetchServerDetail,
+			ctx.expected,
+		);
 		if (!ref) return null;
 		const key = `${ref.mapid}|${layer}`;
 		const hit = this.images.get(key);

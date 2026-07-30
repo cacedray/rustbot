@@ -288,10 +288,11 @@ class PlayerTracker {
 		this.serverResolved = true;
 		const ip = this.rustbot.server;
 
-		const byIp = await this.findServerByIp(ip);
+		const info = this.rustbot.serverInfo || {};
+
+		const byIp = await this.findServerByIp(ip, info);
 		if (byIp) return this.useResolvedServer(byIp, `ip ${ip}`);
 
-		const info = this.rustbot.serverInfo || {};
 		const name = this.rustbot.serverName || info.name;
 		if (name) {
 			const byName = await this.findServerByName(name, info);
@@ -313,13 +314,44 @@ class PlayerTracker {
 		);
 	}
 
+	// Does this BM listing describe the world we are actually connected to?
+	// Always false while we don't know our own seed/size (serverInfo not landed),
+	// so callers fall through to their other preferences rather than matching
+	// nothing at all.
+	worldMatcher(info) {
+		const seed = info && info.seed != null ? String(info.seed) : null;
+		const size = info && info.mapSize != null ? String(info.mapSize) : null;
+		return (s) => {
+			if (seed == null || size == null) return false;
+			const d = (s.attributes && s.attributes.details) || {};
+			return (
+				String(d.rust_world_seed) === seed && String(d.rust_world_size) === size
+			);
+		};
+	}
+
 	// Exact-IP match — works only for servers whose Rust+ connect IP equals their public
-	// (BattleMetrics-listed) game IP. Prefers an online listing. Returns the server or null.
-	async findServerByIp(ip) {
+	// (BattleMetrics-listed) game IP. Returns the server or null.
+	//
+	// One IP routinely hosts MANY Rust servers (Facepunch ran a 4500 and a 3750
+	// world on ours), and BM's search order is not stable, so "first online with
+	// this IP" is effectively a coin flip between different worlds — it bound the
+	// wrong server live on 2026-07-30. Disambiguate by the world we're actually
+	// on (seed+size) first, exactly like findServerByName does; the old
+	// online/first preference stays as the fallback for when serverInfo hasn't
+	// landed yet or BM carries no world details.
+	async findServerByIp(ip, info) {
 		const data = await this.bmGet("/v1/servers/search", { q: ip, pageSize: 10 });
 		if (!data) return null;
 		const exact = (data.data || []).filter((s) => s.attributes.ip === ip);
-		return exact.find((s) => s.attributes.status === "online") || exact[0] || null;
+		const worldMatch = this.worldMatcher(info);
+		return (
+			exact.find((s) => worldMatch(s) && s.attributes.status === "online") ||
+			exact.find(worldMatch) ||
+			exact.find((s) => s.attributes.status === "online") ||
+			exact[0] ||
+			null
+		);
 	}
 
 	// Match by the server's name (from Rust+ getInfo). Same-named entries across regions/wipes
@@ -330,13 +362,7 @@ class PlayerTracker {
 		if (!data) return null;
 		const results = data.data || [];
 
-		const seed = info.seed != null ? String(info.seed) : null;
-		const size = info.mapSize != null ? String(info.mapSize) : null;
-		const worldMatch = (s) => {
-			if (seed == null || size == null) return false;
-			const d = s.attributes.details || {};
-			return String(d.rust_world_seed) === seed && String(d.rust_world_size) === size;
-		};
+		const worldMatch = this.worldMatcher(info);
 
 		const want = name.trim().toLowerCase();
 		let pool = results.filter(

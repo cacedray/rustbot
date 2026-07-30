@@ -8,8 +8,12 @@ const {
 } = require("./rustmapsOverlay.js");
 
 // A trimmed BM /servers/{id} body (real shape, 2026-07-30 Rustafied EU Long).
-const bmBody = (thumb, url) => ({
-	data: { attributes: { details: { rust_maps: { thumbnailUrl: thumb, url } } } },
+const bmBody = (thumb, url, world) => ({
+	data: {
+		attributes: {
+			details: { rust_maps: { thumbnailUrl: thumb, url, ...(world || {}) } },
+		},
+	},
 });
 const THUMB =
 	"https://content.rustmaps.com/maps/286/11aff637284446358a3754554564b59a/thumbnail.webp";
@@ -32,6 +36,68 @@ test("parseRustMapsRef: null on missing rust_maps / junk (never throws)", () => 
 	assert.equal(parseRustMapsRef({}), null);
 	assert.equal(parseRustMapsRef({ data: { attributes: { details: {} } } }), null);
 	assert.equal(parseRustMapsRef("<html>cloudflare</html>"), null);
+});
+
+// The live 2026-07-30 failure: the tracker bound a neighbouring Facepunch
+// server on the SAME IP (a 3750 world), so the dashboard drew that map's node
+// heatmap over a 4500 map. Nothing errored — it just rendered the wrong world.
+test("parseRustMapsRef: refuses a ref describing a DIFFERENT world", () => {
+	const ours = { seed: 764813198, size: 4500 };
+	const body = bmBody(THUMB, URL_, { seed: 366323230, size: 3750 }); // neighbour
+	assert.equal(parseRustMapsRef(body, ours), null, "wrong world must be refused");
+
+	const right = bmBody(THUMB, URL_, { seed: 764813198, size: 4500 });
+	assert.deepEqual(parseRustMapsRef(right, ours), {
+		mapid: "11aff637284446358a3754554564b59a",
+		saveVersion: "286",
+	});
+});
+
+test("parseRustMapsRef: world guard fails CLOSED on missing/partial fields", () => {
+	const ours = { seed: 764813198, size: 4500 };
+	// BM listing carries no world at all -> cannot prove it's ours -> refuse.
+	assert.equal(parseRustMapsRef(bmBody(THUMB, URL_), ours), null);
+	// Right size, wrong seed (same-size map from another server) -> refuse.
+	assert.equal(
+		parseRustMapsRef(bmBody(THUMB, URL_, { seed: 1, size: 4500 }), ours),
+		null,
+	);
+	// Size-only knowledge still guards (seed unknown on our side).
+	assert.ok(
+		parseRustMapsRef(bmBody(THUMB, URL_, { seed: 1, size: 4500 }), { size: 4500 }),
+	);
+	assert.equal(
+		parseRustMapsRef(bmBody(THUMB, URL_, { seed: 1, size: 3750 }), { size: 4500 }),
+		null,
+	);
+	// No expectation supplied -> unguarded (back-compat with the plain parse).
+	assert.ok(parseRustMapsRef(bmBody(THUMB, URL_)));
+});
+
+test("getLayer: a wrong-world ref is never cached, and no image is fetched", async () => {
+	let cdnCalls = 0;
+	const ov = new RustMapsOverlays({
+		negativeMs: 0, // re-resolve immediately so we can prove it isn't sticky
+		fetchImage: async () => {
+			cdnCalls++;
+			return Buffer.from([1]);
+		},
+	});
+	const ctx = {
+		wipeVersion: "764813198:4500:1",
+		expected: { seed: 764813198, size: 4500 },
+		fetchServerDetail: async () => bmBody(THUMB, URL_, { seed: 366323230, size: 3750 }),
+	};
+	assert.equal(await ov.getLayer("nodes", ctx), null);
+	assert.equal(cdnCalls, 0, "must not download another world's heatmap");
+	assert.equal(ov.refs.size, 0, "a bad ref must not be cached for the wipe");
+
+	// Once the resolution is corrected, the very next call works — the earlier
+	// mismatch must not have poisoned anything.
+	ctx.fetchServerDetail = async () =>
+		bmBody(THUMB, URL_, { seed: 764813198, size: 4500 });
+	assert.ok(Buffer.isBuffer(await ov.getLayer("nodes", ctx)));
+	assert.equal(cdnCalls, 1);
 });
 
 test("layerUrl / isKnownLayer: allowlist only", () => {
