@@ -1,0 +1,162 @@
+// RustMaps content-CDN overlays for the live dashboard map (node-spawn heatmap
+// and siblings). Verified 2026-07-30 against Rustafied EU Long - Large.
+//
+// PIPELINE. The overlay PNGs live on content.rustmaps.com, an OPEN (no-auth)
+// CDN that IS reachable directly (unlike api.battlemetrics.com, which the
+// residential IP is Cloudflare-banned from). What is NOT computable is the
+// map's rustmaps id — a content hash we can only read back from BattleMetrics'
+// server detail (`attributes.details.rust_maps`), which DOES go through the
+// bm-gateway/relay like every other BM call. So resolution is ONE BM call per
+// wipe; the image is a direct CDN GET per wipe. Both are cached by the rustmaps
+// mapid, which changes on wipe, so nothing is fetched twice within a wipe.
+//
+// TRANSFORM (the web overlay math mirrors this): RustMaps renders at 1px per
+// world unit with a fixed 500-world ocean border on EACH side, so image px =
+// worldSize + 1000 (measured across 4000 / 4500 / 4750 maps). The playable
+// square [0, size] therefore sits at rustmaps-px [500, size+500]. The overlay
+// PNGs are transparent (alpha dots), so they composite over the base map.
+
+const { MapImageCache } = require("./mapImageCache.js");
+
+const CDN_BASE = "https://content.rustmaps.com/maps";
+
+// The overlay files that actually exist on the CDN (probed 2026-07-30). Only
+// these are fetchable — anything else 404s, and the allowlist stops a caller
+// from turning ?layer= into an open proxy to arbitrary CDN paths.
+const LAYER_FILES = Object.freeze({
+	nodes: "nodes.png", // ore node spawns — the headline heatmap
+	hemp: "hemp.png",
+	berries: "berries.png",
+});
+
+function isKnownLayer(layer) {
+	return Object.prototype.hasOwnProperty.call(LAYER_FILES, layer);
+}
+
+// Pull { mapid, saveVersion } out of a BM `GET /servers/{id}` body. Both live on
+// `attributes.details.rust_maps`: thumbnailUrl embeds them as
+// `/maps/<saveVersion>/<mapid>/thumbnail.webp`, and `url` carries the mapid as a
+// fallback. Returns null on anything unexpected (a server BM can't map, a
+// Cloudflare HTML page, a shape change) — never throws.
+function parseRustMapsRef(body) {
+	const rm =
+		body &&
+		body.data &&
+		body.data.attributes &&
+		body.data.attributes.details &&
+		body.data.attributes.details.rust_maps;
+	if (!rm || typeof rm !== "object") return null;
+	let mapid = null;
+	let saveVersion = null;
+	const thumb = String(rm.thumbnailUrl || "");
+	const m = thumb.match(/\/maps\/(\d+)\/([0-9a-f]{16,})\//i);
+	if (m) {
+		saveVersion = m[1];
+		mapid = m[2];
+	}
+	if (!mapid) {
+		const u = String(rm.url || "").match(/\/map\/([0-9a-f]{16,})/i);
+		if (u) mapid = u[1];
+	}
+	if (!mapid || !saveVersion) return null;
+	return { mapid, saveVersion };
+}
+
+function layerUrl(mapid, saveVersion, layer) {
+	if (!isKnownLayer(layer)) return null;
+	return `${CDN_BASE}/${saveVersion}/${mapid}/${LAYER_FILES[layer]}`;
+}
+
+// Holds the fetched overlay PNGs (keyed by rustmaps mapid + layer, so a wipe's
+// new mapid re-fetches and the old ones age out) and the resolved refs (keyed
+// by wipe fingerprint). Orchestration is injected so both halves are stubbable:
+// `fetchServerDetail` does the BM call (bm-gateway, the stack's single egress)
+// and `fetchImage` does the CDN GET.
+class RustMapsOverlays {
+	constructor(opts = {}) {
+		// Overlays are ~0.7-1 MB each; a handful of watched servers x a few
+		// layers. The mapid key already guarantees a wipe re-fetches, so a long
+		// TTL just makes it fetch-once WITHIN a wipe.
+		this.images =
+			opts.imageCache ||
+			new MapImageCache({
+				maxBytes: (Number(process.env.RUSTMAPS_CACHE_MB) || 64) * 1024 * 1024,
+				ttlMs: 12 * 60 * 60 * 1000,
+			});
+		this.fetchImage = opts.fetchImage || defaultFetchImage;
+		this.negativeMs = opts.negativeMs || 5 * 60 * 1000;
+		this.refs = new Map(); // wipeVersion -> { mapid, saveVersion }
+		this.inflightRef = new Map(); // wipeVersion -> Promise
+		this.inflightImg = new Map(); // "mapid|layer" -> Promise
+		this.negativeUntil = new Map(); // wipeVersion -> ts (retry-after a failed resolve)
+	}
+
+	// Resolve (and cache) the rustmaps ref for a wipe. `fetchServerDetail` is an
+	// async () => BM body, called at most once per wipe (in-flight deduped); a
+	// failed/unmapped resolve is negative-cached briefly so it doesn't hammer
+	// the gateway.
+	async resolveRef(wipeVersion, fetchServerDetail) {
+		if (!wipeVersion) return null;
+		const cached = this.refs.get(wipeVersion);
+		if (cached) return cached;
+		if (Date.now() < (this.negativeUntil.get(wipeVersion) || 0)) return null;
+		if (this.inflightRef.has(wipeVersion)) return this.inflightRef.get(wipeVersion);
+		const p = (async () => {
+			let ref = null;
+			try {
+				ref = parseRustMapsRef(await fetchServerDetail());
+			} catch {
+				ref = null;
+			}
+			if (ref) this.refs.set(wipeVersion, ref);
+			else this.negativeUntil.set(wipeVersion, Date.now() + this.negativeMs);
+			this.inflightRef.delete(wipeVersion);
+			return ref;
+		})();
+		this.inflightRef.set(wipeVersion, p);
+		return p;
+	}
+
+	// The PNG bytes for a layer, or null. `ctx.wipeVersion` keys the ref cache;
+	// `ctx.fetchServerDetail` is the BM call, used only on a ref miss.
+	async getLayer(layer, ctx) {
+		if (!isKnownLayer(layer)) return null;
+		const ref = await this.resolveRef(ctx.wipeVersion, ctx.fetchServerDetail);
+		if (!ref) return null;
+		const key = `${ref.mapid}|${layer}`;
+		const hit = this.images.get(key);
+		if (hit) return hit;
+		if (this.inflightImg.has(key)) return this.inflightImg.get(key);
+		const url = layerUrl(ref.mapid, ref.saveVersion, layer);
+		const p = (async () => {
+			let buf = null;
+			try {
+				buf = await this.fetchImage(url);
+			} catch {
+				buf = null;
+			}
+			if (buf && buf.length) this.images.set(key, buf);
+			this.inflightImg.delete(key);
+			return buf;
+		})();
+		this.inflightImg.set(key, p);
+		return p;
+	}
+}
+
+async function defaultFetchImage(url) {
+	const res = await fetch(url, {
+		headers: { "User-Agent": "rustplus-mono/1.0 (+live-dashboard overlay)" },
+	});
+	if (!res.ok) return null;
+	return Buffer.from(await res.arrayBuffer());
+}
+
+module.exports = {
+	RustMapsOverlays,
+	parseRustMapsRef,
+	layerUrl,
+	isKnownLayer,
+	LAYER_FILES,
+	CDN_BASE,
+};

@@ -818,6 +818,34 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
+    // A RustMaps content-CDN overlay (node-spawn heatmap etc.). Same shape as the
+    // map JPEG proxy — the node resolves + caches it per wipe; we forward the
+    // ETag so a 304 revalidation costs nothing end to end. `layer` is validated
+    // against an allowlist node-side (unknown -> 404), so it's safe to pass through.
+    public ResponseEntity<byte[]> dashboardRustmapsLayer(Authentication auth, String botId, String layer, String ifNoneMatch) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            try {
+                HttpHeaders headers = new HttpHeaders();
+                if (ifNoneMatch != null) headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
+                String encodedLayer = java.net.URLEncoder.encode(layer, java.nio.charset.StandardCharsets.UTF_8);
+                ResponseEntity<byte[]> upstream = restTemplate.exchange(
+                        botConfig.REST_URL() + "/bots/rustmapsLayer?botId=" + botId + "&layer=" + encodedLayer,
+                        HttpMethod.GET, new HttpEntity<>(headers), byte[].class);
+                HttpHeaders out = new HttpHeaders();
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.CONTENT_TYPE);
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.ETAG);
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.CACHE_CONTROL);
+                return ResponseEntity.status(upstream.getStatusCode()).headers(out).body(upstream.getBody());
+            } catch (HttpClientErrorException e) {
+                // 404 = overlay not resolvable yet (bot just started, just wiped,
+                // or BM has no map for this server).
+                return ResponseEntity.status(e.getStatusCode()).<byte[]>build();
+            } catch (Exception e) {
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY).<byte[]>build();
+            }
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
     private static void copyHeader(HttpHeaders from, HttpHeaders to, String name) {
         String value = from.getFirst(name);
         if (value != null) to.set(name, value);

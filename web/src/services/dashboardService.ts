@@ -472,3 +472,27 @@ export const fetchMapImage = async (botId: string, token: TOKEN): Promise<string
     return null;
   }
 };
+
+// A RustMaps content-CDN overlay (node-spawn heatmap etc.) — a transparent PNG
+// the node resolves + caches per wipe (one BM call + one CDN GET). Like the map
+// JPEG it can't ride a bare <img src> (needs the Bearer), so it comes back as a
+// blob URL the caller owns (revoke on replace/unmount/wipe). null = not
+// available yet (BM has no map for this server, or serverInfo not landed).
+export const fetchRustmapsOverlay = async (
+  botId: string,
+  layer: string,
+  token: TOKEN,
+): Promise<string | null> => {
+  try {
+    const res = await authedFetch(
+      `/bots/dashboard/rustmapsLayer?botId=${botId}&layer=${encodeURIComponent(layer)}`,
+      token,
+    );
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  } catch (err) {
+    console.error("GET rustmapsOverlay failed:", err);
+    return null;
+  }
+};

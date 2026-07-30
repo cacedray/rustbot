@@ -54,6 +54,9 @@ interface LiveMapProps {
   meta: MapMeta | null;
   layers: MarkerLayerSpec[];
   showGrid?: boolean;
+  // A RustMaps heatmap overlay (transparent PNG) drawn between the base map and
+  // the markers. null when off / not yet fetched.
+  overlayUrl?: string | null;
   dimmed?: boolean; // bot offline — keep the last picture but mute it
   placing?: boolean; // group placement mode: crosshair, markers click-through
   onMapClick?: (world: WorldPoint) => void;
@@ -119,7 +122,43 @@ const GridOverlay: React.FC<{ meta: MapMeta }> = ({ meta }) => {
   );
 };
 
-const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dimmed, placing, onMapClick, onClusterClick }) => {
+// A RustMaps CDN heatmap laid over the playable square. RustMaps renders at
+// 1px/world with a fixed 500-world ocean border each side (verified 2026-07-30:
+// image px = worldSize + 1000), so the world square [0,size] is the middle
+// `size` px of a `size+1000` px image. We scale that image to our own px-per-
+// world (playablePx / mapSize) and clip to the playable square — the 500-world
+// border falls outside the clip. The PNGs are transparent (alpha dots), so the
+// base map shows through.
+const RUSTMAPS_BORDER = 500;
+const RustmapsOverlay: React.FC<{ meta: MapMeta; url: string }> = ({ meta, url }) => {
+  const { mapSize, oceanMargin, imageWidth, imageHeight } = meta;
+  const playablePx = imageWidth - 2 * oceanMargin;
+  const k = playablePx / mapSize; // our image-px per world unit
+  const imgSize = (mapSize + 2 * RUSTMAPS_BORDER) * k;
+  const off = RUSTMAPS_BORDER * k;
+  return (
+    <div
+      className="live-overlay-clip"
+      style={{
+        left: oceanMargin,
+        top: oceanMargin,
+        width: playablePx,
+        height: imageHeight - 2 * oceanMargin,
+      }}
+      aria-hidden="true"
+    >
+      <img
+        className="live-overlay-img"
+        src={url}
+        style={{ left: -off, top: -off, width: imgSize, height: imgSize }}
+        draggable={false}
+        alt=""
+      />
+    </div>
+  );
+};
+
+const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, overlayUrl, dimmed, placing, onMapClick, onClusterClick }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   // Pan/zoom lives OUTSIDE React state: mousemove/wheel write the transform
@@ -286,6 +325,7 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
             alt="server map"
             draggable={false}
           />
+          {overlayUrl && <RustmapsOverlay meta={meta} url={overlayUrl} />}
           {showGrid && <GridOverlay meta={meta} />}
           {layers.map((layer) => {
             if (!layer.visible) return null;

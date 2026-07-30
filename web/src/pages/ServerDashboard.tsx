@@ -15,6 +15,7 @@ import {
   MapMeta,
   addGroup,
   fetchMapImage,
+  fetchRustmapsOverlay,
   getMapMeta,
 } from "../services/dashboardService";
 import LiveMap, { MapMarkerItem, MarkerLayerSpec } from "../components/dashboard/LiveMap";
@@ -77,6 +78,7 @@ interface LayerPrefs {
   monuments: boolean;
   vendys: boolean;
   events: boolean;
+  nodes: boolean; // RustMaps ore-node spawn heatmap overlay
 }
 
 const loadLayerPrefs = (): LayerPrefs => {
@@ -87,9 +89,10 @@ const loadLayerPrefs = (): LayerPrefs => {
       monuments: parsed.monuments !== false,
       vendys: parsed.vendys === true,
       events: parsed.events !== false,
+      nodes: parsed.nodes === true,
     };
   } catch {
-    return { grid: true, monuments: true, vendys: false, events: true };
+    return { grid: true, monuments: true, vendys: false, events: true, nodes: false };
   }
 };
 
@@ -119,6 +122,7 @@ const ServerDashboard = () => {
   const [lastPushAt, setLastPushAt] = useState<number | null>(null);
   const [meta, setMeta] = useState<MapMeta | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [overlayUrl, setOverlayUrl] = useState<string | null>(null);
   const [layerPrefs, setLayerPrefs] = useState<LayerPrefs>(loadLayerPrefs);
   const [mapPanel, setMapPanel] = useState<MapPanel>(null);
   const [placing, setPlacing] = useState(false);
@@ -195,6 +199,41 @@ const ServerDashboard = () => {
       if (imageUrl) URL.revokeObjectURL(imageUrl);
     };
   }, [imageUrl]);
+
+  // RustMaps node-spawn heatmap overlay: fetched only while the Nodes layer is
+  // on and we have a resolved map; retried on the same clock as the base image
+  // (the node needs a BattleMetrics match first, which can lag the map itself).
+  useEffect(() => {
+    if (!botId || !token || !layerPrefs.nodes || !meta || overlayUrl) return;
+    let live = true;
+    const load = async () => {
+      const url = await fetchRustmapsOverlay(botId, "nodes", token);
+      if (!url) return;
+      if (live) setOverlayUrl(url);
+      else URL.revokeObjectURL(url);
+    };
+    load();
+    const t = setInterval(load, MAP_RETRY_MS);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [botId, token, layerPrefs.nodes, meta, overlayUrl]);
+
+  // Drop the overlay on wipe (new map) so it re-fetches against the new mapid.
+  useEffect(() => {
+    setOverlayUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  }, [pushedMapVersion]);
+
+  // Revoke the overlay blob when it's replaced / on unmount.
+  useEffect(() => {
+    return () => {
+      if (overlayUrl) URL.revokeObjectURL(overlayUrl);
+    };
+  }, [overlayUrl]);
 
   useEffect(() => {
     localStorage.setItem("dash.layers", JSON.stringify(layerPrefs));
@@ -534,6 +573,7 @@ const ServerDashboard = () => {
                 meta={meta}
                 layers={layers}
                 showGrid={layerPrefs.grid}
+                overlayUrl={layerPrefs.nodes ? overlayUrl : null}
                 dimmed={push?.error === "bot-offline"}
                 placing={placing}
                 onMapClick={placing ? placeGroup : undefined}
@@ -566,6 +606,7 @@ const ServerDashboard = () => {
                 {chip("monuments", "Monuments")}
                 {chip("vendys", "Shops")}
                 {chip("events", "Events")}
+                {chip("nodes", "Nodes")}
                 <button
                   type="button"
                   className="live-chip"

@@ -101,6 +101,15 @@ public class BotController {
         return rustplusService.dashboardMapImage(authentication, botId, ifNoneMatch);
     }
 
+    // A RustMaps content-CDN overlay (node-spawn heatmap etc.) for the live map,
+    // proxied+cached node-side (one BM call + one CDN GET per wipe).
+    @GetMapping("/dashboard/rustmapsLayer")
+    public ResponseEntity<byte[]> dashboardRustmapsLayer(Authentication authentication, @RequestParam String botId,
+                                                         @RequestParam String layer,
+                                                         @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch) {
+        return rustplusService.dashboardRustmapsLayer(authentication, botId, layer, ifNoneMatch);
+    }
+
     // One vending machine's sell orders (map panel click); 404 = marker gone.
     @GetMapping("/dashboard/vendyDetail")
     public ResponseEntity<String> dashboardVendyDetail(Authentication authentication, @RequestParam String botId,

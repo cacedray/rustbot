@@ -139,6 +139,37 @@ module.exports = function (botManager) {
 		}
 	});
 
+	// A RustMaps content-CDN overlay (node-spawn heatmap etc.) for the live map.
+	// Resolved from the server's rustmaps id — one BM call per wipe (bm-gateway),
+	// then a direct CDN GET, both cached by that id so nothing is re-fetched
+	// within a wipe. ETag is the layer + wipe fingerprint, so the 304 path costs
+	// nothing and a wipe busts it. 404 = not resolvable (BM has no map for this
+	// server, gateway blocked, or serverInfo not landed).
+	router.get("/rustmapsLayer", async (req, res) => {
+		const { botId, layer } = req.query;
+		if (!botId || !layer) {
+			return res.status(400).json({ error: "botId and layer required" });
+		}
+		try {
+			const version = botManager.getMapVersion(botId);
+			if (version) {
+				const etag = `"${layer}:${version}"`;
+				res.set("ETag", etag);
+				res.set("Cache-Control", "private, max-age=31536000, immutable");
+				if (req.headers["if-none-match"] === etag) {
+					return res.status(304).end();
+				}
+			}
+			const png = await botManager.getRustmapsLayer(botId, String(layer));
+			if (!png) {
+				return res.status(404).json({ error: "overlay not available" });
+			}
+			res.type("image/png").send(png);
+		} catch (err) {
+			res.status(500).json({ error: "couldnt read overlay" });
+		}
+	});
+
 	// One vendy's sell orders for the map panel — on-demand read of the marker
 	// the feed already holds (sellOrders stay out of the 2s snapshot). 404 =
 	// unknown marker id, a real answer: server restarts re-key entity ids.

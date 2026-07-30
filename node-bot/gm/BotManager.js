@@ -7,6 +7,7 @@ const {
 	mapVersionOf,
 	mapMetaOf,
 } = require("./dashboardSnapshot.js");
+const { RustMapsOverlays, isKnownLayer } = require("./rustmapsOverlay.js");
 const { makeLog } = require("../util/log.js");
 
 const log = makeLog("manager");
@@ -26,6 +27,10 @@ class BotManager {
 	// serverKey (ip:port) -> shared MarkerFeed. One marker poll per GAME
 	// SERVER regardless of how many bots run on it.
 	markerFeeds = {};
+	// RustMaps CDN overlays (node-spawn heatmap etc.) for the live map. One
+	// BM call + one CDN GET per wipe, cached by rustmaps mapid (see
+	// rustmapsOverlay.js). Process-wide like mapImageCache.
+	rustmapsOverlays = new RustMapsOverlays();
 
 	constructor() {}
 
@@ -783,6 +788,30 @@ class BotManager {
 		const bot = this.runningServers[botId];
 		if (!bot || !bot.feed) return Promise.resolve(null);
 		return bot.feed.fetchMapImage(mapVersionOf(bot.serverInfo));
+	}
+
+	// A RustMaps content-CDN overlay PNG (node-spawn heatmap etc.) for the live
+	// map. The rustmaps mapid is read off BM's server detail (the tracker owns
+	// the resolved bmServerId; the call rides the bm-gateway like every other BM
+	// request) once per wipe, then the transparent overlay is a direct CDN GET —
+	// see rustmapsOverlay.js. Resolves null when the layer is unknown, the bot is
+	// down, serverInfo hasn't landed, or BM has no map for this server.
+	getRustmapsLayer(botId, layer) {
+		if (!isKnownLayer(layer)) return Promise.resolve(null);
+		const bot = this.runningServers[botId];
+		if (!bot) return Promise.resolve(null);
+		const wipeVersion = mapVersionOf(bot.serverInfo);
+		if (!wipeVersion) return Promise.resolve(null);
+		return this.rustmapsOverlays.getLayer(layer, {
+			wipeVersion,
+			fetchServerDetail: async () => {
+				const tracker = bot.playerTracker;
+				if (!tracker) return null;
+				if (!tracker.bmServerId) await tracker.resolveServer();
+				if (!tracker.bmServerId) return null;
+				return tracker.bmGet(`/v1/servers/${tracker.bmServerId}`);
+			},
+		});
 	}
 
 	getBotByChannel(channelId) {

@@ -2020,6 +2020,21 @@
   -webkit-user-drag: none;
 }
 
+/* RustMaps heatmap overlay (node spawns etc.): the transparent CDN PNG scaled
+   to our px-per-world and clipped to the playable square — the RustMaps ocean
+   border falls outside the clip. Sits above the base map, below grid/markers. */
+.live-overlay-clip {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.live-overlay-img {
+  position: absolute;
+  opacity: 0.85;
+  -webkit-user-drag: none;
+}
+
 /* Grid overlay: subtle dark hairlines + mono cell labels tucked into each
    cell's top-left corner (labels scale with the map). */
 .live-grid { position: absolute; pointer-events: none; }
