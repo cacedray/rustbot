@@ -2140,6 +2140,8 @@
 .mm-monument,
 .mm-vendy,
 .mm-lab,
+.mm-well,
+.mm-rock,
 .mm-group {
   transform: translate(-50%, -50%) scale(var(--zoom-scale));
 }
@@ -2311,6 +2313,70 @@
   background: #2c5f6e;
   border: 1.5px solid #9fd7e4;
   box-sizing: border-box;
+}
+
+/* Water wells + god rocks (RustMaps). There are up to ~31 of these on a map,
+   far more than the ~20 named monuments, so both are deliberately QUIETER than
+   a monument: a small mark, and a label that only appears on hover. Drawn full
+   strength they turned the map into a wall of text.
+
+   Both are off by default, and each has its own toggle: a well is a
+   destination, a god rock is a build spot, and people want them at different
+   times. */
+.mm-well,
+.mm-rock {
+  pointer-events: auto;
+  cursor: default;
+}
+
+.mm-well .mm-label,
+.mm-rock .mm-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.mm-well:hover .mm-label,
+.mm-rock:hover .mm-label {
+  opacity: 1;
+}
+
+/* Well: blue droplet-ish dot. Blue reads as water against every biome. */
+.mm-well .mm-label { color: #bfe4f5; }
+
+.mm-well::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: #2f6f92;
+  border: 1.5px solid #bfe4f5;
+  box-sizing: border-box;
+}
+
+/* God rock: grey pentagon-ish chip, clearly mineral and clearly not a well. */
+.mm-rock .mm-label { color: #e0dcd2; }
+
+.mm-rock::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: #6b6459;
+  border: 1.5px solid #ddd6c8;
+  box-sizing: border-box;
+  clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%);
+}
+
+/* Hover pad: the marks are tiny and shrink further at low zoom. */
+.mm-well::after,
+.mm-rock::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
 }
 
 /* Tracked groups: accent diamond + grid-cell name, clickable (member panel) */

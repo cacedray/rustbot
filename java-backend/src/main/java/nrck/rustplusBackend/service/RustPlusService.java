@@ -889,6 +889,35 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
+    /**
+     * Water wells + god rocks for the live map. JSON rather than an image, but
+     * byte-for-byte proxied like the other two so the node's ETag (the wipe
+     * fingerprint) answers 304 end to end and the body passes through untouched.
+     */
+    public ResponseEntity<byte[]> dashboardRustmapsMonuments(Authentication auth, String botId, String ifNoneMatch) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            try {
+                HttpHeaders headers = new HttpHeaders();
+                if (ifNoneMatch != null) headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
+                ResponseEntity<byte[]> upstream = restTemplate.exchange(
+                        botConfig.REST_URL() + "/bots/rustmapsMonuments?botId=" + botId,
+                        HttpMethod.GET, new HttpEntity<>(headers), byte[].class);
+                HttpHeaders out = new HttpHeaders();
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.CONTENT_TYPE);
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.ETAG);
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.CACHE_CONTROL);
+                return ResponseEntity.status(upstream.getStatusCode()).headers(out).body(upstream.getBody());
+            } catch (HttpClientErrorException e) {
+                // 404 = no RustMaps API key on this stack, or the map is not
+                // resolvable yet. Both are "no extra markers", not a fault.
+                return passThroughError(e, "rustmapsMonuments", botId);
+            } catch (Exception e) {
+                log.warn("rustmapsMonuments proxy to node-bot failed for bot {}: {}", botId, e.toString());
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY).<byte[]>build();
+            }
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
     private static void copyHeader(HttpHeaders from, HttpHeaders to, String name) {
         String value = from.getFirst(name);
         if (value != null) to.set(name, value);

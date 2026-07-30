@@ -13,8 +13,10 @@ import {
 import {
   DashboardChatRow,
   MapMeta,
+  RustmapsMonument,
   addGroup,
   fetchMapImage,
+  fetchRustmapsMonuments,
   fetchRustmapsOverlay,
   getMapMeta,
 } from "../services/dashboardService";
@@ -83,6 +85,10 @@ interface LayerPrefs {
   vendys: boolean;
   events: boolean;
   nodes: boolean; // RustMaps ore-node spawn heatmap overlay
+  // RustMaps map features. Separate toggles because they answer different
+  // questions: a well is somewhere you go, a god rock is somewhere you build.
+  wells: boolean;
+  rocks: boolean;
 }
 
 const loadLayerPrefs = (): LayerPrefs => {
@@ -94,9 +100,21 @@ const loadLayerPrefs = (): LayerPrefs => {
       vendys: parsed.vendys === true,
       events: parsed.events !== false,
       nodes: parsed.nodes === true,
+      // Off by default: ~31 extra marks on a 4500 map, which is more than the
+      // named monuments and busies the map for anyone not looking for them.
+      wells: parsed.wells === true,
+      rocks: parsed.rocks === true,
     };
   } catch {
-    return { grid: true, monuments: true, vendys: false, events: true, nodes: false };
+    return {
+      grid: true,
+      monuments: true,
+      vendys: false,
+      events: true,
+      nodes: false,
+      wells: false,
+      rocks: false,
+    };
   }
 };
 
@@ -127,6 +145,7 @@ const ServerDashboard = () => {
   const [meta, setMeta] = useState<MapMeta | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [overlayUrl, setOverlayUrl] = useState<string | null>(null);
+  const [features, setFeatures] = useState<RustmapsMonument[] | null>(null);
   const [layerPrefs, setLayerPrefs] = useState<LayerPrefs>(loadLayerPrefs);
   const [mapPanel, setMapPanel] = useState<MapPanel>(null);
   const [placing, setPlacing] = useState(false);
@@ -274,12 +293,47 @@ const ServerDashboard = () => {
     };
   }, [botId, token, mapFetchable, layerPrefs.nodes, meta, pushedMapVersion, overlayUrl]);
 
-  // Drop the overlay on wipe (new map) so it re-fetches against the new mapid.
+  // Water wells + god rocks. One fetch per map, cached node-side by map id, so
+  // this is a single request per page load rather than anything periodic — but
+  // it shares the same retry clock because the node needs a BattleMetrics match
+  // to resolve the map first, which can lag the map itself.
+  //
+  // Fetched once EITHER toggle is on, since both kinds ride one response;
+  // filtering to what is actually shown happens at render time.
+  useEffect(() => {
+    const version = pushedMapVersion ?? meta?.mapVersion ?? null;
+    const wanted = layerPrefs.wells || layerPrefs.rocks;
+    if (!botId || !token || !mapFetchable || !wanted || !version || features) return;
+    let live = true;
+    const load = async () => {
+      const list = await fetchRustmapsMonuments(botId, token, version);
+      if (list && live) setFeatures(list);
+    };
+    load();
+    const t = setInterval(load, MAP_RETRY_MS);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [
+    botId,
+    token,
+    mapFetchable,
+    layerPrefs.wells,
+    layerPrefs.rocks,
+    meta,
+    pushedMapVersion,
+    features,
+  ]);
+
+  // Drop the overlay and the map features on wipe (new map) so both re-fetch
+  // against the new mapid.
   useEffect(() => {
     setOverlayUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
+    setFeatures(null);
   }, [pushedMapVersion]);
 
   // Revoke the overlay blob when it's replaced / on unmount.
@@ -331,6 +385,27 @@ const ServerDashboard = () => {
                 },
           ),
       });
+    }
+    // Above the named monuments, below everything live. Two layers rather than
+    // one so each toggle works independently off the single shared fetch.
+    if (features) {
+      for (const [id, kind, visible] of [
+        ["wells", "well", layerPrefs.wells],
+        ["rocks", "rock", layerPrefs.rocks],
+      ] as const) {
+        list.push({
+          id,
+          visible,
+          items: features
+            .filter((f) => (kind === "well" ? f.kind === "waterwell" : f.kind === "godrock"))
+            .map((f, i) => ({
+              id: `${kind}:${i}`,
+              world: { x: f.x, y: f.y },
+              kind,
+              label: f.label,
+            })),
+        });
+      }
     }
     if (snapshot) {
       const mapSize = snapshot.server?.mapSize ?? null;
@@ -687,6 +762,8 @@ const ServerDashboard = () => {
                 {chip("vendys", "Shops")}
                 {chip("events", "Events")}
                 {chip("nodes", "Nodes", layerPrefs.nodes && !overlayUrl)}
+                {chip("wells", "Wells", layerPrefs.wells && !features)}
+                {chip("rocks", "God rocks", layerPrefs.rocks && !features)}
                 <button
                   type="button"
                   className="live-chip"

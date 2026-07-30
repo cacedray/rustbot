@@ -175,6 +175,11 @@ services:
       # points at it, which is why the move needed no re-pairing. The demoted
       # home box uses rustplus-mono-dev so it can never take them back.
       FCM_DEVICE_ID: ${FCM_DEVICE_ID:-rustplus-mono}
+      # Water wells + god rocks on the live map (RustMaps v4 API). Unset = the
+      # layers are simply absent, never an error. Key-gated and rate limited per
+      # minute, unlike the open content CDN the heatmap overlays come from, which
+      # is why the result is cached on disk by map id: one call per map, ever.
+      RUSTMAPS_API_KEY: ${RUSTMAPS_API_KEY:-}
     volumes:
       - feed_state:/data
     depends_on:

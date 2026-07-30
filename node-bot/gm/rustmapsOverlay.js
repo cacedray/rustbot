@@ -18,8 +18,13 @@
 
 const { MapImageCache } = require("./mapImageCache.js");
 const { RustMapsDiskCache, defaultDir } = require("./rustmapsDiskCache.js");
+const { parseMonuments } = require("./rustmapsMonuments.js");
 
 const CDN_BASE = "https://content.rustmaps.com/maps";
+// The v4 API, unlike the content CDN, is KEY-GATED (401 without one) and rate
+// limited per minute. Everything about the caching below exists because of that:
+// one call per map, ever, and never one per viewer.
+const API_BASE = "https://api.rustmaps.com/v4/maps";
 
 // The overlay files that actually exist on the CDN (probed 2026-07-30). Only
 // these are fetchable — anything else 404s, and the allowlist stops a caller
@@ -111,6 +116,13 @@ class RustMapsOverlays {
 				? null
 				: opts.disk || new RustMapsDiskCache({ dir: defaultDir() });
 		this.fetchImage = opts.fetchImage || defaultFetchImage;
+		// Water wells + god rocks (rustmapsMonuments.js). Separate from the image
+		// fetcher because it hits a different host with a different auth story.
+		// No key configured = the feature is simply absent, never an error.
+		this.apiKey = opts.apiKey ?? process.env.RUSTMAPS_API_KEY ?? null;
+		this.fetchMonumentsJson = opts.fetchMonumentsJson || defaultFetchMonumentsJson;
+		this.monuments = new Map(); // mapid -> parsed list (hot tier)
+		this.inflightMonuments = new Map(); // mapid -> Promise
 		this.log = opts.log || null; // optional; "why is there no overlay" is worth a line
 		// ?? not ||: 0 is a meaningful value ("retry immediately", used by tests).
 		this.negativeMs = opts.negativeMs ?? 5 * 60 * 1000;
@@ -223,6 +235,92 @@ class RustMapsOverlays {
 		this.inflightImg.set(key, p);
 		return p;
 	}
+
+	// Water wells + god rocks for this wipe, in RUST+ world coordinates, or null.
+	// Same three-tier shape as getLayer (memory -> disk -> upstream) and the same
+	// ref, so it costs no extra BattleMetrics call. `ctx.expected.size` is our own
+	// map size from getInfo and is both the centring offset and the correctness
+	// guard (see rustmapsMonuments.parseMonuments).
+	//
+	// Resolves null when no API key is configured, when the ref will not resolve,
+	// or when the API refuses us — all of which mean "no extra markers", never an
+	// error the dashboard has to render.
+	async getMonuments(ctx) {
+		if (!this.apiKey) return null;
+		const size = ctx && ctx.expected && ctx.expected.size;
+		if (!size) return null;
+		const ref = await this.resolveRef(
+			ctx.wipeVersion,
+			ctx.fetchServerDetail,
+			ctx.expected,
+		);
+		if (!ref) return null;
+		const key = ref.mapid;
+		const hit = this.monuments.get(key);
+		if (hit) return hit;
+		if (this.inflightMonuments.has(key)) return this.inflightMonuments.get(key);
+		if (Date.now() < (this.negativeUntil.get(`mon|${key}`) || 0)) return null;
+		const p = (async () => {
+			try {
+				// Disk before the API. This is what makes it one call per MAP rather
+				// than one per process, which matters far more here than for the CDN:
+				// the key has a per-minute budget and a redeploy would otherwise spend
+				// one call per watched server at once.
+				if (this.disk) {
+					const stored = this.disk.getJson(ref.mapid, "monuments");
+					if (stored && Array.isArray(stored)) {
+						this.monuments.set(key, stored);
+						return stored;
+					}
+				}
+				let parsed = null;
+				let failure = null;
+				try {
+					const body = await this.fetchMonumentsJson(ref.mapid, this.apiKey);
+					parsed = body ? parseMonuments(body, size) : null;
+					if (!parsed || !parsed.length) failure = "no matching monuments in the response";
+				} catch (err) {
+					failure = (err && err.message) || String(err);
+				}
+				if (parsed && parsed.length) {
+					this.monuments.set(key, parsed);
+					if (this.disk) await this.disk.setJson(ref.mapid, "monuments", parsed);
+					return parsed;
+				}
+				// Back off for the same reason the image path does: the caller is a
+				// dashboard retry loop, and a key that is out of budget or revoked
+				// must not turn into a hot outbound loop for as long as a tab is open.
+				this.negativeUntil.set(`mon|${key}`, Date.now() + this.negativeMs);
+				if (this.log) {
+					this.log.warn(
+						`rustmaps monuments unavailable (${failure}) for map ${ref.mapid} - ` +
+							`retrying in ${Math.round(this.negativeMs / 1000)}s`,
+					);
+				}
+				return null;
+			} finally {
+				this.inflightMonuments.delete(key);
+			}
+		})();
+		this.inflightMonuments.set(key, p);
+		return p;
+	}
+}
+
+async function defaultFetchMonumentsJson(mapid, apiKey) {
+	const res = await fetch(`${API_BASE}/${encodeURIComponent(mapid)}`, {
+		headers: {
+			"X-API-Key": apiKey,
+			"User-Agent": "rustplus-mono/1.0 (+live-dashboard map features)",
+		},
+	});
+	if (!res.ok) {
+		// 401 = bad/missing key, 404 = map RustMaps has never rendered, 429 = over
+		// budget. All are "no markers"; naming the status is what makes the log
+		// line actionable.
+		throw new Error(`rustmaps api ${res.status}`);
+	}
+	return res.json();
 }
 
 async function defaultFetchImage(url) {
@@ -240,4 +338,5 @@ module.exports = {
 	isKnownLayer,
 	LAYER_FILES,
 	CDN_BASE,
+	API_BASE,
 };

@@ -110,6 +110,15 @@ public class BotController {
         return rustplusService.dashboardRustmapsLayer(authentication, botId, layer, ifNoneMatch);
     }
 
+    // Water wells + god rocks for the live map. Neither Rust+ nor BattleMetrics
+    // carries their positions, so the node resolves them from the RustMaps v4 API
+    // and caches by mapid; 404 = no key configured or not resolvable yet.
+    @GetMapping("/dashboard/rustmapsMonuments")
+    public ResponseEntity<byte[]> dashboardRustmapsMonuments(Authentication authentication, @RequestParam String botId,
+                                                             @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch) {
+        return rustplusService.dashboardRustmapsMonuments(authentication, botId, ifNoneMatch);
+    }
+
     // One vending machine's sell orders (map panel click); 404 = marker gone.
     @GetMapping("/dashboard/vendyDetail")
     public ResponseEntity<String> dashboardVendyDetail(Authentication authentication, @RequestParam String botId,

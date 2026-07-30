@@ -22,6 +22,10 @@ export type MarkerKind =
   | "monument"
   | "vendy"
   | "lab"
+  // RustMaps-only map features: neither is in Rust+'s monument list, so they
+  // arrive from a separate fetch and get their own kinds and toggles.
+  | "well"
+  | "rock"
   | "group";
 
 export interface MapMarkerItem {

@@ -902,6 +902,31 @@ class BotManager {
 		});
 	}
 
+	// Water wells + god rocks for the live map, in Rust+ world coordinates.
+	// Neither Rust+ getMap nor BattleMetrics carries their POSITIONS (verified
+	// 2026-07-30: getMap omits them entirely, BM knows only names and counts), so
+	// these come from the key-gated RustMaps v4 API — cached by mapid on disk, one
+	// call per map ever. Resolves null with no key configured, which is how dev
+	// and any self-hoster run without the feature rather than with an error.
+	getRustmapsMonuments(botId) {
+		const bot = this.runningServers[botId];
+		if (!bot) return Promise.resolve(null);
+		const wipeVersion = mapVersionOf(bot.serverInfo);
+		if (!wipeVersion) return Promise.resolve(null);
+		const info = bot.serverInfo || {};
+		return this.rustmapsOverlays.getMonuments({
+			wipeVersion,
+			expected: { seed: info.seed, size: info.mapSize },
+			fetchServerDetail: async () => {
+				const tracker = bot.playerTracker;
+				if (!tracker) return null;
+				if (!tracker.bmServerId) await tracker.resolveServer();
+				if (!tracker.bmServerId) return null;
+				return tracker.bmGet(`/v1/servers/${tracker.bmServerId}`);
+			},
+		});
+	}
+
 	getBotByChannel(channelId) {
 		return (
 			Object.values(this.runningServers).find(

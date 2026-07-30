@@ -243,6 +243,31 @@ module.exports = function (botManager) {
 		}
 	});
 
+	// Water wells + god rocks for the live map (RustMaps v4 API, cached by mapid
+	// on disk). JSON rather than an image, but the same caching contract as the
+	// overlay: ETag is the wipe fingerprint, so a page refresh costs nothing and a
+	// wipe busts it. 404 = no API key configured, ref not resolvable, or the API
+	// refused us — all of which the client renders as "no extra markers".
+	router.get("/rustmapsMonuments", async (req, res) => {
+		const { botId } = req.query;
+		if (!botId) return failNoStore(res, 400, "botId required");
+		try {
+			const version = botManager.getMapVersion(botId);
+			const etag = version ? `"monuments:${version}"` : null;
+			if (etag && req.headers["if-none-match"] === etag) {
+				return cacheable(res, etag).status(304).end();
+			}
+			const monuments = await botManager.getRustmapsMonuments(botId);
+			if (!monuments) {
+				return failNoStore(res, 404, "map features not available", botManager, botId);
+			}
+			if (etag) cacheable(res, etag);
+			res.json(monuments);
+		} catch (err) {
+			failNoStore(res, 500, "couldnt read map features", botManager, botId);
+		}
+	});
+
 	// One vendy's sell orders for the map panel — on-demand read of the marker
 	// the feed already holds (sellOrders stay out of the 2s snapshot). 404 =
 	// unknown marker id, a real answer: server restarts re-key entity ids.

@@ -58,9 +58,51 @@ class RustMapsDiskCache {
 	// mapid + layer are both [a-z0-9]-ish already (the layer is allowlisted and
 	// the mapid is a hex content hash), but never build a path from them without
 	// stripping separators — this is the one place a remote value touches fs.
-	fileFor(mapid, layer) {
+	fileFor(mapid, layer, ext = "png") {
 		const safe = `${String(mapid)}-${String(layer)}`.replace(/[^a-zA-Z0-9._-]/g, "");
-		return path.join(this.dir, `${safe}.png`);
+		return path.join(this.dir, `${safe}.${ext}`);
+	}
+
+	// The monument list (rustmapsMonuments.js) is pinned to the mapid exactly like
+	// the overlay PNGs, so it earns the same treatment: fetched once per map,
+	// ever. It is small, but the fetch behind it is a KEY-GATED, rate-limited API
+	// rather than an open CDN, which makes not re-fetching it the whole point.
+	getJson(mapid, name) {
+		if (!this.enabled) return null;
+		try {
+			const raw = fs.readFileSync(this.fileFor(mapid, name, "json"), "utf8");
+			return JSON.parse(raw);
+		} catch (err) {
+			// A truncated or hand-edited file must read as "not cached", not as a
+			// crash: the caller simply re-fetches.
+			if (err.code !== "ENOENT") {
+				log.warn(`overlay json read failed (${name}): ${err.message}`);
+			}
+			return null;
+		}
+	}
+
+	async setJson(mapid, name, value) {
+		if (!this.enabled || value == null) return;
+		let text;
+		try {
+			text = JSON.stringify(value);
+		} catch {
+			return; // not serialisable; nothing worth persisting
+		}
+		const file = this.fileFor(mapid, name, "json");
+		const tmp = `${file}.tmp`;
+		try {
+			await fsp.writeFile(tmp, text);
+			await fsp.rename(tmp, file); // atomic: a torn file would not parse
+		} catch (err) {
+			log.warn(`overlay json write failed (${name}): ${err.message}`);
+			try {
+				await fsp.unlink(tmp);
+			} catch {
+				/* best effort */
+			}
+		}
 	}
 
 	async get(mapid, layer) {
@@ -130,7 +172,19 @@ class RustMapsDiskCache {
 		if (!this.enabled) return { removed: 0, bytes: 0 };
 		let removed = 0;
 		try {
-			const names = (await fsp.readdir(this.dir)).filter((n) => n.endsWith(".png"));
+			// .json as well as .png: the monument lists are keyed by mapid too, so
+			// they go stale on exactly the same schedule. Missing them here would
+			// leave one small file per dead map behind forever.
+			//
+			// refs.json is EXEMPT and must stay that way. It is not per-map content,
+			// it is the wipeVersion -> mapid index for every map we have ever
+			// resolved, and it is only rewritten when a NEW ref is learned — so on a
+			// quiet stack its mtime ages past maxAgeMs and a naive *.json sweep would
+			// delete it, costing a BattleMetrics call per server on the next boot.
+			const refsName = path.basename(this.refsFile);
+			const names = (await fsp.readdir(this.dir)).filter(
+				(n) => n !== refsName && (n.endsWith(".png") || n.endsWith(".json")),
+			);
 			const stats = [];
 			for (const name of names) {
 				const file = path.join(this.dir, name);
