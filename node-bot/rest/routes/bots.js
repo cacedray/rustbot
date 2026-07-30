@@ -115,6 +115,15 @@ module.exports = function (botManager) {
 	// and is answerable WITHOUT the image, so the 304 revalidation path (every
 	// page refresh after the first) costs zero Rust+ calls; only a cold cache
 	// pays the getMap. A wipe changes the tag and busts every cache downstream.
+	//
+	// These images are deliberately NOT `immutable` any more. `immutable` tells
+	// the browser never to revalidate, so anything cached during a bug stayed
+	// pinned for a YEAR and no server-side fix could reach the client — observed
+	// 2026-07-30, when one server kept drawing a wrong node overlay purely from
+	// disk cache long after the cause was fixed. Callers also carry the map
+	// version in the URL, so a new map is a new resource; this short max-age
+	// only covers same-map re-checks, and they cost nothing (the If-None-Match
+	// answer never touches the game server).
 	router.get("/mapImage", async (req, res) => {
 		const { botId } = req.query;
 		if (!botId) return res.status(400).json({ error: "botId required" });
@@ -125,7 +134,8 @@ module.exports = function (botManager) {
 			}
 			const etag = `"${version}"`;
 			res.set("ETag", etag);
-			res.set("Cache-Control", "private, max-age=31536000, immutable");
+			// NOT `immutable` — see the note on revalidation below.
+			res.set("Cache-Control", "private, max-age=60");
 			if (req.headers["if-none-match"] === etag) {
 				return res.status(304).end();
 			}
@@ -155,7 +165,8 @@ module.exports = function (botManager) {
 			if (version) {
 				const etag = `"${layer}:${version}"`;
 				res.set("ETag", etag);
-				res.set("Cache-Control", "private, max-age=31536000, immutable");
+				// NOT `immutable` — see the note on revalidation below.
+			res.set("Cache-Control", "private, max-age=60");
 				if (req.headers["if-none-match"] === etag) {
 					return res.status(304).end();
 				}
@@ -163,14 +174,6 @@ module.exports = function (botManager) {
 			const png = await botManager.getRustmapsLayer(botId, String(layer));
 			if (!png) {
 				return res.status(404).json({ error: "overlay not available" });
-			}
-			// TEMPORARY (overlay debugging, 2026-07-30): tell the dashboard WHICH
-			// rustmaps map this is, so a wrong/odd overlay is diagnosable on screen.
-			// Remove with the dashboard's debug box.
-			const ref = botManager.getRustmapsRef(botId);
-			if (ref) {
-				res.set("X-Rustmaps-Mapid", ref.mapid);
-				res.set("X-Rustmaps-Save-Version", ref.saveVersion);
 			}
 			res.type("image/png").send(png);
 		} catch (err) {

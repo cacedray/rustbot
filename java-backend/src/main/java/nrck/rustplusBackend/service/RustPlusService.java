@@ -835,12 +835,6 @@ public class RustPlusService {
                 copyHeader(upstream.getHeaders(), out, HttpHeaders.CONTENT_TYPE);
                 copyHeader(upstream.getHeaders(), out, HttpHeaders.ETAG);
                 copyHeader(upstream.getHeaders(), out, HttpHeaders.CACHE_CONTROL);
-                // TEMPORARY (overlay debugging, 2026-07-30): which rustmaps map this
-                // is. Access-Control-Expose-Headers is required or fetch() cannot
-                // read them. Remove with the dashboard's debug box.
-                copyHeader(upstream.getHeaders(), out, "X-Rustmaps-Mapid");
-                copyHeader(upstream.getHeaders(), out, "X-Rustmaps-Save-Version");
-                out.set("Access-Control-Expose-Headers", "X-Rustmaps-Mapid, X-Rustmaps-Save-Version");
                 return ResponseEntity.status(upstream.getStatusCode()).headers(out).body(upstream.getBody());
             } catch (HttpClientErrorException e) {
                 // 404 = overlay not resolvable yet (bot just started, just wiped,

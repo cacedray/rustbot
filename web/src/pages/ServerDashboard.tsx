@@ -13,7 +13,6 @@ import {
 import {
   DashboardChatRow,
   MapMeta,
-  RustmapsOverlayResult,
   addGroup,
   fetchMapImage,
   fetchRustmapsOverlay,
@@ -126,8 +125,7 @@ const ServerDashboard = () => {
   const [lastPushAt, setLastPushAt] = useState<number | null>(null);
   const [meta, setMeta] = useState<MapMeta | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [overlay, setOverlay] = useState<RustmapsOverlayResult | null>(null);
-  const overlayUrl = overlay?.url ?? null;
+  const [overlayUrl, setOverlayUrl] = useState<string | null>(null);
   const [layerPrefs, setLayerPrefs] = useState<LayerPrefs>(loadLayerPrefs);
   const [mapPanel, setMapPanel] = useState<MapPanel>(null);
   const [placing, setPlacing] = useState(false);
@@ -189,7 +187,7 @@ const ServerDashboard = () => {
         if (live && m) setMeta(m);
       }
       if (live && !imageUrl) {
-        const url = await fetchMapImage(botId, token);
+        const url = await fetchMapImage(botId, token, pushedMapVersion);
         if (!url) return;
         if (live) setImageUrl(url);
         else URL.revokeObjectURL(url);
@@ -201,7 +199,7 @@ const ServerDashboard = () => {
       live = false;
       clearInterval(t);
     };
-  }, [botId, token, meta, imageUrl]);
+  }, [botId, token, meta, imageUrl, pushedMapVersion]);
 
   // Blob URLs are manual memory: revoke each one when it's replaced/unmounted.
   useEffect(() => {
@@ -214,13 +212,13 @@ const ServerDashboard = () => {
   // on and we have a resolved map; retried on the same clock as the base image
   // (the node needs a BattleMetrics match first, which can lag the map itself).
   useEffect(() => {
-    if (!botId || !token || !layerPrefs.nodes || !meta || overlay) return;
+    if (!botId || !token || !layerPrefs.nodes || !meta || overlayUrl) return;
     let live = true;
     const load = async () => {
-      const got = await fetchRustmapsOverlay(botId, "nodes", token);
-      if (!got) return;
-      if (live) setOverlay(got);
-      else URL.revokeObjectURL(got.url);
+      const url = await fetchRustmapsOverlay(botId, "nodes", token, meta.mapVersion);
+      if (!url) return;
+      if (live) setOverlayUrl(url);
+      else URL.revokeObjectURL(url);
     };
     load();
     const t = setInterval(load, MAP_RETRY_MS);
@@ -228,12 +226,12 @@ const ServerDashboard = () => {
       live = false;
       clearInterval(t);
     };
-  }, [botId, token, layerPrefs.nodes, meta, overlay]);
+  }, [botId, token, layerPrefs.nodes, meta, overlayUrl]);
 
   // Drop the overlay on wipe (new map) so it re-fetches against the new mapid.
   useEffect(() => {
-    setOverlay((prev) => {
-      if (prev) URL.revokeObjectURL(prev.url);
+    setOverlayUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
       return null;
     });
   }, [pushedMapVersion]);
@@ -625,49 +623,6 @@ const ServerDashboard = () => {
                 />
               )}
               {banner && <div className="live-banner">{banner}</div>}
-              {/* ---- TEMPORARY overlay debug box (2026-07-30) ----
-                  Shows the rustmaps map the overlay resolved to and every number
-                  its placement depends on. `expect` is what the PNG's own pixel
-                  size MUST be for the placement maths to hold (mapSize + 1000):
-                  if natural != expect, the scale assumption is wrong for this
-                  map, which is the difference between "stretched" and "shifted".
-                  Delete this block, RustmapsOverlayResult, the X-Rustmaps-*
-                  headers and getRustmapsRef to remove. */}
-              {layerPrefs.nodes && meta && (
-                <div className="live-debug">
-                  <div>
-                    <b>rustmaps debug</b> (temporary)
-                  </div>
-                  <div>mapid: {overlay?.mapid ?? (overlay ? "—" : "not loaded")}</div>
-                  <div>saveVer: {overlay?.saveVersion ?? "—"}</div>
-                  <div>mapVersion: {meta.mapVersion}</div>
-                  <div>
-                    world: {meta.mapSize} · base img: {meta.imageWidth}×{meta.imageHeight} ·
-                    ocean: {meta.oceanMargin}
-                  </div>
-                  <div>
-                    overlay natural: {overlay?.naturalWidth ?? "?"}×
-                    {overlay?.naturalHeight ?? "?"} · expect {meta.mapSize + 1000}
-                    {overlay?.naturalWidth != null && (
-                      <b>
-                        {overlay.naturalWidth === meta.mapSize + 1000
-                          ? " ✓ scale ok"
-                          : " ✗ SCALE MISMATCH"}
-                      </b>
-                    )}
-                  </div>
-                  <div>
-                    drawn: {Math.round(
-                      (meta.mapSize + 1000) *
-                        ((meta.imageWidth - 2 * meta.oceanMargin) / meta.mapSize),
-                    )}
-                    px at offset -
-                    {Math.round(500 * ((meta.imageWidth - 2 * meta.oceanMargin) / meta.mapSize))}
-                    px, clip {meta.imageWidth - 2 * meta.oceanMargin}px @ {meta.oceanMargin}
-                  </div>
-                  {overlay && <div>bytes: {overlay.bytes.toLocaleString()}</div>}
-                </div>
-              )}
               <div className="live-layer-toggles">
                 {chip("grid", "Grid")}
                 {chip("monuments", "Monuments")}

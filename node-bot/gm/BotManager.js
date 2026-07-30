@@ -806,17 +806,6 @@ class BotManager {
 		return feed.fetchMapImage(mapVersionOf(bot.serverInfo), bot);
 	}
 
-	// TEMPORARY (overlay debugging, 2026-07-30): which rustmaps map the overlay
-	// resolved to, so the dashboard can show it on screen. Remove with the
-	// dashboard's debug box.
-	getRustmapsRef(botId) {
-		const bot = this.runningServers[botId];
-		if (!bot) return null;
-		const wipeVersion = mapVersionOf(bot.serverInfo);
-		if (!wipeVersion) return null;
-		return this.rustmapsOverlays.refs.get(wipeVersion) || null;
-	}
-
 	// A RustMaps content-CDN overlay PNG (node-spawn heatmap etc.) for the live
 	// map. The rustmaps mapid is read off BM's server detail (the tracker owns
 	// the resolved bmServerId; the call rides the bm-gateway like every other BM
