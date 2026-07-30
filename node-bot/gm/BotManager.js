@@ -30,6 +30,9 @@ class BotManager {
 	// RustMaps CDN overlays (node-spawn heatmap etc.) for the live map. One
 	// BM call + one CDN GET per wipe, cached by rustmaps mapid (see
 	// rustmapsOverlay.js). Process-wide like mapImageCache.
+	// Overlays live on disk (the feed_state volume) keyed by rustmaps mapid, so
+	// a map costs ONE content-CDN download ever rather than one per process. The
+	// boot prune only clears maps that have since been wiped away.
 	rustmapsOverlays = new RustMapsOverlays({ log: makeLog("rustmaps") });
 
 	constructor() {}
@@ -282,6 +285,11 @@ class BotManager {
 		// A debounced feed-state write may still be pending — land it now, this
 		// is exactly the restart the persistence exists for.
 		if (this.feedStore) this.feedStore.flush();
+		// Same for the rustmaps refs: losing a debounced write here would cost a
+		// BattleMetrics call per server on the very next boot.
+		if (this.rustmapsOverlays && this.rustmapsOverlays.disk) {
+			this.rustmapsOverlays.disk.flushRefs();
+		}
 		for (const [botId, bot] of Object.entries(this.runningServers)) {
 			if (!bot) continue;
 			try {

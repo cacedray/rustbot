@@ -17,6 +17,7 @@
 // PNGs are transparent (alpha dots), so they composite over the base map.
 
 const { MapImageCache } = require("./mapImageCache.js");
+const { RustMapsDiskCache, defaultDir } = require("./rustmapsDiskCache.js");
 
 const CDN_BASE = "https://content.rustmaps.com/maps";
 
@@ -92,14 +93,23 @@ function layerUrl(mapid, saveVersion, layer) {
 class RustMapsOverlays {
 	constructor(opts = {}) {
 		// Overlays are ~0.7-1 MB each; a handful of watched servers x a few
-		// layers. The mapid key already guarantees a wipe re-fetches, so a long
-		// TTL just makes it fetch-once WITHIN a wipe.
+		// layers. The mapid key already guarantees a wipe re-fetches, so the TTL
+		// here is purely a memory bound — when it expires the bytes come back
+		// off disk, NOT off the CDN, so it must not be read as a refetch clock.
 		this.images =
 			opts.imageCache ||
 			new MapImageCache({
 				maxBytes: (Number(process.env.RUSTMAPS_CACHE_MB) || 64) * 1024 * 1024,
 				ttlMs: 12 * 60 * 60 * 1000,
 			});
+		// Memory is the hot tier; DISK is the durable one. The CDN is only ever
+		// touched when both miss, which — because both are keyed by the mapid,
+		// and a wipe mints a new mapid — means once per map, not once per
+		// process. `disk: null` opts out (tests).
+		this.disk =
+			opts.disk === null
+				? null
+				: opts.disk || new RustMapsDiskCache({ dir: defaultDir() });
 		this.fetchImage = opts.fetchImage || defaultFetchImage;
 		this.log = opts.log || null; // optional; "why is there no overlay" is worth a line
 		// ?? not ||: 0 is a meaningful value ("retry immediately", used by tests).
@@ -120,6 +130,14 @@ class RustMapsOverlays {
 		if (!wipeVersion) return null;
 		const cached = this.refs.get(wipeVersion);
 		if (cached) return cached;
+		// Disk before BattleMetrics: the wipeVersion already encodes seed, size
+		// and wipe time, so a ref stored under it was validated against exactly
+		// this world. Restoring it means a redeploy costs no BM call at all.
+		const stored = this.disk && this.disk.getRef(wipeVersion);
+		if (stored) {
+			this.refs.set(wipeVersion, stored);
+			return stored;
+		}
 		if (Date.now() < (this.negativeUntil.get(wipeVersion) || 0)) return null;
 		if (this.inflightRef.has(wipeVersion)) return this.inflightRef.get(wipeVersion);
 		const p = (async () => {
@@ -131,6 +149,7 @@ class RustMapsOverlays {
 			}
 			if (ref) {
 				this.refs.set(wipeVersion, ref);
+				if (this.disk) this.disk.putRef(wipeVersion, ref);
 			} else {
 				this.negativeUntil.set(wipeVersion, Date.now() + this.negativeMs);
 				if (this.log) {
@@ -164,6 +183,17 @@ class RustMapsOverlays {
 		if (Date.now() < (this.negativeUntil.get(key) || 0)) return null;
 		const url = layerUrl(ref.mapid, ref.saveVersion, layer);
 		const p = (async () => {
+			// Disk before the CDN. This is what makes it one download per MAP
+			// rather than one per process: after a redeploy the bytes are still
+			// here, keyed by a mapid that only a wipe can change.
+			if (this.disk) {
+				const onDisk = await this.disk.get(ref.mapid, layer);
+				if (onDisk) {
+					this.images.set(key, onDisk);
+					this.inflightImg.delete(key);
+					return onDisk;
+				}
+			}
 			let buf = null;
 			let failure = null;
 			try {
@@ -174,6 +204,7 @@ class RustMapsOverlays {
 			}
 			if (buf && buf.length) {
 				this.images.set(key, buf);
+				if (this.disk) await this.disk.set(ref.mapid, layer, buf);
 			} else {
 				// Back off. Without this a CDN failure was retried on EVERY dashboard
 				// request — the 2s snapshot loop meant a down or slow CDN turned into

@@ -7,6 +7,12 @@ const {
 	isKnownLayer,
 } = require("./rustmapsOverlay.js");
 
+// These tests pass `disk: null` throughout. RustMapsOverlays defaults to a REAL
+// on-disk cache (the whole point: one CDN download per map, ever), which would
+// otherwise make them non-hermetic — a PNG written by an earlier run is served
+// straight from disk and every "one CDN call" assertion counts zero. Persistence
+// itself is covered in rustmapsDiskCache.test.js against a temp directory.
+
 // A trimmed BM /servers/{id} body (real shape, 2026-07-30 Rustafied EU Long).
 const bmBody = (thumb, url, world) => ({
 	data: {
@@ -77,6 +83,7 @@ test("parseRustMapsRef: world guard fails CLOSED on missing/partial fields", () 
 test("getLayer: a wrong-world ref is never cached, and no image is fetched", async () => {
 	let cdnCalls = 0;
 	const ov = new RustMapsOverlays({
+		disk: null, // in-memory only: these assert CDN call counts (see below)
 		negativeMs: 0, // re-resolve immediately so we can prove it isn't sticky
 		fetchImage: async () => {
 			cdnCalls++;
@@ -114,6 +121,7 @@ test("getLayer: one BM call + one CDN GET per wipe, then cached", async () => {
 	let bmCalls = 0;
 	let cdnCalls = 0;
 	const ov = new RustMapsOverlays({
+		disk: null, // in-memory only: these assert CDN call counts (see below)
 		fetchImage: async () => {
 			cdnCalls++;
 			return Buffer.from([1, 2, 3]);
@@ -141,6 +149,7 @@ test("getLayer: one BM call + one CDN GET per wipe, then cached", async () => {
 test("getLayer: concurrent callers share one in-flight fetch", async () => {
 	let cdnCalls = 0;
 	const ov = new RustMapsOverlays({
+		disk: null, // in-memory only: these assert CDN call counts (see below)
 		fetchImage: async () => {
 			cdnCalls++;
 			await new Promise((r) => setTimeout(r, 10));
@@ -155,6 +164,7 @@ test("getLayer: concurrent callers share one in-flight fetch", async () => {
 test("getLayer: null when the server has no BM rust_maps (negative-cached)", async () => {
 	let bmCalls = 0;
 	const ov = new RustMapsOverlays({
+		disk: null, // in-memory only: these assert CDN call counts (see below)
 		fetchImage: async () => Buffer.from([1]),
 	});
 	const ctx = {
@@ -172,6 +182,7 @@ test("getLayer: null when the server has no BM rust_maps (negative-cached)", asy
 test("getLayer: unknown layer is refused without any fetch", async () => {
 	let touched = false;
 	const ov = new RustMapsOverlays({
+		disk: null, // in-memory only: these assert CDN call counts (see below)
 		fetchImage: async () => {
 			touched = true;
 			return Buffer.from([1]);
@@ -194,6 +205,7 @@ test("getLayer: a failing CDN fetch is negative-cached, not retried every reques
 	let cdnCalls = 0;
 	const warnings = [];
 	const ov = new RustMapsOverlays({
+		disk: null, // in-memory only: these assert CDN call counts (see below)
 		log: { warn: (m) => warnings.push(m) },
 		fetchImage: async () => {
 			cdnCalls++;
