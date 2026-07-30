@@ -50,6 +50,9 @@ import {
 
 const MAP_RETRY_MS = 5000;
 const STALE_AFTER_MS = 10000;
+// Grace before "the game server told us nothing" is treated as a fault rather
+// than a bot that has only just connected (getInfo retries for ~2 min).
+const SERVER_SILENT_AFTER_MS = 45000;
 // How long a heli crash site stays on the map after the kill. Long enough to
 // walk there and clear it; the crates are gone well before it lapses.
 const CRASH_SHOWN_MS = 10 * 60 * 1000;
@@ -127,6 +130,10 @@ const ServerDashboard = () => {
   const [mapPanel, setMapPanel] = useState<MapPanel>(null);
   const [placing, setPlacing] = useState(false);
   const [powerBusy, setPowerBusy] = useState(false);
+  // When pushes STARTED arriving. A bot that just connected legitimately has no
+  // server info for a moment; only after this grace period is "still nothing"
+  // worth reporting as a fault.
+  const firstPushAt = useRef<number | null>(null);
   const prevTeamRef = useRef<Map<string, TeamSample>>(new Map());
   const [, forceTick] = useState(0);
 
@@ -143,6 +150,7 @@ const ServerDashboard = () => {
       setPush(msg);
       // chat may be absent on a backend Mongo blip — keep the last good rows.
       if (msg.chat) setChatRows(msg.chat);
+      if (firstPushAt.current === null) firstPushAt.current = Date.now();
       setLastPushAt(Date.now());
     });
     return () => unsubscribeDashboard(botId);
@@ -413,6 +421,18 @@ const ServerDashboard = () => {
   const mapSize = snapshot?.server?.mapSize ?? meta?.mapSize ?? null;
   const stale = lastPushAt !== null && Date.now() - lastPushAt > STALE_AFTER_MS;
 
+  // The bot is up and pushing, but the GAME server has answered nothing — no
+  // getInfo, so no map size, so no map and no overlays. Left unexplained this
+  // reads as "the dashboard is broken" (it isn't) and the map just spins
+  // forever. Seen live on a server that refused every Rust+ request.
+  const serverSilent =
+    !!push &&
+    !push.error &&
+    !stale &&
+    !snapshot?.server &&
+    firstPushAt.current !== null &&
+    Date.now() - firstPushAt.current > SERVER_SILENT_AFTER_MS;
+
   const banner = !push
     ? "connecting…"
     : stale
@@ -421,7 +441,9 @@ const ServerDashboard = () => {
         ? "bot service unreachable"
         : push.error === "bot-offline"
           ? "bot is not running, hit Start bot on the left"
-          : null;
+          : serverSilent
+            ? "the game server is not answering this bot, so there is no map yet. Its Rust+ pairing may be stale, or the same account may be paired somewhere else."
+            : null;
 
   const team = snapshot?.team ?? null;
   const teamMeta = team
