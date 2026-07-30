@@ -36,6 +36,27 @@ const RELEASES = [
 			"**Sign-up is Steam only.** Existing password accounts still sign in normally, but new accounts go through Steam.",
 		].join("\n"),
 	},
+	{
+		version: "v0.3.0",
+		// Nils' wording, kept verbatim, only the Discord formatting added. The
+		// heading is the idempotency key, so changing it would repost rather
+		// than edit.
+		body: [
+			"## v0.3.0 is live",
+			"",
+			"**New on the dashboard map**",
+			"",
+			"**Node heatmap.** Where ore actually spawns, drawn as a density map. Toggle it in the layer bar.",
+			"",
+			"**Water wells and god rocks.** Two new layers, one toggle each. Both off by default.",
+			"",
+			"Map images and overlays are now cached, so after the first load they appear straight away.",
+			"",
+			"**New in game**",
+			"",
+			"`!translate <lang> <text>`. The source language is detected for you.",
+		].join("\n"),
+	},
 ];
 
 /** The line both the post and the lookup agree on. */
