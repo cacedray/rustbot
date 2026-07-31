@@ -34,6 +34,9 @@ export interface AdminUser {
   username: string;
   authorities: string[];
   enabled: boolean;
+  // Account creation time (ISO-8601), derived server-side from the Mongo
+  // ObjectId — absent for hand-written legacy ids. Powers the "new" note.
+  createdAt?: string;
 }
 
 // A role the panel is allowed to hand out, described by the backend rather than
@@ -131,6 +134,9 @@ export interface BmStats {
   uptimeSec: number;
   upstreamLastMin: number;
   upstreamLastHour: number;
+  // 24 hourly buckets of upstream calls, oldest→newest (last = the in-progress
+  // hour). Optional so an older gateway image renders without the chart.
+  upstreamByHour?: number[];
   counters: Record<string, BmFamilyCounters>;
   recentCalls: { ts: number; family: string; path: string; status: number; ms: number }[];
   recentErrors: {
@@ -157,6 +163,36 @@ const getJson = async <T>(path: string, token: TOKEN): Promise<T | null> => {
 export const getAdminOverview = (token: TOKEN) => getJson<AdminOverview>("/admin/overview", token);
 export const getAdminRuntime = (token: TOKEN) => getJson<RuntimeStats>("/admin/runtime", token);
 export const getAdminBm = (token: TOKEN) => getJson<BmStats>("/admin/bm", token);
+
+// Backend uptime + Mongo reachability/size — the two health-card facts only the
+// backend itself can answer; every other card derives from runtime + bm.
+export interface HealthSnapshot {
+  uptimeSec: number;
+  mongo: { ok: boolean; dataSizeMb?: number };
+}
+
+export const getAdminHealth = (token: TOKEN) => getJson<HealthSnapshot>("/admin/health", token);
+
+// One paired smart device from the node-bot's lazy scan (proxied). `kind` and
+// `state` are open string unions on the wire — render what arrives.
+export interface AdminDevice {
+  id: string;
+  name: string;
+  kind: string; // switch | alarm | monitor | device
+  group: string | null;
+  state: string; // on | off | armed | ok | unknown
+}
+
+// null while the bot is down; devices null while no scan has landed yet (the
+// read itself kicks one, so the panel fills within a scan cycle while open).
+export interface DevicesSnapshot {
+  scannedAt: number | null;
+  devices: AdminDevice[] | null;
+  groupCount: number | null;
+}
+
+export const getAdminBotDevices = (botId: string, token: TOKEN) =>
+  getJson<DevicesSnapshot | null>(`/admin/bots/${botId}/devices`, token);
 
 // One row of a bot's chat transcript (backend chat_logs collection; previous
 // month auto-drops on the 1st via a Mongo TTL index).
@@ -245,10 +281,11 @@ export const setUserAuthority = async (
   }
 };
 
-// Admin kill switch / restart for any bot (not just owned ones).
+// Admin kill switch / restart for any bot (not just owned ones). "restart" is
+// orchestrated by the backend (stop → start, one audit row).
 export const adminToggleBot = async (
   botId: string,
-  action: "start" | "stop",
+  action: "start" | "stop" | "restart",
   token: TOKEN,
 ): Promise<boolean> => {
   try {

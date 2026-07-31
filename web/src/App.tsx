@@ -3,9 +3,14 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Docs from './pages/Docs';
-import Admin from './pages/Admin';
-import AdminBotLog from './pages/AdminBotLog';
-import AdminConsole from './pages/AdminConsole';
+import AdminLayout from './pages/admin/AdminLayout';
+import AdminOverview from './pages/admin/Overview';
+import AdminBots from './pages/admin/Bots';
+import AdminBotDetail from './pages/admin/BotDetail';
+import AdminServers from './pages/admin/Servers';
+import AdminBmGateway from './pages/admin/BmGateway';
+import AdminUsers from './pages/admin/Users';
+import AdminConsole from './pages/admin/Console';
 import ServerDashboard from './pages/ServerDashboard';
 import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -61,33 +66,27 @@ const App: React.FC = () => {
               </ProtectedRoute>
             }
           />
-          {/* Admin panel — Admin itself bounces non-admins back to /dashboard. */}
+          {/* Admin panel: a sidebar-navigated shell (AdminLayout bounces
+              non-admins to /dashboard and owns the shared 10s poll) with one
+              nested route per screen. /admin/bots/:botId is the same URL the
+              old chat-log page had — the transcript now lives inside the
+              richer bot-detail screen, so old links keep working. */}
           <Route
             path="/admin"
             element={
               <ProtectedRoute>
-                <Admin />
+                <AdminLayout />
               </ProtectedRoute>
             }
-          />
-          {/* Per-bot chat transcript, one level below /admin. */}
-          <Route
-            path="/admin/bots/:botId"
-            element={
-              <ProtectedRoute>
-                <AdminBotLog />
-              </ProtectedRoute>
-            }
-          />
-          {/* Live service consoles (backend / node-bot / web), below /admin. */}
-          <Route
-            path="/admin/console"
-            element={
-              <ProtectedRoute>
-                <AdminConsole />
-              </ProtectedRoute>
-            }
-          />
+          >
+            <Route index element={<AdminOverview />} />
+            <Route path="bots" element={<AdminBots />} />
+            <Route path="bots/:botId" element={<AdminBotDetail />} />
+            <Route path="servers" element={<AdminServers />} />
+            <Route path="bm" element={<AdminBmGateway />} />
+            <Route path="users" element={<AdminUsers />} />
+            <Route path="console" element={<AdminConsole />} />
+          </Route>
         </Routes>
       </Router>
       </ErrorBoundary>

@@ -6,13 +6,17 @@ import nrck.rustplusBackend.model.RustPlusBot;
 import nrck.rustplusBackend.model.User;
 import nrck.rustplusBackend.repo.BotRepository;
 import nrck.rustplusBackend.repo.UserRepository;
+import org.bson.Document;
+import org.bson.types.ObjectId;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,18 +36,20 @@ public class AdminService {
     private final RustPlusService rustPlusService;
     private final RestTemplate restTemplate;
     private final BackendConfig.BotConfig botConfig;
+    private final MongoTemplate mongoTemplate;
 
     @Value("${bm-gateway.url:}")
     private String bmGatewayUrl;
 
     public AdminService(BotRepository botRepository, UserRepository userRepository,
                         RustPlusService rustPlusService, RestTemplate restTemplate,
-                        BackendConfig.BotConfig botConfig) {
+                        BackendConfig.BotConfig botConfig, MongoTemplate mongoTemplate) {
         this.botRepository = botRepository;
         this.userRepository = userRepository;
         this.rustPlusService = rustPlusService;
         this.restTemplate = restTemplate;
         this.botConfig = botConfig;
+        this.mongoTemplate = mongoTemplate;
     }
 
     /**
@@ -76,6 +82,12 @@ public class AdminService {
             u.put("username", user.getUsername());
             u.put("authorities", user.authorityNames());
             u.put("enabled", user.isEnabled());
+            // Account creation time, read from the ObjectId rather than a stored
+            // field (there is none). Every user id here is Mongo-generated; the
+            // guard covers any hand-written legacy id, which just omits the field.
+            if (user.getId() != null && ObjectId.isValid(user.getId())) {
+                u.put("createdAt", new ObjectId(user.getId()).getDate());
+            }
             users.add(u);
         }
 
@@ -102,6 +114,38 @@ public class AdminService {
      */
     public ResponseEntity<String> botTeam(String botId) {
         return proxyJson(botConfig.REST_URL() + "/bots/team?botId=" + botId, "node-bot");
+    }
+
+    /**
+     * Paired devices for one bot (admin bot detail), proxied from the node-bot's
+     * lazy device scan. Body is JSON null while the bot is down; devices:null
+     * while no scan has landed yet.
+     */
+    public ResponseEntity<String> botDevices(String botId) {
+        return proxyJson(botConfig.REST_URL() + "/bots/devices?botId=" + botId, "node-bot");
+    }
+
+    /**
+     * The two health facts only this process can answer: its own uptime and
+     * whether Mongo responds (plus how big the data is). Everything else on the
+     * overview's health cards derives from /admin/runtime and /admin/bm.
+     */
+    public ResponseEntity<Map<String, Object>> health() {
+        Map<String, Object> mongo = new LinkedHashMap<>();
+        try {
+            Document stats = mongoTemplate.executeCommand("{ dbStats: 1 }");
+            mongo.put("ok", true);
+            Object dataSize = stats.get("dataSize");
+            if (dataSize instanceof Number n) {
+                mongo.put("dataSizeMb", Math.round(n.doubleValue() / (1024 * 1024) * 10) / 10.0);
+            }
+        } catch (Exception e) {
+            mongo.put("ok", false);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("uptimeSec", ManagementFactory.getRuntimeMXBean().getUptime() / 1000);
+        out.put("mongo", mongo);
+        return ResponseEntity.ok(out);
     }
 
     /** bm-gateway ledger (budget, breaker, counters, recent upstream calls). */

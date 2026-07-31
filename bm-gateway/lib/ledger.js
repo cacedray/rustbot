@@ -5,6 +5,7 @@
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
+const HOURLY_SLOTS = 24;
 
 class Ledger {
 	constructor({ now = Date.now, ringSize = 100 } = {}) {
@@ -13,6 +14,10 @@ class Ledger {
 		this.families = new Map(); // family -> { upstreamTimes: number[], totals }
 		this.recentCalls = [];
 		this.recentErrors = [];
+		// Hourly upstream-call buckets for the admin overview's 24h bar chart:
+		// [{ start: hour-aligned epoch ms, count }], newest last, pruned to 24h.
+		// Kept separately from upstreamTimes (1h window) — this survives a day.
+		this.hourly = [];
 		this.startedAt = now();
 	}
 
@@ -43,6 +48,13 @@ class Ledger {
 		fam.upstreamTotal++;
 		this._prune(fam, t);
 		this._push(this.recentCalls, { ts: t, family, path, status, ms });
+		const hourStart = t - (t % HOUR);
+		const last = this.hourly[this.hourly.length - 1];
+		if (last && last.start === hourStart) last.count++;
+		else this.hourly.push({ start: hourStart, count: 1 });
+		while (this.hourly.length && this.hourly[0].start < t - HOURLY_SLOTS * HOUR) {
+			this.hourly.shift();
+		}
 	}
 
 	recordCacheHit(family) {
@@ -94,11 +106,20 @@ class Ledger {
 				errors: fam.errors,
 			};
 		}
+		// 24 hour buckets oldest→newest; the last slot is the in-progress hour.
+		// Dense (zero-filled) so the chart never has to guess at gaps.
+		const currentHour = t - (t % HOUR);
+		const upstreamByHour = new Array(HOURLY_SLOTS).fill(0);
+		for (const b of this.hourly) {
+			const idx = HOURLY_SLOTS - 1 - Math.floor((currentHour - b.start) / HOUR);
+			if (idx >= 0 && idx < HOURLY_SLOTS) upstreamByHour[idx] = b.count;
+		}
 		return {
 			startedAt: this.startedAt,
 			uptimeSec: Math.floor((t - this.startedAt) / 1000),
 			upstreamLastMin,
 			upstreamLastHour,
+			upstreamByHour,
 			counters,
 			recentCalls: [...this.recentCalls].reverse(),
 			recentErrors: [...this.recentErrors].reverse(),

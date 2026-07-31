@@ -2983,6 +2983,22 @@ class RustPlusBot {
 				if (info && info.mapSize) this.serverInfo = info;
 			});
 		}
+		this.maybeRefreshDeviceState(now);
+	}
+
+	// The device half of the lazy dashboard refresh, callable on its own: the
+	// admin panel's devices read (BotManager.getDevicesSnapshot) kicks THIS
+	// rather than the whole dashboard set, so watching a bot's admin page costs
+	// the device scan but not the getTime/getInfo cadence a live-map viewer pays.
+	maybeRefreshDeviceState(now = Date.now()) {
+		if (
+			this.stopped ||
+			!this.rustplus ||
+			!this.rustplus.websocket ||
+			!this.rustplus.isConnected()
+		) {
+			return;
+		}
 		if (
 			!this.deviceScanInflight &&
 			now - this.deviceStatesFetchedAt > RustPlusBot.DASHBOARD_DEVICES_MS

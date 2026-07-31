@@ -45,6 +45,27 @@ test("ring buffers cap and newest-first ordering", () => {
 	);
 });
 
+test("upstreamByHour is 24 dense buckets, oldest first, current hour last", () => {
+	const HOUR = 60 * 60 * 1000;
+	const now = fakeClock(100 * HOUR + 5 * 60 * 1000); // 5 min into an hour
+	const ledger = new Ledger({ now });
+
+	ledger.recordUpstream({ family: "roster", path: "/a", status: 200, ms: 1 });
+	ledger.recordUpstream({ family: "roster", path: "/a", status: 200, ms: 1 });
+	now.advance(2 * HOUR);
+	ledger.recordUpstream({ family: "roster", path: "/a", status: 200, ms: 1 });
+
+	const bars = ledger.snapshot().upstreamByHour;
+	assert.equal(bars.length, 24);
+	assert.equal(bars[23], 1); // the in-progress hour
+	assert.equal(bars[21], 2); // two hours back
+	assert.equal(bars.reduce((a, b) => a + b, 0), 3);
+
+	now.advance(25 * HOUR); // everything ages out of the 24h window
+	const later = ledger.snapshot().upstreamByHour;
+	assert.equal(later.reduce((a, b) => a + b, 0), 0);
+});
+
 test("cache hits, blocked and errors are counted per family", () => {
 	const ledger = new Ledger({ now: fakeClock() });
 	ledger.recordCacheHit("roster");

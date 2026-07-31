@@ -137,6 +137,19 @@ module.exports = function (botManager) {
 		}
 	});
 
+	// Paired devices (admin panel bot detail) — read-through of the lazy device
+	// scan; the read kicks a refresh so the panel fills within one scan cycle.
+	// null body while the bot is down; devices:null while no scan has landed.
+	router.get("/devices", (req, res) => {
+		const { botId } = req.query;
+		if (!botId) return res.status(400).json({ error: "botId required" });
+		try {
+			res.json(botManager.getDevicesSnapshot(botId));
+		} catch (err) {
+			res.status(500).json({ error: "couldnt read device state" });
+		}
+	});
+
 	// Batched team-membership question for the backend's one-Rustbot-per-team
 	// rule and its FCM teammate routing: "which of these bot ids has this
 	// steamId in its live team?", answered in ONE call instead of a blocking

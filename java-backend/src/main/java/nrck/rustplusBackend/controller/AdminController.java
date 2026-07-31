@@ -80,6 +80,20 @@ public class AdminController {
         return adminService.botTeam(botId);
     }
 
+    // Paired devices from the node-bot's lazy device scan (null while down;
+    // devices:null while no scan has landed yet — the read kicks one).
+    @GetMapping("/bots/{botId}/devices")
+    public ResponseEntity<String> botDevices(@PathVariable String botId) {
+        return adminService.botDevices(botId);
+    }
+
+    // Backend uptime + a Mongo ping/dbStats — the overview health cards' two
+    // facts that only this process can answer.
+    @GetMapping("/health")
+    public ResponseEntity<Map<String, Object>> health() {
+        return adminService.health();
+    }
+
     // A bot's chat transcript, newest first. `before` (epoch millis) pages
     // backwards for the "Load older" button.
     @GetMapping("/bots/{botId}/chat")
@@ -103,6 +117,23 @@ public class AdminController {
         events.event("admin.bot.stop")
                 .with("actor", authentication.getName()).with("botId", botId).info();
         return rustPlusService.stopBot(authentication, botId);
+    }
+
+    // Restart = stop then start, orchestrated here so the panel has one button
+    // and one audit row. The stop leg is best-effort: restarting an
+    // already-stopped bot is just a start, and a stop refusal that would also
+    // refuse the start reappears on the start leg's answer anyway.
+    @PostMapping("/bots/{botId}/restart")
+    public ResponseEntity<?> restartBot(Authentication authentication, @PathVariable String botId) {
+        events.event("admin.bot.restart")
+                .with("actor", authentication.getName()).with("botId", botId).info();
+        try {
+            rustPlusService.stopBot(authentication, botId);
+        } catch (Exception e) {
+            // fall through to the start — a dead node-bot fails that leg too,
+            // with the answer the caller actually gets to see
+        }
+        return rustPlusService.startBot(authentication, botId);
     }
 
     // Incident response for a stolen or leaked token: bumps the account's token

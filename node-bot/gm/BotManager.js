@@ -8,6 +8,7 @@ const {
 	mapMetaOf,
 } = require("./dashboardSnapshot.js");
 const { RustMapsOverlays, isKnownLayer } = require("./rustmapsOverlay.js");
+const { deviceRows, groupCount } = require("./devicesSnapshot.js");
 const { makeLog } = require("../util/log.js");
 
 const log = makeLog("manager");
@@ -632,6 +633,27 @@ class BotManager {
 				isOnline: !!m.isOnline,
 				isAlive: !!m.isAlive,
 			})),
+		};
+	}
+
+	// Paired devices for the admin panel's bot detail page — a read-through of
+	// the same lazy scan the live dashboard uses (bot.deviceStates + groups
+	// cache). The read KICKS the device half of the lazy refresh only, so an
+	// admin watching this page pays the device scan (N tokens/min while open)
+	// but not the live view's getTime/getInfo cadence. null = bot not running;
+	// devices:null = no scan has landed yet (the kick fills it for the next poll).
+	getDevicesSnapshot(botId) {
+		const bot = this.runningServers[botId];
+		if (!bot) return null;
+		try {
+			bot.maybeRefreshDeviceState();
+		} catch (err) {
+			/* cache refresh must never break the read */
+		}
+		return {
+			scannedAt: bot.deviceStatesFetchedAt || null,
+			devices: deviceRows(bot.deviceStates, bot.deviceGroupsCache),
+			groupCount: groupCount(bot.deviceGroupsCache),
 		};
 	}
 
