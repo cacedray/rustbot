@@ -4,6 +4,7 @@ import AppFooter from "../../components/AppFooter";
 import AppHeader from "../../components/AppHeader";
 import { useAuth } from "../../context/AuthContext";
 import { AdminDataProvider, fmtSince, fmtTime, useAdminData } from "./AdminData";
+import { CONSOLE_SOURCES, recentConsoleErrors } from "./alerts";
 
 // The admin panel's shell: sidebar navigation with live metas, the alerts
 // dropdown, and the shared 10s poll (AdminDataProvider) every screen reads.
@@ -107,8 +108,10 @@ const AdminShell = () => {
   const totalBots = overview?.bots.length ?? 0;
   const runningBots = overview?.runningCount ?? 0;
   const fullServers = (runtime?.servers ?? []).filter((s) => s.atCeiling).length;
-  const consoleErrors = Object.values(consoles).reduce(
-    (n, c) => n + (c?.counts?.error ?? 0),
+  // Same last-hour, in-the-tail definition the console alert uses — the meta
+  // and the alert must never disagree about whether something is wrong.
+  const consoleErrors = CONSOLE_SOURCES.reduce(
+    (n, s) => n + recentConsoleErrors(consoles[s], Date.now()).length,
     0,
   );
   const bmBlocked = !!bm?.breaker.blocked;

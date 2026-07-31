@@ -44,8 +44,8 @@ const Overview = () => {
   const worst = alerts[0] ?? null;
   const bannerTone = !worst ? "ok" : worst.severity === "error" ? "err" : "warn";
   const bannerText = !worst
-    ? `All quiet — ${runningCount} bots polling, BM upstream ${bm?.breaker.blocked ? "blocked" : "healthy"}, no alerts.`
-    : `${alerts.length} open alert${alerts.length === 1 ? "" : "s"} — worst: ${worst.title}.`;
+    ? `All quiet: ${runningCount} bots polling, BM upstream ${bm?.breaker.blocked ? "blocked" : "healthy"}, no alerts.`
+    : `${alerts.length} open alert${alerts.length === 1 ? "" : "s"} · worst: ${worst.title}.`;
 
   const healthCards: HealthCard[] = [
     health

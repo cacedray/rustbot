@@ -121,9 +121,9 @@ export const AdminDataProvider = ({ children }: { children: React.ReactNode }) =
   }, [refresh]);
 
   const alerts = useMemo<TimedAlert[]>(() => {
-    const derived = deriveAlerts(overview, runtime, bm, consoles, tripsBaseline.current);
-    const seen = readJson<Record<string, number>>(SEEN_KEY, {});
     const now = Date.now();
+    const derived = deriveAlerts(overview, runtime, bm, consoles, tripsBaseline.current, now);
+    const seen = readJson<Record<string, number>>(SEEN_KEY, {});
     const next: Record<string, number> = {};
     const timed = derived.map((a) => {
       const since = seen[a.id] ?? now;

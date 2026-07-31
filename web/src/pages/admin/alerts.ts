@@ -31,6 +31,23 @@ const RATE_ERR = 0.9;
 
 export const CONSOLE_SOURCES: ConsoleSource[] = ["backend", "node", "web"];
 
+// Console alerts are derived from error LINES actually present in the polled
+// tail, inside a one-hour window — NOT from the snapshot's counts, which for
+// backend/node are cumulative since process start. Counts-based alerts said
+// "4 errors" about errors from hours ago that the console buffer no longer
+// even contained, and never cleared. Line-based ones match what opening the
+// Consoles screen shows, and age away on their own.
+const CONSOLE_ERROR_LEVELS = new Set(["error", "crit", "alert", "emerg"]);
+const CONSOLE_ERROR_WINDOW_MS = 60 * 60 * 1000;
+
+export const recentConsoleErrors = (
+  snap: ConsoleSnapshot | null | undefined,
+  now: number,
+) =>
+  (snap?.lines ?? []).filter(
+    (l) => CONSOLE_ERROR_LEVELS.has(l.level) && now - l.ts <= CONSOLE_ERROR_WINDOW_MS,
+  );
+
 export const deriveAlerts = (
   overview: AdminOverview | null,
   runtime: RuntimeStats | null,
@@ -38,6 +55,7 @@ export const deriveAlerts = (
   consoles: Partial<Record<ConsoleSource, ConsoleSnapshot | null>>,
   /** breaker.trips at page load — a rise since then is a "recent trip". */
   bmTripsBaseline: number | null,
+  now: number,
 ): DerivedAlert[] => {
   const alerts: DerivedAlert[] = [];
   const botName = (botId: string) =>
@@ -106,13 +124,14 @@ export const deriveAlerts = (
   }
 
   for (const source of CONSOLE_SOURCES) {
-    const errors = consoles[source]?.counts?.error ?? 0;
-    if (errors > 0) {
+    const errs = recentConsoleErrors(consoles[source], now);
+    if (errs.length > 0) {
+      const newest = Math.max(...errs.map((l) => l.ts));
       alerts.push({
         id: `console:${source}`,
         severity: "info",
-        title: `${source} console · ${errors} error${errors === 1 ? "" : "s"}`,
-        detail: source === "web" ? "in the visible tail" : "since process start",
+        title: `${source} console · ${errs.length} error${errs.length === 1 ? "" : "s"} in the last hour`,
+        detail: `newest ${new Date(newest).toLocaleTimeString()}`,
         to: "/admin/console",
       });
     }

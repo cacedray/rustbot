@@ -972,13 +972,24 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
 
 .admin-alerts { position: relative; }
 
+.admin-alerts .ghost-btn { position: relative; }
+
+/* Overlaid on the button's corner rather than inline: the button (and with it
+   the auto-sized header rail the whole admin shell sits beside) must keep the
+   exact same width whether the count is absent, 5 or 12 — an inline badge made
+   every unread change nudge the entire panel sideways. */
 .admin-alert-badge {
-  padding: 0 6px;
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  padding: 0 5px;
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
+  line-height: 15px;
   color: var(--warn);
-  background: rgba(201, 138, 43, 0.15);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-warn);
 }
 
 .admin-alerts-pop {
