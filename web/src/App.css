@@ -26,13 +26,52 @@
 
 /* Every page is the same grid: the top bar across the full width, then the
    two below-the-bar rails (page actions left, Log out right — they moved out
-   of the header per the "App Header" design handoff) either side of main. */
+   of the header per the "App Header" design handoff) either side of main.
+ *
+ * The middle track is the content column's OWN max width, not `1fr`. That is
+ * what keeps the page centred: with `auto` rails and a 1fr middle, both rails
+ * sized to their buttons and the middle inherited the difference, so main sat
+ * off-centre by half of it — and relabelling one button visibly slid the whole
+ * page sideways (renaming "Add to Discord" is what surfaced it). Pinning the
+ * middle to a known width leaves the two 1fr rails splitting the remainder
+ * evenly, so main lands on the page's centre line whatever the rails hold.
+ *
+ * The rails get a flat reserve rather than a min-content floor, and that is not
+ * a preference: the top bar and the footer span 1 / -1, so a `min-content` side
+ * track inherits THEIR min-content (the whole bar, ~912px) and the layout
+ * collapses to 456 / 528 / 456. Measured, not guessed. `minmax(0, 1fr)` ignores
+ * spanning items, which is what makes the two sides exactly equal.
+ *
+ * The middle gives way before the rails do (the `min()` against that reserve),
+ * so a narrow window narrows the content column instead of sliding a button
+ * over it — the behaviour this grid always had, minus the drift. */
 .content {
   min-height: 100vh;
   display: grid;
   grid-template-rows: auto 1fr auto;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  --content-track: var(--page-max);
+  /* Kept either side for a rail's widest control. The longest one today is
+     "Add bot to your Discord", ~185px including the rail's outer padding; a
+     page action wider than this reserve would start to overlap the content, so
+     raise it with the label. 200 is also what makes a 1440 window land the
+     content column on exactly its --page-max. */
+  --rail-reserve: 200px;
+  grid-template-columns:
+    minmax(0, 1fr)
+    minmax(0, min(var(--content-track), calc(100% - 2 * var(--rail-reserve))))
+    minmax(0, 1fr);
 }
+
+/* The three widths a content column can have. :has() is the whole mechanism —
+   without it (older engine) every page centres on --page-max, which is a
+   narrower wide-page and a roomier docs page, not a broken one. */
+.content:has(.page-main.wide) { --content-track: var(--page-max-wide); }
+.content:has(.docs-page) { --content-track: var(--page-max-docs); }
+
+/* Pages with no left-hand action (docs, admin) only have to clear "Log out",
+   so they hand the difference back to the content column instead of reserving
+   room for a button that is not there. */
+.content:has(.hdr-rail.left:empty) { --rail-reserve: 120px; }
 
 .content > .topbar { grid-column: 1 / -1; grid-row: 1; }
 
@@ -65,10 +104,17 @@
   grid-row: 2;
 }
 
-.hdr-rail.left { grid-column: 1; }
+/* No padding on the side facing main: main brings its own 20px, and every pixel
+   of rail width is a pixel the gutter has to be able to spare before the page
+   stops being centred. */
+.hdr-rail.left {
+  grid-column: 1;
+  padding-right: 0;
+}
 
 .hdr-rail.right {
   grid-column: 3;
+  padding-left: 0;
   align-items: flex-end;
 }
 
@@ -2316,7 +2362,7 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
 .docs-page {
   flex: 1;
   width: 100%;
-  max-width: 840px;
+  max-width: var(--page-max-docs);
   box-sizing: border-box;
   margin: 0 auto;
   padding: 26px 20px 24px;
@@ -2480,6 +2526,12 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
 
 @media screen and (max-width: 1000px) {
   .admin-grid { grid-template-columns: 1fr; }
+  /* Below this the rails cost the content column more than they are worth, so
+     the one wide page action drops to its mark (the tooltip still says what it
+     does) and the reserve shrinks to match. The content column comes out WIDER
+     here than it was before it was centred, rather than narrower. */
+  #discord-invite span { display: none; }
+  .content { --rail-reserve: 120px; }
 }
 
 @media screen and (max-width: 720px) {

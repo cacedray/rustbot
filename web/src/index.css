@@ -65,6 +65,7 @@
   /* Layout */
   --page-max: 1040px;
   --page-max-wide: 1560px;
+  --page-max-docs: 840px;        /* prose measure, narrower than the app pages */
   --shadow-modal: 0 12px 40px rgba(0, 0, 0, 0.55);
 
   color-scheme: dark;
