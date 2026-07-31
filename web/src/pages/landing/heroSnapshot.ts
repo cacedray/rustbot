@@ -229,17 +229,10 @@ export const HERO_CARGO = { x: 4304, y: 3964 };
 // pinned in, so the label is derived rather than typed.
 export const HERO_GROUP = { x: 3860, y: 2620, online: 4, total: 6 };
 
-// Two real player shops, one quoted by the hero's "New Vending Machine" alert
-// and one by the !find answer in the demo section. Both are single machines out
-// on the map rather than a safe-zone row, which is what those two lines claim.
-const HERO_SHOP = { x: 2739, y: 2785 };
+// A real player shop, quoted by the !find answer in the demo section. A single
+// machine out on the map rather than one of a safe-zone row, which is what that
+// line claims.
 const HERO_FIND_SHOP = { x: 2367, y: 2651 };
-
-// The rest of the wipe fingerprint the pull carried (seed:size:wipeTime). The
-// demo section's !wipe reply quotes it, so the page answers with the map it is
-// actually showing.
-export const HERO_SEED = 1386378474;
-export const HERO_WIPE_DAYS = 29;
 
 const at = (p: { x: number; y: number }) => gridRef(p.x, p.y, HERO_META.mapSize);
 
@@ -250,13 +243,11 @@ export const HERO_TEAM_GRID: Record<string, string> = Object.fromEntries(
   HERO_TEAM.map((m) => [m.name, at(m)]),
 );
 
-// Grid cells the hero copy quotes. Reading them back off the markers is what
-// keeps the ticker honest when a marker moves.
+// Grid cells the page's copy quotes. Reading them back off the markers is what
+// keeps a demo reply and the map it refers to from disagreeing.
 export const HERO_GRID = {
   heli: at(HERO_HELI),
   cargo: at(HERO_CARGO),
   group: at(HERO_GROUP),
-  mira: at(HERO_TEAM[1]),
-  shop: at(HERO_SHOP),
   findShop: at(HERO_FIND_SHOP),
 };

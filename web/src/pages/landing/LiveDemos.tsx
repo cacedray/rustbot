@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { HERO_GRID, HERO_META, HERO_SEED, HERO_TEAM_GRID, HERO_WIPE_DAYS } from "./heroSnapshot";
+import { HERO_GRID, HERO_TEAM_GRID } from "./heroSnapshot";
 
 // The "#live" showcase: six dashboard panels rendered with the live view's own
 // markup and classes (lv-* in App.css), running on a local demo snapshot.
@@ -37,13 +37,17 @@ const SEED_CHAT: DemoChatRow[] = [
 const DEMO_REPLIES: Record<string, string> = {
   "!pop": "Currently 187 out of 250 playing.",
   "!time": "In-game time 19:24. Dusk in 21m.",
-  "!wipe": `Wipe was ${HERO_WIPE_DAYS} days ago (map ${HERO_META.mapSize}, seed ${HERO_SEED}).`,
+  // Real shape, from timeFormat.wipeMessage: two halves joined by a pipe, and
+  // no map size or seed (!wipe has never answered with those).
+  "!wipe": "Last wipe 29d 4h ago | next in 1d 20h",
   "!heli": `Patrol Helicopter is in ${HERO_GRID.heli}.`,
   "!cargo": `Cargo Ship is in ${HERO_GRID.cargo}.`,
   "!upkeep": "main 41h · farm 9h · comp LOW 38m",
   "!online": "4 of 6 tracked online: benzo, dex, kruger, wickedlad.",
   "!devices": "6 devices: base (3), sam site, heater, neon sign.",
-  "!help": "38 commands: !pop !time !wipe !heli !cargo !price !find !track …",
+  // 40 is what !help actually lists: every key in RustCommandHandler's table
+  // minus the three in HIDDEN_FROM_HELP.
+  "!help": "40 commands: !pop !time !wipe !heli !cargo !price !find !track …",
 };
 
 const demoReply = (text: string): string =>

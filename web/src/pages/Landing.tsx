@@ -149,157 +149,133 @@ const Landing: React.FC = () => {
             <section className="lp-section alt" id="features">
                 <div className="lp-wrap">
                     <div className="lp-head">
-                        <h2>Everything Rust+ leaves you to do yourself.</h2>
+                        <h2>The extras live in team chat.</h2>
                         <p>
-                            The companion app shows you a map. This runs a bot on your server:
-                            it answers in team chat, watches the map while nobody is looking,
-                            and tells you the moment something changes.
+                            Rustbot is your Rust+ app with extras. It sits in your team chat and
+                            answers commands there, so the things the game makes you go and look
+                            up arrive while you are still holding the gun. Around 40 of them.
+                            Here are a few.
                         </p>
                     </div>
 
                     <div className="lp-cards">
                         <article className="lp-card wide">
                             <div className="lp-card-body">
-                                <div className="lp-card-tag">Chat commands</div>
-                                <h3>Ask in team chat, get an answer in team chat</h3>
+                                <div className="lp-card-tag">Shop search</div>
+                                <h3>Find who is selling it, without the walk</h3>
                                 <p>
-                                    Shop prices in any currency, the price to beat before you
-                                    list something, population, wipe timer, heli and cargo grids,
-                                    oil rig calls. You never have to leave the raid to find out.
+                                    Every vending machine on the map, searched from chat. Ask
+                                    what a thing costs and where, or name the currency you want
+                                    to pay in. The bot is already watching those markers, so the
+                                    answer costs you nothing and is current.
                                 </p>
                             </div>
                             <div className="lp-proof lp-chat">
                                 <div>
                                     <span className="lp-chat-who">jonte</span>{" "}
-                                    <span className="lp-chat-said">!find "sulfur"</span>
+                                    <span className="lp-chat-said">!find "rocket"</span>
                                 </div>
-                                <div className="lp-chat-reply">Sulfur: 20 Scrap in D7</div>
+                                <div className="lp-chat-reply">Rocket: 380 Scrap in Y11</div>
                                 <div>
-                                    <span className="lp-chat-who">mira</span>{" "}
-                                    <span className="lp-chat-said">!compete mp5</span>
+                                    <span className="lp-chat-who">kez</span>{" "}
+                                    <span className="lp-chat-said">!price scrap "garage door"</span>
                                 </div>
                                 <div className="lp-chat-reply">
-                                    MP5A4 - 2 shops selling. Cheapest each: 118 scrap (G12), 450
-                                    sulfur (G9)
+                                    Garage Door: 75 Scrap in O15
                                 </div>
                             </div>
                         </article>
 
                         <article className="lp-card half">
                             <div className="lp-card-body">
-                                <div className="lp-card-tag">Player tracking</div>
-                                <h3>Know when they log on</h3>
+                                <div className="lp-card-tag">Selling</div>
+                                <h3>The price to beat</h3>
                                 <p>
-                                    Track by name or id, pin a whole enemy team to their grid
-                                    cell. Joins and leaves land in team chat.
-                                </p>
-                            </div>
-                            <div className="lp-proof">
-                                <div className="lp-row">
-                                    <span className="lp-status" />
-                                    <span style={{ fontWeight: 600 }}>Group S16</span>
-                                    <span className="lp-grow" />
-                                    <span className="lp-row-meta" style={{ color: "var(--ok)" }}>
-                                        4 / 6
-                                    </span>
-                                </div>
-                                <div className="lp-row">
-                                    <span className="lp-status" />
-                                    <span>wickedlad</span>
-                                    <span className="lp-grow" />
-                                    <span className="lp-row-meta" style={{ color: "var(--ok)" }}>
-                                        online
-                                    </span>
-                                </div>
-                                <div className="lp-row">
-                                    <span className="lp-status off" />
-                                    <span style={{ color: "var(--text-secondary)" }}>snowballz</span>
-                                    <span className="lp-grow" />
-                                    <span className="lp-row-meta">6h ago</span>
-                                </div>
-                            </div>
-                        </article>
-
-                        <article className="lp-card third">
-                            <div className="lp-card-body">
-                                <div className="lp-card-tag">Smart devices</div>
-                                <h3>Flip switches from anywhere</h3>
-                                <p>
-                                    Name a paired switch, then toggle it from chat, Discord or
-                                    the browser. Groups converge to one state.
-                                </p>
-                            </div>
-                            <div className="lp-proof">
-                                <div className="lp-row on">
-                                    <span style={{ fontWeight: 600 }}>lights</span>
-                                    <span className="lp-grow" />
-                                    <span className="lp-pill on">ON</span>
-                                </div>
-                                <div className="lp-row">
-                                    <span>smelters</span>
-                                    <span className="lp-grow" />
-                                    <span className="lp-pill">OFF</span>
-                                </div>
-                                <div className="lp-row on">
-                                    <span style={{ fontWeight: 600 }}>turrets</span>
-                                    <span className="lp-grow" />
-                                    <span className="lp-pill on">ON</span>
-                                </div>
-                            </div>
-                        </article>
-
-                        <article className="lp-card third">
-                            <div className="lp-card-body">
-                                <div className="lp-card-tag">Upkeep</div>
-                                <h3>Never lose a base to decay</h3>
-                                <p>
-                                    Monitored cupboards report time left and stock, and shout
-                                    before they run dry.
-                                </p>
-                            </div>
-                            <div className="lp-proof">
-                                <div className="lp-row">
-                                    <span>main</span>
-                                    <span className="lp-grow" />
-                                    <span className="lp-row-meta" style={{ color: "var(--ok)" }}>
-                                        41h
-                                    </span>
-                                </div>
-                                <div className="lp-row">
-                                    <span>farm</span>
-                                    <span className="lp-grow" />
-                                    <span className="lp-row-meta" style={{ color: "var(--ok)" }}>
-                                        9h
-                                    </span>
-                                </div>
-                                <div className="lp-row warnrow">
-                                    <span>comp</span>
-                                    <span className="lp-grow" />
-                                    <span className="lp-row-meta">LOW 38m</span>
-                                </div>
-                            </div>
-                        </article>
-
-                        <article className="lp-card third">
-                            <div className="lp-card-body">
-                                <div className="lp-card-tag">Discord</div>
-                                <h3>Same bot, second screen</h3>
-                                <p>
-                                    Bind a channel and team chat mirrors both ways. Every command
-                                    works from Discord, the common ones as slash commands.
+                                    Before you list something, ask what the rest of the map is
+                                    charging for it.
                                 </p>
                             </div>
                             <div className="lp-proof lp-chat">
                                 <div>
-                                    <span className="lp-chat-who">#rust-team</span>{" "}
-                                    <span className="lp-chat-said">/pop</span>
+                                    <span className="lp-chat-who">mira</span>{" "}
+                                    <span className="lp-chat-said">!compete mp5</span>
                                 </div>
-                                <div className="lp-chat-reply">Currently 187 out of 250 playing.</div>
+                                <div className="lp-chat-reply">
+                                    MP5A4 - 2 shops selling. Cheapest each: 118 scrap (S11), 450
+                                    sulfur (AA9)
+                                </div>
+                            </div>
+                        </article>
+
+                        <article className="lp-card third">
+                            <div className="lp-card-body">
+                                <div className="lp-card-tag">Watchlist</div>
+                                <h3>Tell me when it shows up</h3>
+                                <p>
+                                    Put an item on watch and the bot shouts the moment a shop
+                                    lists it.
+                                </p>
+                            </div>
+                            <div className="lp-proof lp-chat">
+                                <div>
+                                    <span className="lp-chat-who">sil</span>{" "}
+                                    <span className="lp-chat-said">!watch "rocket"</span>
+                                </div>
+                                <div className="lp-chat-reply">
+                                    Watching "rocket" - will alert on new listings.
+                                </div>
+                            </div>
+                        </article>
+
+                        <article className="lp-card third">
+                            <div className="lp-card-body">
+                                <div className="lp-card-tag">Server</div>
+                                <h3>Pop, clock and wipe</h3>
+                                <p>
+                                    How long until dark in real minutes, not in-game hours. Who
+                                    is on. How long this map has left.
+                                </p>
+                            </div>
+                            <div className="lp-proof lp-chat">
+                                <div>
+                                    <span className="lp-chat-who">sil</span>{" "}
+                                    <span className="lp-chat-said">!pop</span>
+                                </div>
+                                <div className="lp-chat-reply">
+                                    Currently 187 out of 250 playing.
+                                </div>
+                                <div>
+                                    <span className="lp-chat-who">jonte</span>{" "}
+                                    <span className="lp-chat-said">!time</span>
+                                </div>
+                                <div className="lp-chat-reply">
+                                    The current Time is: 19:24 - 21min till sunset (20:12)
+                                </div>
                                 <div>
                                     <span className="lp-chat-who">kez</span>{" "}
-                                    <span className="lp-chat-said">on my way, 2 min</span>
+                                    <span className="lp-chat-said">!wipe</span>
                                 </div>
-                                <div className="lp-chat-reply">→ relayed into team chat</div>
+                                <div className="lp-chat-reply">
+                                    Last wipe 29d 4h ago | next in 1d 20h
+                                </div>
+                            </div>
+                        </article>
+
+                        <article className="lp-card third">
+                            <div className="lp-card-body">
+                                <div className="lp-card-tag">Translate</div>
+                                <h3>Say it in their language</h3>
+                                <p>
+                                    Answer the teammate who does not share one with you, without
+                                    leaving the game.
+                                </p>
+                            </div>
+                            <div className="lp-proof lp-chat">
+                                <div>
+                                    <span className="lp-chat-who">mira</span>{" "}
+                                    <span className="lp-chat-said">!translate es hey guys</span>
+                                </div>
+                                <div className="lp-chat-reply">[es] hola chicos</div>
                             </div>
                         </article>
                     </div>
