@@ -46,6 +46,12 @@
   --danger: #c9412b;
   --danger-bright: #e05a42;
   --discord: #5865f2;            /* Discord brand — icon colour only */
+  /* Brand blurple as TEXT on these near-black surfaces reads at ~4:1, dim next
+     to the amber Admin link (6.2:1) and under the bar for 13px text. This tint
+     lands at ~6.6:1, so a Discord link carries the same weight as its
+     neighbours while still being unmistakably Discord. */
+  --discord-text: #8a93f8;
+  --discord-text-hover: #a7adfa;
 
   /* Typography */
   --font-sans: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;

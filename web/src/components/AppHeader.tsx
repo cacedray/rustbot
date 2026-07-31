@@ -1,9 +1,11 @@
 import React, { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import UserSettings from "./UserSettings";
+import DiscordMark from "./DiscordMark";
 import { useAuth } from "../context/AuthContext";
 import { useBots } from "../context/BotsContext";
 import { getSystemStatus } from "../services/botservices";
+import { DISCORD_COMMUNITY_URL } from "../links";
 
 // The one top bar. Every page renders THIS — the differences between pages are
 // slots, not separate headers: brand | identity | status | nav | user | gear,
@@ -117,6 +119,25 @@ const AppHeader: React.FC<AppHeaderProps> = ({
                     >
                         Documentation
                     </button>
+                    {/* The one nav item that leaves the app, so it is an anchor
+                        and not a route button. Blurple + the mark says where it
+                        goes before the word is read; everything else about it is
+                        the plain .hdr-link (no box, no underline). */}
+                    <a
+                        id="discord-link"
+                        className="hdr-link discord"
+                        href={DISCORD_COMMUNITY_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        // The label is hidden on phones (App.css), where the mark
+                        // is aria-hidden — without this the link would have no
+                        // accessible name at exactly that width.
+                        aria-label="Discord"
+                        title="Join the Rustbot community Discord: support, announcements and downtime notices"
+                    >
+                        <DiscordMark size={14} />
+                        <span>Discord</span>
+                    </a>
                     {isSystemAdmin && (
                         <button
                             id="admin-link"

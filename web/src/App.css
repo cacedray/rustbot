@@ -338,6 +338,9 @@
   white-space: nowrap;
   cursor: pointer;
   transition: color 0.15s;
+  /* The nav holds buttons AND anchors (Discord leaves the app). Same rule for
+     both, so the anchor can't arrive with a browser underline. */
+  text-decoration: none;
 }
 
 .hdr-link:hover { color: var(--text-primary); }
@@ -351,6 +354,21 @@
 .hdr-link.admin,
 .hdr-link.admin.active { color: var(--warn); }
 .hdr-link.admin:hover { color: #e0a75c; }
+
+/* The community server. Blurple and a mark, but otherwise the same bare text
+   link as its neighbours — no chip, no border, no background. */
+.hdr-link.discord {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--discord-text);
+}
+
+.hdr-link.discord:hover { color: var(--discord-text-hover); }
+
+/* The mark sits on the text baseline rather than the line box's middle: the
+   glyph is wider than it is tall, so centering it optically needs the nudge. */
+.hdr-link.discord svg { display: block; margin-top: 1px; }
 
 .hdr-user {
   display: flex;
@@ -426,8 +444,10 @@
 
 /* "4 of 4 running": the account is at its concurrent-bot ceiling, so the next
    Start is going to be refused. Warn amber, not danger red — nothing is broken,
-   there is just no free slot. */
-.panel-meta.at-limit { color: var(--warn); }
+   there is just no free slot. Same signal in the bar and on the panel, because
+   the two carry the same count. */
+.panel-meta.at-limit,
+.hdr-ident-sub .at-limit { color: var(--warn); }
 
 .empty-note {
   color: var(--text-muted);
@@ -2483,6 +2503,9 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
      the overflow instead of the page (its head stays put while rows scroll). */
   .panel { overflow-x: auto; }
   #discord-invite span { display: none; }
+  /* Same trade as the invite button: on a phone the bar has no room for a
+     fourth word, and the mark alone is unmistakable. */
+  #discord-link span { display: none; }
   .admin-refresh { display: none; }
   .data-table th,
   .data-table td {

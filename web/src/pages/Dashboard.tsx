@@ -2,21 +2,18 @@ import AppHeader from '../components/AppHeader';
 import AppFooter from '../components/AppFooter';
 import BotTable from '../components/BotTable';
 import BotSettings from '../components/BotSettings';
+import DiscordMark from '../components/DiscordMark';
+import { DISCORD_BOT_INVITE_URL } from '../links';
 import { useBots } from '../context/BotsContext';
 import { useAuth } from '../context/AuthContext';
 import { initWebSocket } from '../backendConnection/websocket';
 import { getBotLimits } from '../services/botservices';
 import { useEffect, useMemo, useState } from 'react';
 
-// OAuth2 invite URL for the shared Rust+ Discord bot. The client id is public;
-// override via VITE_DISCORD_INVITE_URL if the bot application ever changes.
-// Permissions 68608 = View Channels + Send Messages + Read Message History.
-const DISCORD_INVITE_URL =
-  import.meta.env.VITE_DISCORD_INVITE_URL ||
-  'https://discord.com/api/oauth2/authorize?client_id=1357714226818453707&scope=bot&permissions=68608';
-
+// This is the "add the bot to MY server" invite, not the community server the
+// header links to. Both URLs live in links.ts.
 const openDiscordInvite = () => {
-  window.open(DISCORD_INVITE_URL, 'discord-invite', 'width=500,height=850');
+  window.open(DISCORD_BOT_INVITE_URL, 'discord-invite', 'width=500,height=850');
 };
 
 const Dashboard = () => {
@@ -61,12 +58,21 @@ const Dashboard = () => {
   const runningLabel = runningLimit
     ? `${runningCount} of ${runningLimit} running`
     : `${runningCount} running`;
+  const atLimit = runningLimit !== null && runningCount >= runningLimit;
 
   return (
     <div className='content'>
       <AppHeader
         identName="Dashboard"
-        identSub={`${bots.length} ${bots.length === 1 ? 'server' : 'servers'} · ${runningLabel}`}
+        // One flex child, not two: .hdr-ident-sub is a flex row with an 8px gap
+        // (the live view's pop meter uses it), and splitting this line into
+        // siblings would push that gap into the middle of a sentence.
+        identSub={
+          <span>
+            {bots.length} {bots.length === 1 ? 'server' : 'servers'} ·{' '}
+            <span className={atLimit ? 'at-limit' : undefined}>{runningLabel}</span>
+          </span>
+        }
         actions={
           <button
             id='discord-invite'
@@ -75,9 +81,7 @@ const Dashboard = () => {
             onClick={openDiscordInvite}
             title='Add the Discord bot to your server'
           >
-            <svg width="15" height="15" viewBox="0 0 127.14 96.36" fill="currentColor" aria-hidden="true">
-              <path d="M107.7,8.07A105.15,105.15,0,0,0,81.47,0a72.06,72.06,0,0,0-3.36,6.83A97.68,97.68,0,0,0,49,6.83,72.37,72.37,0,0,0,45.64,0,105.89,105.89,0,0,0,19.39,8.09C2.79,32.65-1.71,56.6.54,80.21h0A105.73,105.73,0,0,0,32.71,96.36,77.7,77.7,0,0,0,39.6,85.25a68.42,68.42,0,0,1-10.85-5.18c.91-.66,1.8-1.34,2.66-2a75.57,75.57,0,0,0,64.32,0c.87.71,1.76,1.39,2.66,2a68.68,68.68,0,0,1-10.87,5.19,77,77,0,0,0,6.89,11.1A105.25,105.25,0,0,0,126.6,80.22h0C129.24,52.84,122.09,29.11,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53s5-12.74,11.43-12.74S54,46,53.89,53,48.84,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.25,60,73.25,53s5-12.74,11.44-12.74S96.23,46,96.12,53,91.08,65.69,84.69,65.69Z" />
-            </svg>
+            <DiscordMark />
             <span>Add to Discord</span>
           </button>
         }

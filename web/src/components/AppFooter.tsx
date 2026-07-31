@@ -1,4 +1,5 @@
 import React from "react";
+import { DISCORD_COMMUNITY_URL } from "../links";
 
 // The one bottom bar, mirroring AppHeader: every page renders THIS as the last
 // child of .content, and it spans the full width under the content column.
@@ -11,10 +12,6 @@ import React from "react";
 // never see.
 //
 // Layout lives in App.css under "Site footer".
-
-// Public community server. Overridable like the bot's OAuth invite on Dashboard.
-const DISCORD_COMMUNITY_URL =
-    import.meta.env.VITE_DISCORD_COMMUNITY_URL || "https://discord.gg/pFKrcQkKE2";
 
 // In the design handoff, off until the pages behind them exist — a footer link
 // that 404s on every page is worse than one link fewer. Set either of these

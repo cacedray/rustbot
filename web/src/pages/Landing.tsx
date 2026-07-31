@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import HeroMap from "./landing/HeroMap";
 import LiveDemos from "./landing/LiveDemos";
 import { HERO_GRID, HERO_TEAM } from "./landing/heroSnapshot";
+import { DISCORD_COMMUNITY_URL } from "../links";
 import "../landing.css";
 
 // The public front door at "/". Everything else in the app is behind
@@ -23,10 +24,6 @@ import "../landing.css";
 //      comments, and they read as machine-written in marketing copy.
 //
 // Layout lives in landing.css (everything .lp-*, no overlap with App.css).
-
-// Same public server AppFooter links to; same env override.
-const DISCORD_COMMUNITY_URL =
-    import.meta.env.VITE_DISCORD_COMMUNITY_URL || "https://discord.gg/pFKrcQkKE2";
 
 // The hero's alert ticker. Wording is what the bot actually posts (see
 // node-bot's marker feed, PlayerTracker and the upkeep alerts), and every grid
