@@ -166,8 +166,7 @@ const Landing: React.FC = () => {
                                 <p>
                                     Every vending machine on the map, searched from chat. Ask
                                     what a thing costs and where, or name the currency you want
-                                    to pay in. The bot is already watching those markers, so the
-                                    answer costs you nothing and is current.
+                                    to pay in.
                                 </p>
                             </div>
                             <div className="lp-proof lp-chat">
@@ -175,7 +174,10 @@ const Landing: React.FC = () => {
                                     <span className="lp-chat-who">jonte</span>{" "}
                                     <span className="lp-chat-said">!find "rocket"</span>
                                 </div>
+                                {/* One reply line per option, up to five: that is what
+                                    findItem sends, and the currencies differ per shop. */}
                                 <div className="lp-chat-reply">Rocket: 380 Scrap in Y11</div>
+                                <div className="lp-chat-reply">Rocket: 1200 Sulfur in S11</div>
                                 <div>
                                     <span className="lp-chat-who">kez</span>{" "}
                                     <span className="lp-chat-said">!price scrap "garage door"</span>
@@ -187,47 +189,6 @@ const Landing: React.FC = () => {
                         </article>
 
                         <article className="lp-card half">
-                            <div className="lp-card-body">
-                                <div className="lp-card-tag">Selling</div>
-                                <h3>The price to beat</h3>
-                                <p>
-                                    Before you list something, ask what the rest of the map is
-                                    charging for it.
-                                </p>
-                            </div>
-                            <div className="lp-proof lp-chat">
-                                <div>
-                                    <span className="lp-chat-who">mira</span>{" "}
-                                    <span className="lp-chat-said">!compete mp5</span>
-                                </div>
-                                <div className="lp-chat-reply">
-                                    MP5A4 - 2 shops selling. Cheapest each: 118 scrap (S11), 450
-                                    sulfur (AA9)
-                                </div>
-                            </div>
-                        </article>
-
-                        <article className="lp-card third">
-                            <div className="lp-card-body">
-                                <div className="lp-card-tag">Watchlist</div>
-                                <h3>Tell me when it shows up</h3>
-                                <p>
-                                    Put an item on watch and the bot shouts the moment a shop
-                                    lists it.
-                                </p>
-                            </div>
-                            <div className="lp-proof lp-chat">
-                                <div>
-                                    <span className="lp-chat-who">sil</span>{" "}
-                                    <span className="lp-chat-said">!watch "rocket"</span>
-                                </div>
-                                <div className="lp-chat-reply">
-                                    Watching "rocket" - will alert on new listings.
-                                </div>
-                            </div>
-                        </article>
-
-                        <article className="lp-card third">
                             <div className="lp-card-body">
                                 <div className="lp-card-tag">Server</div>
                                 <h3>Pop, clock and wipe</h3>
@@ -257,6 +218,47 @@ const Landing: React.FC = () => {
                                 </div>
                                 <div className="lp-chat-reply">
                                     Last wipe 29d 4h ago | next in 1d 20h
+                                </div>
+                            </div>
+                        </article>
+
+                        <article className="lp-card third">
+                            <div className="lp-card-body">
+                                <div className="lp-card-tag">Watchlist</div>
+                                <h3>Tell me when it shows up</h3>
+                                <p>
+                                    Put an item on watch and the bot shouts the moment a shop
+                                    lists it.
+                                </p>
+                            </div>
+                            <div className="lp-proof lp-chat">
+                                <div>
+                                    <span className="lp-chat-who">sil</span>{" "}
+                                    <span className="lp-chat-said">!watch "rocket"</span>
+                                </div>
+                                <div className="lp-chat-reply">
+                                    Watching "rocket" - will alert on new listings.
+                                </div>
+                            </div>
+                        </article>
+
+                        <article className="lp-card third">
+                            <div className="lp-card-body">
+                                <div className="lp-card-tag">Selling</div>
+                                <h3>The price to beat</h3>
+                                <p>
+                                    Before you list something, ask what the rest of the map is
+                                    charging for it.
+                                </p>
+                            </div>
+                            <div className="lp-proof lp-chat">
+                                <div>
+                                    <span className="lp-chat-who">mira</span>{" "}
+                                    <span className="lp-chat-said">!compete mp5</span>
+                                </div>
+                                <div className="lp-chat-reply">
+                                    MP5A4 - 2 shops selling. Cheapest each: 118 scrap (S11), 450
+                                    sulfur (AA9)
                                 </div>
                             </div>
                         </article>
