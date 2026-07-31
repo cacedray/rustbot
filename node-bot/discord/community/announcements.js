@@ -57,6 +57,19 @@ const RELEASES = [
 			"`!translate <lang> <text>`. The source language is detected for you.",
 		].join("\n"),
 	},
+	{
+		version: "v0.4.0",
+		// Nils' wording, kept verbatim, only the Discord formatting added. The
+		// heading is the idempotency key, so changing it would repost rather
+		// than edit.
+		body: [
+			"## v0.4.0 is live",
+			"",
+			"**Four bots running at once.** You can now have 4 bots connected at the same time. Pair as many servers as you like.",
+			"",
+			"**A real front page.** rustbot.ccdray.com now opens on a page that shows the product instead of the sign-in form.",
+		].join("\n"),
+	},
 ];
 
 /** The line both the post and the lookup agree on. */
