@@ -443,8 +443,7 @@ const Landing: React.FC = () => {
                             <h3>Link Rust+</h3>
                             <p>
                                 Sign in through Steam, then run “Link with Rust+” once from the
-                                dashboard. A small browser extension hands over the token
-                                Facepunch only gives the mobile app.
+                                dashboard.
                             </p>
                         </div>
                         <div className="lp-step">
@@ -457,10 +456,11 @@ const Landing: React.FC = () => {
                         </div>
                         <div className="lp-step">
                             <b>03</b>
-                            <h3>Say hi</h3>
+                            <h3>Try it out</h3>
                             <p>
-                                Type <code>!help</code> in team chat. Switches, alarms and
-                                storage monitors join by pairing them from their in-game panel.
+                                Type <code>!help</code> in team chat for a list of all commands.
+                                Start adding switches, alarms and storage monitors by pairing
+                                them in-game.
                             </p>
                         </div>
                     </div>
