@@ -117,37 +117,47 @@ public class ConsoleService {
         }
 
         List<Map<String, Object>> merged = new ArrayList<>();
-        long[] counts = new long[2]; // [error, warn] within this window
-        parseTail(error, this::parseErrorLine, merged, counts);
-        parseTail(access, this::parseAccessLine, merged, counts);
+        parseTail(error, this::parseErrorLine, merged);
+        parseTail(access, this::parseAccessLine, merged);
         merged.sort(Comparator.comparingLong(e -> (long) e.get("ts")));
         if (merged.size() > lines) merged = merged.subList(merged.size() - lines, merged.size());
 
+        // Counted over the SAME trimmed window the lines cover. They were
+        // counted over the whole 256KB disk tail before the trim, so on a busy
+        // access log the badge reported 5xx lines that newer info traffic had
+        // already pushed out of the visible window — "9 errors" over a tail
+        // whose errors-only view was empty.
+        long errors = 0;
+        long warns = 0;
+        for (Map<String, Object> entry : merged) {
+            String level = (String) entry.get("level");
+            if (isErrorLevel(level)) errors++;
+            else if ("warn".equals(level)) warns++;
+        }
+
         out.put("available", true);
         out.put("lines", merged);
-        out.put("counts", Map.of("error", counts[0], "warn", counts[1]));
-        // Unlike backend/node, the counts here cover only the tail window read
-        // from disk, not process lifetime — say so rather than imply parity.
+        out.put("counts", Map.of("error", errors, "warn", warns));
+        // Unlike backend/node, the counts here cover only the visible tail,
+        // not process lifetime — say so rather than imply parity.
         out.put("note", "counts cover the visible tail only");
         return out;
+    }
+
+    private static boolean isErrorLevel(String level) {
+        return "error".equals(level) || "crit".equals(level) || "alert".equals(level)
+                || "emerg".equals(level);
     }
 
     private interface LineParser {
         Map<String, Object> parse(String raw, long fallbackTs);
     }
 
-    private void parseTail(Path file, LineParser parser, List<Map<String, Object>> sink, long[] counts) {
+    private void parseTail(Path file, LineParser parser, List<Map<String, Object>> sink) {
         for (String raw : tailLines(file)) {
             if (raw.isBlank()) continue;
             long fallback = sink.isEmpty() ? 0L : (long) sink.get(sink.size() - 1).get("ts");
-            Map<String, Object> entry = parser.parse(raw, fallback);
-            String level = (String) entry.get("level");
-            if ("error".equals(level) || "crit".equals(level) || "alert".equals(level) || "emerg".equals(level)) {
-                counts[0]++;
-            } else if ("warn".equals(level)) {
-                counts[1]++;
-            }
-            sink.add(entry);
+            sink.add(parser.parse(raw, fallback));
         }
     }
 

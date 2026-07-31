@@ -23,6 +23,7 @@ const fmtTime = (ts: number) => (ts ? new Date(ts).toLocaleTimeString() : "");
 
 // warn and every nginx level above it count as "worth seeing" in errors-only mode.
 const NOISY_LEVELS = new Set(["info", "debug", "notice"]);
+const ERROR_LEVELS = new Set(["error", "crit", "alert", "emerg"]);
 
 const Console = () => {
   const { token } = useAuth();
@@ -73,12 +74,19 @@ const Console = () => {
   const allLines = snap?.lines ?? [];
   const lines = errorsOnly ? allLines.filter((l) => !NOISY_LEVELS.has(l.level)) : allLines;
 
+  // Tab badges count error/warn lines in the FETCHED buffer — exactly the rows
+  // the errors-only toggle will show — never the snapshot's counts, which for
+  // backend/node are cumulative since process start. A badge saying "9" over a
+  // filter view saying "nothing here" is the mismatch this replaces; the
+  // since-start totals still show in the chip row, labeled as such.
   const badge = (s: ConsoleSource) => {
-    const c = snaps[s]?.counts;
-    if (!c || (c.error === 0 && c.warn === 0)) return null;
+    const ls = snaps[s]?.lines ?? [];
+    const errors = ls.filter((l) => ERROR_LEVELS.has(l.level)).length;
+    const warns = ls.filter((l) => l.level === "warn").length;
+    if (errors === 0 && warns === 0) return null;
     return (
-      <span className={`console-tab-badge ${c.error > 0 ? "err" : "warn"}`}>
-        {c.error > 0 ? c.error : c.warn}
+      <span className={`console-tab-badge ${errors > 0 ? "err" : "warn"}`}>
+        {errors > 0 ? errors : warns}
       </span>
     );
   };
