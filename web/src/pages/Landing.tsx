@@ -470,12 +470,10 @@ const Landing: React.FC = () => {
             <section className="lp-cta">
                 <div className="lp-wrap lp-cta-inner">
                     <span className="lp-eyebrow accent">Closed beta</span>
-                    <h2>Free while it's in beta.</h2>
+                    <h2>Get started</h2>
                     <p>
-                        Rustbot is invite-only right now, in small waves, so that problems
-                        reach a human instead of a hundred people at once. Ask in the Discord
-                        and you get a code. Every feature is switched on from the first login,
-                        on as many servers as you pair.
+                        Rustbot is invite-only right now. Join the community Discord to request
+                        an invitation link.
                     </p>
                     <div className="lp-cta-actions">
                         <a
@@ -484,20 +482,18 @@ const Landing: React.FC = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                         >
-                            Ask for an invite
+                            Get your beta link
                         </a>
                         <Link className="lp-btn" to="/login">
                             I have a code
                         </Link>
                     </div>
                     <div className="lp-cta-meta">
-                        <span>Unlimited servers</span>
+                        <span>4 concurrent bots</span>
                         <i>·</i>
-                        <span>Discord bridge</span>
+                        <span>Discord bot</span>
                         <i>·</i>
                         <span>Player tracking</span>
-                        <i>·</i>
-                        <span>No card, no tiers</span>
                     </div>
                 </div>
             </section>
