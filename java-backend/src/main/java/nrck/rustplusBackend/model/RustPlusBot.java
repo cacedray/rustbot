@@ -82,6 +82,15 @@ public class RustPlusBot {
     // getRunningBots() can restore the set after a backend restart (the cache is in-memory).
     @JsonIgnore
     boolean running;
+    // Epoch ms of the last start that was a DECISION: a dashboard/admin press or an
+    // arriving pairing. The restore pass after a node-bot reconnect deliberately
+    // leaves it alone — that continues an existing run rather than beginning one, and
+    // resetting it there would make every bot equally "new" after each redeploy.
+    // Read by RunningBotQuota to pick which bot gives up its slot when an account at
+    // its running limit pairs another server. null on documents that predate the
+    // field, which sorts them oldest. @JsonIgnore: the node-bot has no use for it.
+    @JsonIgnore
+    Long lastStartedAt;
     // Last seen wipe fingerprint of the game server (wipeTime/seed/mapSize from Rust+
     // getInfo, as strings). The node-bot compares against it to detect a map wipe and
     // then purges this bot's devices — persisted here so a wipe that happens while the

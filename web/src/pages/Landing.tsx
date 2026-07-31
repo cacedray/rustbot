@@ -364,7 +364,7 @@ const Landing: React.FC = () => {
                     <div className="lp-shot">
                         <div className="lp-shot-head">
                             <h3>My bots</h3>
-                            <span>3 servers · 1 running</span>
+                            <span>3 servers · 1 of 4 running</span>
                         </div>
                         <table className="lp-table">
                             <thead>

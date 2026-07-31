@@ -74,6 +74,23 @@ public class RustPlusService {
     @Value("${app.max-bots-per-user:10}")
     private int maxBotsPerUser;
 
+    /**
+     * Ceiling on how many of an account's bots may be RUNNING at the same time.
+     * Owning a bot is free; running one is not, and the cap above (10) was never a
+     * meaningful throttle on the scarce thing.
+     *
+     * <p>Default 4. Overridable per account via {@code User.maxRunningBots}, which
+     * is the hook a subscription tier hangs off later.
+     *
+     * <p>The two paths that hit it behave differently on purpose. A dashboard start
+     * is REFUSED with a 409 naming the fix: the person is looking at all their bots
+     * and can decide which to stop. A pairing EVICTS: they are in a Rust server
+     * expecting the bot to show up, and there is no UI in front of them to answer a
+     * refusal with. See {@link RunningBotQuota} for who gives way.
+     */
+    @Value("${app.max-running-bots-per-user:4}")
+    private int maxRunningBotsPerUser;
+
     public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService, ChatLogRepository chatLogRepository, RestoreExecutor restoreExecutor, org.springframework.data.mongodb.core.MongoTemplate mongoTemplate) {
         this.botConfig = botConfig;
         this.restTemplate = restTemplate;
@@ -118,6 +135,96 @@ public class RustPlusService {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body("You already have the maximum of " + maxBotsPerUser
                         + " servers. Delete one before pairing another.");
+    }
+
+    /** This account's concurrent-running ceiling: its own override, else the stack default. */
+    public int runningLimitFor(User user) {
+        Integer own = user == null ? null : user.getMaxRunningBots();
+        return own != null && own > 0 ? own : maxRunningBotsPerUser;
+    }
+
+    private int runningLimitForOwner(String ownerId) {
+        return runningLimitFor(userRepository.findById(ownerId).orElse(null));
+    }
+
+    /**
+     * The owner's currently-running bots, excluding the one being started.
+     *
+     * <p>Owner-scoped, not caller-scoped: a bot spends its OWNER's quota no matter
+     * who pressed the button (a user it was shared with, or an admin from the
+     * panel), because the owner is who the resources belong to. Excluding the
+     * subject is what makes a re-start of an already-running bot a no-op here
+     * instead of a self-eviction.
+     *
+     * <p>Reads the desired-running set ({@link #getRunningBots()}, cache then Mongo)
+     * rather than asking the node-bot, so nothing on this path blocks on HTTP.
+     */
+    private List<RustPlusBot> runningOwnedBy(String ownerId, String excludeBotId) {
+        List<String> running = getRunningBots();
+        return botRepository.findByOwnerId(ownerId).stream()
+                .filter(bot -> !bot.getId().equals(excludeBotId))
+                .filter(bot -> running.contains(bot.getId()))
+                .toList();
+    }
+
+    // The 409 body IS the dialog text the dashboard shows. Say the number, and say
+    // what to do about it.
+    private String runningLimitMessage(int limit, boolean callerOwnsIt) {
+        if (callerOwnsIt) {
+            return "You already have " + limit + " bots running, which is your limit. "
+                    + "Stop one of them and this one can start.";
+        }
+        return "The owner of this bot already has " + limit + " bots running, which is their limit. "
+                + "One of theirs has to stop before this one can start.";
+    }
+
+    /**
+     * Free a slot for a bot that is about to start from a PAIRING, stopping the
+     * sleepiest running bot of that owner (see {@link RunningBotQuota}).
+     *
+     * <p>A loop rather than a single stop, because the limit can be crossed by more
+     * than one: lowering {@code app.max-running-bots-per-user}, or a tier downgrade,
+     * leaves accounts above their new ceiling and the next pairing is where that
+     * gets reconciled. Normally it evicts exactly one bot, or none.
+     */
+    private void makeRoomForPairing(String ownerId, String newBotId) {
+        int limit = runningLimitForOwner(ownerId);
+        List<RustPlusBot> running = new ArrayList<>(runningOwnedBy(ownerId, newBotId));
+        long now = System.currentTimeMillis();
+        while (running.size() >= limit) {
+            Optional<RustPlusBot> candidate = RunningBotQuota.evictionCandidate(running, now);
+            if (candidate.isEmpty()) break;
+            RustPlusBot victim = candidate.get();
+            log.info("pairing of bot {} needs a slot: owner {} runs {} of {} bots, stopping {} ({}) - {}",
+                    newBotId, ownerId, running.size(), limit, victim.getId(),
+                    victim.getName() == null ? victim.getIp() : victim.getName(),
+                    RunningBotQuota.isHibernating(victim, now) ? "hibernating" : "oldest running");
+            stopBotRuntime(victim);
+            running.remove(victim);
+        }
+    }
+
+    /**
+     * Stop a bot with <b>no authorization check</b> — callers own that. Used by the
+     * pairing eviction, where the decision was made on the owner's behalf.
+     *
+     * <p>Writes the flag with a field-scoped update rather than {@code save()}: the
+     * document was read before the node-bot's stop landed, and a whole-document
+     * write would take a concurrent heartbeat's fields back with it.
+     */
+    private void stopBotRuntime(RustPlusBot bot) {
+        try {
+            restTemplate.postForObject(
+                    botConfig.REST_URL() + "/bots" + "/stop?botId=" + bot.getId(), "", String.class);
+        } catch (Exception e) {
+            // An unreachable node-bot must not block the pairing that needed the
+            // slot. Marking it stopped is still right: the restore pass only
+            // re-starts bots whose flag says running.
+            log.warn("stopping bot {} to free a slot failed ({}) - marking it stopped anyway",
+                    bot.getId(), e.getMessage());
+        }
+        cacheService.removeBot(bot.getId());
+        setBotField(bot.getId(), "running", false);
     }
 
     public ResponseEntity<?> createNewBot(Authentication auth, RustPlusBot bot) {
@@ -177,7 +284,14 @@ public class RustPlusService {
             return;
         }
 
+        // Room for one more? At the running limit the sleepiest of this owner's
+        // bots gives up its slot rather than the pairing being refused: whoever
+        // paired is standing in a Rust server waiting for the bot, with no UI in
+        // front of them to answer a refusal with.
+        makeRoomForPairing(ownerId, bot.getId());
+
         bot.setRunning(true);
+        bot.setLastStartedAt(System.currentTimeMillis());
         botRepository.save(bot);
         cacheService.addRunningBot(bot.getId());
 
@@ -209,7 +323,8 @@ public class RustPlusService {
                     // One-per-team rule, but only for a bot that is NOT already
                     // running: a re-pair of a running bot is a credential
                     // refresh of the team's existing presence, not a second one.
-                    if (!getRunningBots().contains(existing.getId())) {
+                    boolean alreadyRunning = getRunningBots().contains(existing.getId());
+                    if (!alreadyRunning) {
                         Optional<RustPlusBot> blocker =
                                 teamRuleBlocker(ownerId, existing.getIp(), existing.getPort(), existing.getId());
                         if (blocker.isPresent()) {
@@ -221,6 +336,12 @@ public class RustPlusService {
                             webSocketUpdate();
                             return true;
                         }
+                        // Same eviction as a first-time pairing — this bot is about
+                        // to join the running set and needs a slot for it. A
+                        // re-pair of an ALREADY running bot changes no count, so it
+                        // must not cost anyone theirs.
+                        makeRoomForPairing(ownerId, existing.getId());
+                        existing.setLastStartedAt(System.currentTimeMillis());
                     }
 
                     existing.setRunning(true);
@@ -402,6 +523,20 @@ public class RustPlusService {
                 return ResponseEntity.status(HttpStatus.CONFLICT)
                         .body(teamRuleMessage(blocker.get(), usrDetails.usrId()));
             }
+            // Running-bot ceiling. A refusal, not the pairing path's eviction:
+            // someone at a dashboard can see every bot they own and pick which one
+            // to stop, and silently killing one out from under them there would be
+            // a worse answer than "no".
+            int runningLimit = runningLimitForOwner(bot.getOwnerId());
+            List<RustPlusBot> ownerRunning = runningOwnedBy(bot.getOwnerId(), bot.getId());
+            if (ownerRunning.size() >= runningLimit) {
+                log.info("start bot {} refused for {}: owner {} already runs {} of {} bots",
+                        botId, usrDetails.getUsername(), bot.getOwnerId(),
+                        ownerRunning.size(), runningLimit);
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .body(runningLimitMessage(runningLimit,
+                                usrDetails.usrId().equals(bot.getOwnerId())));
+            }
             // origin rides along so the node-bot log can name the cause of a start.
             // Every start looks the same in team chat ("Rustbot started!"), and telling
             // a dashboard press from an arriving pairing is exactly what a pairing
@@ -412,6 +547,7 @@ public class RustPlusService {
             cacheService.addRunningBot(botId);
             // Persist desired-running so the set survives a backend restart (#8).
             bot.setRunning(true);
+            bot.setLastStartedAt(System.currentTimeMillis());
             botRepository.save(bot);
             return ResponseEntity.ok(response);
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
@@ -581,6 +717,20 @@ public class RustPlusService {
         rustPlusEventHandler.getAllConnectedUsers().forEach(username ->
                 userRepository.findByUsername(username).ifPresent(user ->
                         rustPlusEventHandler.sendStatusUpdateToUser(username, buildBotDataForUser(user, updates))));
+    }
+
+    /**
+     * What this account is allowed: how many servers it may pair, and how many of
+     * them may run at once. The dashboard header counts its own running bots and
+     * needs the second number to show "2 of 4 running"; it is per account rather
+     * than global, so it cannot be a constant in the frontend.
+     */
+    public ResponseEntity<?> getLimits(Authentication authentication) {
+        UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
+        User user = userRepository.findById(usrDetails.usrId()).orElse(null);
+        return ResponseEntity.ok(Map.of(
+                "maxBots", maxBotsPerUser,
+                "maxRunningBots", runningLimitFor(user)));
     }
 
     public ResponseEntity<?> getAll(Authentication authentication) {

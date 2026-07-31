@@ -5,7 +5,8 @@ import BotSettings from '../components/BotSettings';
 import { useBots } from '../context/BotsContext';
 import { useAuth } from '../context/AuthContext';
 import { initWebSocket } from '../backendConnection/websocket';
-import { useEffect, useMemo } from 'react';
+import { getBotLimits } from '../services/botservices';
+import { useEffect, useMemo, useState } from 'react';
 
 // OAuth2 invite URL for the shared Rust+ Discord bot. The client id is public;
 // override via VITE_DISCORD_INVITE_URL if the bot application ever changes.
@@ -35,18 +36,37 @@ const Dashboard = () => {
     initWebSocket(applyBotList, token);
   }, []);
 
+  // How many bots this account may run at once. Per account, not a constant: the
+  // backend answers with the user's own ceiling (a tier can raise it), and until
+  // it does the header simply omits the quota rather than guessing a number.
+  const [runningLimit, setRunningLimit] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getBotLimits(token).then(limits => {
+      if (active && limits) setRunningLimit(limits.maxRunningBots);
+    });
+    return () => { active = false; };
+  }, [token]);
+
   const { ownedBots, sharedBots } = useMemo(() => ({
     ownedBots: bots.filter(bot => bot.isOwner),
     sharedBots: bots.filter(bot => !bot.isOwner),
   }), [bots]);
 
-  const runningCount = bots.filter(bot => bot.running && systemStatus).length;
+  // Counted over OWNED bots, because that is what the limit is scoped to: a bot
+  // spends its owner's quota, so one shared with you is on their count, not
+  // yours. The "Shared with me" panel below still reports its own running total.
+  const runningCount = ownedBots.filter(bot => bot.running && systemStatus).length;
+  const runningLabel = runningLimit
+    ? `${runningCount} of ${runningLimit} running`
+    : `${runningCount} running`;
 
   return (
     <div className='content'>
       <AppHeader
         identName="Dashboard"
-        identSub={`${bots.length} ${bots.length === 1 ? 'server' : 'servers'} · ${runningCount} running`}
+        identSub={`${bots.length} ${bots.length === 1 ? 'server' : 'servers'} · ${runningLabel}`}
         actions={
           <button
             id='discord-invite'
@@ -73,6 +93,7 @@ const Dashboard = () => {
           emptyMessage="No bots yet, pair a server through Rust+ and it will show up here."
           showOwner={false}
           showSettings
+          runningLimit={runningLimit}
         />
         <BotTable
           title="Shared with me"

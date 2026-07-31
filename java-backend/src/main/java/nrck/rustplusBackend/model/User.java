@@ -92,6 +92,18 @@ public class User {
         return fcmListening == null ? defaultWhenUnset : fcmListening;
     }
 
+    // How many bots this account may have RUNNING AT THE SAME TIME. It may own
+    // more than that (app.max-bots-per-user is the ownership cap); this is how
+    // many of them can be switched on together, because a running bot is what
+    // actually costs a Rust+ websocket, a 1.5s team poll and one of the game
+    // server's five connection slots per source IP.
+    //
+    // null = use the deployment default (app.max-running-bots-per-user), which is
+    // where every account sits today. The per-account override exists so a paid
+    // tier can raise it for one user without a redeploy, and so lowering the
+    // default later cannot silently demote someone who was promised more.
+    public Integer maxRunningBots;
+
     // Bot access is resolved from the bots themselves (RustPlusBot.ownerId /
     // allowedUsers) via BotRepository, so there is no denormalized list to keep in
     // sync on the user document.

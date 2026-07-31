@@ -424,6 +424,11 @@
   white-space: nowrap;
 }
 
+/* "4 of 4 running": the account is at its concurrent-bot ceiling, so the next
+   Start is going to be refused. Warn amber, not danger red — nothing is broken,
+   there is just no free slot. */
+.panel-meta.at-limit { color: var(--warn); }
+
 .empty-note {
   color: var(--text-muted);
   font-size: var(--fs-sm);

@@ -28,6 +28,13 @@ public class BotController {
         return ResponseEntity.ok("" + authentication.getPrincipal());
     }
 
+    // What this account may have: {maxBots, maxRunningBots}. The dashboard header
+    // shows "2 of 4 running" against the second one.
+    @GetMapping("/limits")
+    public ResponseEntity<?> limits(Authentication authentication) {
+        return rustplusService.getLimits(authentication);
+    }
+
     @GetMapping("/getAll")
     public ResponseEntity<?> all(Authentication authentication) {
         return rustplusService.getAll(authentication);

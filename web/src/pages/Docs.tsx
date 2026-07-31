@@ -1,6 +1,8 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import AppHeader from "../components/AppHeader";
 import AppFooter from "../components/AppFooter";
+import { useAuth } from "../context/AuthContext";
+import { getBotLimits } from "../services/botservices";
 
 // Static documentation page — what the bot can do and how to use it.
 // Rendered like a markdown file: short intro per section, command tables,
@@ -39,7 +41,26 @@ const NAV = [
   ["notes", "Good to know"],
 ] as const;
 
+// Written out, because this reads as a sentence rather than as a count. Beyond
+// the range an account can plausibly be granted it falls back to the digits.
+const SPELLED = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const spell = (n: number) => (n >= 0 && n < SPELLED.length ? SPELLED[n] : String(n));
+
 const Docs = () => {
+  const { token } = useAuth();
+  // The running ceiling is per account (a tier can raise it), so the sentence
+  // below asks rather than hardcoding it. 4 is the stack default and what
+  // everyone has today, which makes it the right thing to render while asking.
+  const [runningLimit, setRunningLimit] = useState(4);
+
+  useEffect(() => {
+    let active = true;
+    void getBotLimits(token).then(limits => {
+      if (active && limits) setRunningLimit(limits.maxRunningBots);
+    });
+    return () => { active = false; };
+  }, [token]);
+
   return (
     <div className="content">
       <AppHeader identName="Docs" identSub="what the bot can do" />
@@ -78,6 +99,14 @@ const Docs = () => {
               from their in-game panel.
             </li>
           </ol>
+          <p className="docs-note">
+            {spell(runningLimit).charAt(0).toUpperCase() + spell(runningLimit).slice(1)}{" "}
+            bots can run at the same time. Pair as many servers as you like,
+            they all stay on your dashboard, but switching on one more than that
+            asks you to stop one first. Pairing in game does that step for you:
+            the quietest bot makes room, starting with one whose team has not
+            been online for a day.
+          </p>
         </section>
 
         <section id="commands" className="docs-section">

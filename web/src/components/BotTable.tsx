@@ -16,6 +16,10 @@ interface BotTableProps {
     emptyMessage: string;
     showOwner?: boolean;
     showSettings?: boolean;
+    /** How many of these may run at once. Set on the owner's own bots (the quota
+     *  is theirs); left out for bots shared with them, which count against the
+     *  owner instead. null until the backend has answered. */
+    runningLimit?: number | null;
 }
 
 const SettingsIcon: React.FC<{ onClick: () => void }> = ({ onClick }) => (
@@ -27,18 +31,25 @@ const SettingsIcon: React.FC<{ onClick: () => void }> = ({ onClick }) => (
     </button>
 );
 
-const BotTable: React.FC<BotTableProps> = ({ title, bots, loaded, toggleBot, botSystemOn, onOpenSettings, emptyMessage, showOwner = true, showSettings = true }) => {
+const BotTable: React.FC<BotTableProps> = ({ title, bots, loaded, toggleBot, botSystemOn, onOpenSettings, emptyMessage, showOwner = true, showSettings = true, runningLimit = null }) => {
     const { token } = useAuth();
     const navigate = useNavigate();
 
     const runningCount = bots.filter(bot => bot.running && botSystemOn).length;
+    // At the ceiling the count is the thing to notice: the next Start is going to
+    // be refused, and this is where the number that explains it already lives.
+    const atLimit = runningLimit !== null && runningCount >= runningLimit;
 
     return (
         <section className="panel">
             <div className="panel-head">
                 <h2 className="panel-title">{title}</h2>
-                <span className="panel-meta">
-                    {bots.length} {bots.length === 1 ? 'server' : 'servers'} · {runningCount} running
+                <span
+                    className={`panel-meta${atLimit ? ' at-limit' : ''}`}
+                    title={runningLimit ? `You can run ${runningLimit} bots at the same time. Stop one to start another.` : undefined}
+                >
+                    {bots.length} {bots.length === 1 ? 'server' : 'servers'} ·{' '}
+                    {runningLimit ? `${runningCount} of ${runningLimit} running` : `${runningCount} running`}
                 </span>
             </div>
             {bots.length === 0 ? (

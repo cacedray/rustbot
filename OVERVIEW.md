@@ -105,6 +105,35 @@ Shared: vending machines, heli, cargo, CH47/oil calls, event history, the BM ros
 player markers (each account only sees its own team), and the announcements
 themselves — every bot talks only to its own team.
 
+## Per-account limits
+
+| Limit | Property (env) | Default | Enforced where |
+|---|---|---|---|
+| servers an account may pair | `app.max-bots-per-user` (`MAX_BOTS_PER_USER`) | 10 | both create paths, 409; re-pairing exempt |
+| bots it may RUN at once | `app.max-running-bots-per-user` (`MAX_RUNNING_BOTS_PER_USER`) | 4 | dashboard start (409) and pairing (evicts) |
+
+Owning a bot is free. Running one is a Rust+ websocket, a 1.5s team poll and one of
+the game server's **five** connection slots per source IP — which is why the second
+limit is the one that binds. It is **owner-scoped**: a bot spends its owner's quota
+whoever presses start (a user it was shared with, an admin from the panel), and
+`User.maxRunningBots` overrides the default for a single account, which is the hook
+a subscription tier hangs off later.
+
+The two paths that hit it answer differently on purpose:
+
+- **A dashboard start refuses**, 409, body = the dialog text the SPA shows. Someone
+  at a dashboard can see every bot they own and decide which one to stop.
+- **An in-game pairing evicts.** That person is standing in a Rust server with no UI
+  to answer a refusal with, so a slot is freed for them. `RustPlusService.makeRoom
+  ForPairing` → `RunningBotQuota` picks the victim: a **hibernating** bot first (no
+  teammate online for 24h — re-derived from the `lastTeamOnlineAt` the node-bot
+  already persists, so the choice costs no extra call), otherwise the oldest
+  `lastStartedAt`. The restore pass after a node-bot reconnect deliberately does not
+  touch that stamp; it continues a run rather than beginning one.
+
+The dashboard header counts the account's own running bots against the limit
+("15 servers · 2 of 4 running") off `GET /bots/limits`.
+
 ## Deployments
 
 Two environments on two machines:

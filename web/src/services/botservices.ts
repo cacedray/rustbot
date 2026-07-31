@@ -127,6 +127,26 @@ export const getFcmState = async (token: TOKEN): Promise<boolean> => {
   }
 };
 
+// What this account is allowed. maxRunningBots is per account (a tier can raise
+// it), so the dashboard asks rather than hardcoding the number it counts against.
+export interface BotLimits {
+  /** How many servers may be paired at all. */
+  maxBots: number;
+  /** How many of them may be running at the same time. */
+  maxRunningBots: number;
+}
+
+export const getBotLimits = async (token: TOKEN): Promise<BotLimits | null> => {
+  try {
+    const res = await authedFetch("/bots/limits", token, { method: "GET" });
+    if (!res.ok) return null;
+    return (await res.json()) as BotLimits;
+  } catch (err) {
+    console.error("Fetch bot limits failed:", err);
+    return null;
+  }
+};
+
 export const deleteBot = async (botId: string, token: TOKEN): Promise<boolean> => {
   try {
     const res = await authedFetch(`/bots/delete?botId=${enc(botId)}`, token, { method: "POST" });
