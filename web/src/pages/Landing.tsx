@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import DiscordMark from "../components/DiscordMark";
 import HeroMap from "./landing/HeroMap";
 import LiveDemos from "./landing/LiveDemos";
-import { HERO_GRID, HERO_TEAM } from "./landing/heroSnapshot";
 import { DISCORD_COMMUNITY_URL } from "../links";
 import "../landing.css";
 
@@ -26,40 +25,8 @@ import "../landing.css";
 //
 // Layout lives in landing.css (everything .lp-*, no overlap with App.css).
 
-// The hero's alert ticker. Wording is what the bot actually posts (see
-// node-bot's marker feed, PlayerTracker and the upkeep alerts), and every grid
-// cell it quotes is read back off the marker it belongs to, so the ticker and
-// the map can never disagree.
-type Alert = { kind: string; tone: string; text: string };
-
-const ALERTS: Alert[] = [
-    { kind: "HELI", tone: "heli", text: `Patrol Helicopter is in ${HERO_GRID.heli}.` },
-    { kind: "SHOP", tone: "shop", text: `New Vending Machine in ${HERO_GRID.shop}.` },
-    { kind: "RAID", tone: "raid", text: "Raid Alert: Main base: Wall down" },
-    { kind: "TEAM", tone: "team", text: `${HERO_TEAM[1].name} died in ${HERO_GRID.mira}.` },
-    { kind: "CARGO", tone: "cargo", text: `Cargo Ship is in ${HERO_GRID.cargo}.` },
-    { kind: "TRACK", tone: "team", text: "wickedlad joined the server." },
-    { kind: "UPKEEP", tone: "heli", text: "LOW UPKEEP comp - 38min left" },
-];
-
-const TICKER_MS = 3200;
-const TICKER_ROWS = 4;
-
 const Landing: React.FC = () => {
     const { isAuthenticated } = useAuth();
-    const [feed, setFeed] = useState<Alert[]>(ALERTS.slice(0, TICKER_ROWS));
-
-    // The ticker is the "it tells you first" claim, demonstrated rather than
-    // asserted. Newest on top, oldest falls off the bottom.
-    useEffect(() => {
-        let next = TICKER_ROWS;
-        const timer = setInterval(() => {
-            const incoming = ALERTS[next % ALERTS.length];
-            next += 1;
-            setFeed((rows) => [incoming, ...rows].slice(0, TICKER_ROWS));
-        }, TICKER_MS);
-        return () => clearInterval(timer);
-    }, []);
 
     return (
         <div className="lp">
@@ -71,8 +38,8 @@ const Landing: React.FC = () => {
                     </a>
                     <div className="hdr-divider" />
                     <nav className="lp-nav">
-                        <a href="#features">Features</a>
                         <a href="#live">Dashboard preview</a>
+                        <a href="#features">Features</a>
                         <a href="#setup">Setup</a>
                         <a
                             className="discord"
@@ -164,24 +131,22 @@ const Landing: React.FC = () => {
                         </div>
                     </div>
                 </div>
-
-                <aside className="lp-ticker">
-                    <div className="lp-ticker-head">
-                        <span>Team chat · live</span>
-                        <span className="lp-eyebrow">
-                            <i className="lp-dot live" />
-                        </span>
-                    </div>
-                    {feed.map((a, i) => (
-                        <div className={`lp-ticker-row ${a.tone}`} key={`${a.kind}-${i}-${a.text}`}>
-                            <span className="lp-ticker-kind">{a.kind}</span>
-                            <span className="lp-ticker-text">{a.text}</span>
-                        </div>
-                    ))}
-                </aside>
             </section>
 
-            <section className="lp-section" id="features">
+            <section className="lp-section" id="live">
+                <div className="lp-wrap">
+                    <div className="lp-head">
+                        <h2>Dashboard Preview</h2>
+                        <p>
+                            The actual dashboard panels, filled with demo data. Try the controls
+                            yourself.
+                        </p>
+                    </div>
+                    <LiveDemos />
+                </div>
+            </section>
+
+            <section className="lp-section alt" id="features">
                 <div className="lp-wrap">
                     <div className="lp-head">
                         <h2>Everything Rust+ leaves you to do yourself.</h2>
@@ -338,19 +303,6 @@ const Landing: React.FC = () => {
                             </div>
                         </article>
                     </div>
-                </div>
-            </section>
-
-            <section className="lp-section alt" id="live">
-                <div className="lp-wrap">
-                    <div className="lp-head">
-                        <h2>Dashboard Preview</h2>
-                        <p>
-                            The actual dashboard panels, filled with demo data. Try the controls
-                            yourself.
-                        </p>
-                    </div>
-                    <LiveDemos />
                 </div>
             </section>
 
