@@ -71,7 +71,7 @@ const Landing: React.FC = () => {
                     <div className="hdr-divider" />
                     <nav className="lp-nav">
                         <a href="#features">Features</a>
-                        <a href="#live">Live view</a>
+                        <a href="#live">Dashboard preview</a>
                         <a href="#setup">Setup</a>
                         <a href={DISCORD_COMMUNITY_URL} target="_blank" rel="noopener noreferrer">
                             Discord
@@ -337,11 +337,10 @@ const Landing: React.FC = () => {
             <section className="lp-section alt" id="live">
                 <div className="lp-wrap">
                     <div className="lp-head">
-                        <h2>Not screenshots. The actual dashboard.</h2>
+                        <h2>Dashboard Preview</h2>
                         <p>
-                            Every panel below is the live view's own markup with its real
-                            controls, filled with a demo snapshot. What you see here is exactly
-                            what you operate.
+                            The actual dashboard panels, filled with demo data. Try the controls
+                            yourself.
                         </p>
                     </div>
                     <LiveDemos />
