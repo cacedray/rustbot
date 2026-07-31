@@ -538,7 +538,7 @@ const DEMOS: Demo[] = [
       <>
         Tracked groups collapse to whoever is online, the rest are one +N away. ONLINE trims
         the whole panel to who matters right now, the card expands to the full roster, and the
-        X untracks, exactly like it does in the app.
+        X untracks.
       </>
     ),
     panel: <TrackedDemo />,
