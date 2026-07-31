@@ -163,6 +163,20 @@
 
 .lp-nav a:hover { color: var(--text-primary); }
 
+/* The one nav item that leaves the site, wearing what it wears in the app bar
+   (.hdr-link.discord, App.css): blurple and the mark, so the destination reads
+   before the word does. Same baseline nudge, for the same reason: the glyph is
+   wider than it is tall, so optical centring needs the extra pixel. */
+.lp-nav a.discord {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--discord-text);
+}
+
+.lp-nav a.discord:hover { color: var(--discord-text-hover); }
+.lp-nav a.discord svg { display: block; margin-top: 1px; }
+
 .lp-bar-spacer { flex: 1; }
 
 .lp-bar-actions {

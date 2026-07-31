@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import DiscordMark from "../components/DiscordMark";
 import HeroMap from "./landing/HeroMap";
 import LiveDemos from "./landing/LiveDemos";
 import { HERO_GRID, HERO_TEAM } from "./landing/heroSnapshot";
@@ -73,8 +74,14 @@ const Landing: React.FC = () => {
                         <a href="#features">Features</a>
                         <a href="#live">Dashboard preview</a>
                         <a href="#setup">Setup</a>
-                        <a href={DISCORD_COMMUNITY_URL} target="_blank" rel="noopener noreferrer">
-                            Discord
+                        <a
+                            className="discord"
+                            href={DISCORD_COMMUNITY_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            <DiscordMark size={14} />
+                            <span>Discord</span>
                         </a>
                     </nav>
                     <div className="lp-bar-spacer" />
