@@ -977,21 +977,6 @@
   text-wrap: pretty;
 }
 
-.lp-demo-hint {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ok);
-  letter-spacing: 0.04em;
-  padding-top: 4px;
-}
-
-.lp-demo-src {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-muted);
-  letter-spacing: 0.04em;
-}
-
 .lp-demo-panel { min-width: 0; display: flex; justify-content: center; }
 .lp-demo-panel .panel { flex: 1; max-width: 560px; min-width: 0; }
 

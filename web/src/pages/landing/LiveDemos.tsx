@@ -508,12 +508,13 @@ const UpkeepDemo: React.FC = () => (
 
 // ---- The section body ----------------------------------------------------
 
+// No source path and no "live demo, flip anything" hint any more: which file a
+// panel is built from is an internal detail, and the section head already tells
+// the visitor to try the controls.
 interface Demo {
   tag: string;
   title: string;
   body: React.ReactNode;
-  hint?: string;
-  src: string;
   panel: React.ReactNode;
 }
 
@@ -528,8 +529,6 @@ const DEMOS: Demo[] = [
         sits.
       </>
     ),
-    hint: "↳ live demo, flip anything",
-    src: "components/dashboard/SmartSwitches.tsx",
     panel: <SwitchesDemo />,
   },
   {
@@ -542,8 +541,6 @@ const DEMOS: Demo[] = [
         X untracks, exactly like it does in the app.
       </>
     ),
-    hint: "↳ live demo, filter and expand",
-    src: "components/dashboard/TrackedTeams.tsx",
     panel: <TrackedDemo />,
   },
   {
@@ -558,8 +555,6 @@ const DEMOS: Demo[] = [
         answers with the same strings the real one uses.
       </>
     ),
-    hint: "↳ live demo, send a command",
-    src: "components/dashboard/CommandLog.tsx",
     panel: <ChatDemo />,
   },
   {
@@ -572,7 +567,6 @@ const DEMOS: Demo[] = [
         instead.
       </>
     ),
-    src: "components/dashboard/TeamRoster.tsx",
     panel: <TeamDemo />,
   },
   {
@@ -584,7 +578,6 @@ const DEMOS: Demo[] = [
         at 3am still tells you what you missed and how long ago it happened.
       </>
     ),
-    src: "components/dashboard/EventStatus.tsx",
     panel: <EventsDemo />,
   },
   {
@@ -596,7 +589,6 @@ const DEMOS: Demo[] = [
         and the bot shouts in team chat before anything starts decaying.
       </>
     ),
-    src: "components/dashboard/TcUpkeep.tsx",
     panel: <UpkeepDemo />,
   },
 ];
@@ -604,13 +596,11 @@ const DEMOS: Demo[] = [
 const LiveDemos: React.FC = () => (
   <div className="lp-demos">
     {DEMOS.map((d, i) => (
-      <div className={`lp-demo${i % 2 === 1 ? " flip" : ""}`} key={d.src}>
+      <div className={`lp-demo${i % 2 === 1 ? " flip" : ""}`} key={d.tag}>
         <div className="lp-demo-copy">
           <div className="lp-card-tag">{d.tag}</div>
           <h3>{d.title}</h3>
           <p>{d.body}</p>
-          {d.hint && <span className="lp-demo-hint">{d.hint}</span>}
-          <span className="lp-demo-src">{d.src}</span>
         </div>
         <div className="lp-demo-panel">{d.panel}</div>
       </div>
