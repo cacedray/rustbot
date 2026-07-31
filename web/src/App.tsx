@@ -1,6 +1,7 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import Login from './pages/Login';
+import Landing from './pages/Landing';
 import Dashboard from './pages/Dashboard';
 import Docs from './pages/Docs';
 import AdminLayout from './pages/admin/AdminLayout';
@@ -28,17 +29,12 @@ const App: React.FC = () => {
       <ErrorBoundary>
       <Router>
         <Routes>
-          {/* "/" bounces to /login, and /login sends an already-signed-in
-              visitor on to /dashboard.
-
-              The landing page is DELIBERATELY NOT ROUTED. pages/Landing.tsx and
-              everything under pages/landing/ are finished enough to look done
-              and not finished enough to ship, so the code stays in the tree
-              (still typechecked by `tsc -b`, so it cannot rot) while nothing
-              reaches it. Nothing imports it, so the bundler drops it and
-              landing.css along with it — there is no hidden URL that serves it.
-              Restoring it is this one route. */}
-          <Route path="/" element={<Navigate to="/login" replace />} />
+          {/* "/" is the public front door (the only page a stranger can
+              reach); it hands off to /login, and /login sends an
+              already-signed-in visitor on to /dashboard. Shipped 2026-07-31
+              with the live-view showcase redesign, after a long stretch of
+              deliberately not being routed. */}
+          <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
           <Route
             path="/dashboard"

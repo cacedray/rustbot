@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import HeroMap from "./landing/HeroMap";
+import LiveDemos from "./landing/LiveDemos";
 import { HERO_GRID, HERO_TEAM } from "./landing/heroSnapshot";
 import "../landing.css";
 
@@ -46,38 +47,6 @@ const ALERTS: Alert[] = [
 const TICKER_MS = 3200;
 const TICKER_ROWS = 4;
 
-// Every in-game command, grouped the way the docs page groups them. Showing
-// all 38 is the point: the command set IS the product's depth, and a list of
-// three examples undersells it.
-const COMMAND_GROUPS: { title: string; cmds: string[] }[] = [
-    {
-        title: "Server & events",
-        cmds: ["!pop", "!time", "!wipe", "!heli", "!cargo", "!small", "!large", "!help"],
-    },
-    {
-        title: "Shops",
-        cmds: ["!price", "!find", "!compete", "!watch", "!unwatch", "!watchlist"],
-    },
-    {
-        title: "Devices & upkeep",
-        cmds: [
-            "!add", "!t", "!toggleh", "!devices", "!remove", "!newgroup",
-            "!gadd", "!gremove", "!gdelete", "!groups", "!upkeep",
-        ],
-    },
-    {
-        title: "Tracking",
-        cmds: [
-            "!track", "!tracki", "!untrack", "!tracklist", "!online",
-            "!tgnew", "!tgadd", "!tgremove", "!tgdelete", "!tgroups",
-        ],
-    },
-    {
-        title: "Team & Discord",
-        cmds: ["!promote", "!teamtimes", "!discord"],
-    },
-];
-
 const Landing: React.FC = () => {
     const { isAuthenticated } = useAuth();
     const [feed, setFeed] = useState<Alert[]>(ALERTS.slice(0, TICKER_ROWS));
@@ -105,7 +74,7 @@ const Landing: React.FC = () => {
                     <div className="hdr-divider" />
                     <nav className="lp-nav">
                         <a href="#features">Features</a>
-                        <a href="#commands">Commands</a>
+                        <a href="#live">Live view</a>
                         <a href="#setup">Setup</a>
                         <a href={DISCORD_COMMUNITY_URL} target="_blank" rel="noopener noreferrer">
                             Discord
@@ -168,8 +137,8 @@ const Landing: React.FC = () => {
                             >
                                 Get a beta invite
                             </a>
-                            <a className="lp-btn" href="#features">
-                                See what it does
+                            <a className="lp-btn" href="#live">
+                                See the live view
                             </a>
                         </div>
                         <div className="lp-legend">
@@ -208,25 +177,6 @@ const Landing: React.FC = () => {
                     ))}
                 </aside>
             </section>
-
-            <div className="lp-stats">
-                <div className="lp-stat">
-                    <b>38</b>
-                    <span>Chat commands</span>
-                </div>
-                <div className="lp-stat">
-                    <b>1.5s</b>
-                    <span>Map refresh</span>
-                </div>
-                <div className="lp-stat">
-                    <b>2-way</b>
-                    <span>Discord bridge</span>
-                </div>
-                <div className="lp-stat">
-                    <b>~60s</b>
-                    <span>Setup time</span>
-                </div>
-            </div>
 
             <section className="lp-section" id="features">
                 <div className="lp-wrap">
@@ -279,7 +229,7 @@ const Landing: React.FC = () => {
                             <div className="lp-proof">
                                 <div className="lp-row">
                                     <span className="lp-status" />
-                                    <span style={{ fontWeight: 600 }}>Group F5</span>
+                                    <span style={{ fontWeight: 600 }}>Group S16</span>
                                     <span className="lp-grow" />
                                     <span className="lp-row-meta" style={{ color: "var(--ok)" }}>
                                         4 / 6
@@ -388,32 +338,21 @@ const Landing: React.FC = () => {
                 </div>
             </section>
 
-            <section className="lp-section alt" id="commands">
+            <section className="lp-section alt" id="live">
                 <div className="lp-wrap">
                     <div className="lp-head">
-                        <h2>38 commands. No cheat sheet needed.</h2>
+                        <h2>Not screenshots. The actual dashboard.</h2>
                         <p>
-                            Everything is a <code style={{ fontFamily: "var(--font-mono)" }}>!word</code>{" "}
-                            in team chat, and <code style={{ fontFamily: "var(--font-mono)" }}>!help</code>{" "}
-                            lists the lot. Multi-word names go in quotes.
+                            Every panel below is the live view's own markup with its real
+                            controls, filled with a demo snapshot. What you see here is exactly
+                            what you operate.
                         </p>
                     </div>
-                    <div className="lp-cmds">
-                        {COMMAND_GROUPS.map((g) => (
-                            <div className="lp-cmdgroup" key={g.title}>
-                                <h3>{g.title}</h3>
-                                <div className="lp-cmdlist">
-                                    {g.cmds.map((c) => (
-                                        <code key={c}>{c}</code>
-                                    ))}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
+                    <LiveDemos />
                 </div>
             </section>
 
-            <section className="lp-section">
+            <section className="lp-section" id="bots">
                 <div className="lp-wrap">
                     <div className="lp-head">
                         <h2>Every server you've paired, in one list.</h2>
@@ -438,7 +377,7 @@ const Landing: React.FC = () => {
                             </thead>
                             <tbody>
                                 <tr className="running">
-                                    <td className="lp-server">EU Main 5x</td>
+                                    <td className="lp-server">Rustafied.com - EU Long III</td>
                                     <td>
                                         <span className="lp-runstate ok">
                                             <i className="lp-status" />

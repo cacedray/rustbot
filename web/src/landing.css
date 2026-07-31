@@ -939,6 +939,64 @@
   .lp-stat:nth-child(-n + 2) { border-bottom: 1px solid var(--border); }
 }
 
+/* ---------- Live-view showcase (#live) ----------
+   Alternating copy/panel rows; each panel is the dashboard's own markup
+   (lv-* classes from App.css) running on a local demo snapshot. */
+
+.lp-demos { display: flex; flex-direction: column; gap: clamp(30px, 4.5vw, 56px); }
+
+.lp-demo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(22px, 4vw, 56px);
+  align-items: center;
+}
+
+.lp-demo.flip .lp-demo-copy { order: 2; }
+
+.lp-demo-copy { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+
+.lp-demo-copy h3 {
+  font-size: clamp(18px, 2.1vw, 23px);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.lp-demo-copy p {
+  font-size: var(--fs-md);
+  line-height: 1.65;
+  color: var(--text-secondary);
+  max-width: 46ch;
+  text-wrap: pretty;
+}
+
+.lp-demo-hint {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ok);
+  letter-spacing: 0.04em;
+  padding-top: 4px;
+}
+
+.lp-demo-src {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.lp-demo-panel { min-width: 0; display: flex; justify-content: center; }
+.lp-demo-panel .panel { flex: 1; max-width: 560px; min-width: 0; }
+
+.lp p a { color: var(--accent-hover); }
+.lp p a:hover { color: var(--accent); }
+
+@media (max-width: 900px) {
+  .lp-demo { grid-template-columns: 1fr; align-items: stretch; }
+  .lp-demo.flip .lp-demo-copy { order: 0; }
+  .lp-demo-panel .panel { max-width: none; }
+}
+
 @media (max-width: 720px) {
   .lp-card.wide,
   .lp-card.half,
