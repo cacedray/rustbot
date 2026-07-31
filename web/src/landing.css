@@ -334,6 +334,14 @@
 
 .lp-legend i.round { border-radius: 50%; }
 .lp-legend i.diamond { width: 7px; height: 7px; transform: rotate(45deg); }
+/* Wells and god rocks carry no label on the hero, so the legend is the only
+   thing that names them. Same shapes as the map marks (.mm-well, .mm-rock). */
+.lp-legend i.drop { border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
+.lp-legend i.pentagon {
+  width: 9px;
+  height: 9px;
+  clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%);
+}
 
 /* Alert ticker: the "it tells you first" claim, demonstrated. */
 .lp-ticker {

@@ -4,6 +4,9 @@
 
 const NAMES: Record<string, string> = {
   airfield_display_name: "Airfield",
+  // Not a *_display_name token, so the prettifier had nothing to split on and
+  // drew it as "Apartmentcomplex".
+  apartmentcomplex: "Apartment Complex",
   bandit_camp: "Bandit Camp",
   dome_monument_name: "The Dome",
   excavator: "Giant Excavator",

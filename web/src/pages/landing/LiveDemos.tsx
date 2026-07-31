@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { HERO_GRID, HERO_META, HERO_SEED, HERO_TEAM_GRID, HERO_WIPE_DAYS } from "./heroSnapshot";
 
 // The "#live" showcase: six dashboard panels rendered with the live view's own
 // markup and classes (lv-* in App.css), running on a local demo snapshot.
@@ -17,13 +18,17 @@ type DemoTrackedPlayer = { id: string; name: string; on: boolean; last: string }
 
 type DemoChatRow = { t: string; who: string; bot: boolean; msg: string };
 
+// The demo team is the hero's team, so the demo server is the hero's server:
+// every grid cell, the seed and the map size are read off the hero snapshot
+// rather than typed, which is what stops the two halves of the page from
+// describing two different maps.
 const SEED_CHAT: DemoChatRow[] = [
   { t: "18:02", who: "jonte", bot: false, msg: "!pop" },
   { t: "18:02", who: "BOT", bot: true, msg: "Currently 187 out of 250 playing." },
   { t: "18:04", who: "kez", bot: false, msg: "!heli" },
-  { t: "18:04", who: "BOT", bot: true, msg: "Patrol Helicopter is in T11." },
+  { t: "18:04", who: "BOT", bot: true, msg: `Patrol Helicopter is in ${HERO_GRID.heli}.` },
   { t: "18:07", who: "mira", bot: false, msg: '!find "sulfur"' },
-  { t: "18:07", who: "BOT", bot: true, msg: "Sulfur: 20 Scrap in D7" },
+  { t: "18:07", who: "BOT", bot: true, msg: `Sulfur: 20 Scrap in ${HERO_GRID.findShop}` },
   { t: "18:09", who: "sil", bot: false, msg: "anyone got meds?" },
 ];
 
@@ -32,9 +37,9 @@ const SEED_CHAT: DemoChatRow[] = [
 const DEMO_REPLIES: Record<string, string> = {
   "!pop": "Currently 187 out of 250 playing.",
   "!time": "In-game time 19:24. Dusk in 21m.",
-  "!wipe": "Wipe was 4 days ago (map 4250, seed 2085918973).",
-  "!heli": "Patrol Helicopter is in T11.",
-  "!cargo": "Cargo Ship is in Z12.",
+  "!wipe": `Wipe was ${HERO_WIPE_DAYS} days ago (map ${HERO_META.mapSize}, seed ${HERO_SEED}).`,
+  "!heli": `Patrol Helicopter is in ${HERO_GRID.heli}.`,
+  "!cargo": `Cargo Ship is in ${HERO_GRID.cargo}.`,
   "!upkeep": "main 41h · farm 9h · comp LOW 38m",
   "!online": "4 of 6 tracked online: benzo, dex, kruger, wickedlad.",
   "!devices": "6 devices: base (3), sam site, heater, neon sign.",
@@ -148,7 +153,9 @@ const TrackedDemo: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [onlineOnly, setOnlineOnly] = useState(false);
   const [group, setGroup] = useState<{ name: string; members: DemoTrackedMember[] } | null>({
-    name: "S16",
+    // The group pinned on the hero map, so the panel and the marker are the
+    // same six players (four of them online, as the marker's label says).
+    name: HERO_GRID.group,
     members: [
       { name: "benzo", on: true },
       { name: "dex", on: true },
@@ -368,24 +375,24 @@ const TeamDemo: React.FC = () => (
         <span className="lv-team-name">
           jonte<span className="lv-tag leader"> LEADER</span>
         </span>
-        <span className="lv-team-pos">K12</span>
+        <span className="lv-team-pos">{HERO_TEAM_GRID.jonte}</span>
       </div>
       <div className="lv-team-row">
         <span className="lv-dot ok" />
         <span className="lv-team-name">kez</span>
-        <span className="lv-team-pos">K13</span>
+        <span className="lv-team-pos">{HERO_TEAM_GRID.kez}</span>
       </div>
       <div className="lv-team-row">
         <span className="lv-dot dead" />
         <span className="lv-team-name">mira</span>
-        <span className="lv-team-pos">K12</span>
+        <span className="lv-team-pos">{HERO_TEAM_GRID.mira}</span>
       </div>
       <div className="lv-team-row">
         <span className="lv-dot ok" />
         <span className="lv-team-name">
           sil<span className="lv-tag afk"> AFK</span>
         </span>
-        <span className="lv-team-pos">L12</span>
+        <span className="lv-team-pos">{HERO_TEAM_GRID.sil}</span>
       </div>
       <div className="lv-team-row offline">
         <span className="lv-dot off" />
@@ -406,7 +413,7 @@ const EventsDemo: React.FC = () => (
         <span className="lv-ev-bar" />
         <div className="lv-ev-body">
           <div className="lv-ev-title">Patrol Helicopter</div>
-          <div className="lv-ev-detail">on map · T11</div>
+          <div className="lv-ev-detail">on map · {HERO_GRID.heli}</div>
         </div>
         <span className="lv-ev-time">LIVE</span>
       </div>
@@ -414,7 +421,7 @@ const EventsDemo: React.FC = () => (
         <span className="lv-ev-bar" />
         <div className="lv-ev-body">
           <div className="lv-ev-title">Cargo Ship</div>
-          <div className="lv-ev-detail">on map · Z12</div>
+          <div className="lv-ev-detail">on map · {HERO_GRID.cargo}</div>
         </div>
         <span className="lv-ev-time">LIVE</span>
       </div>

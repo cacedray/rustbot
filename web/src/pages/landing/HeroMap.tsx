@@ -8,9 +8,11 @@ import {
 } from "../../utils/monumentNames";
 import {
   HERO_CARGO,
+  HERO_FEATURES,
   HERO_GRID,
   HERO_GROUP,
   HERO_HELI,
+  HERO_IMAGE_PX,
   HERO_META,
   HERO_TEAM,
   HERO_VENDYS,
@@ -18,9 +20,10 @@ import {
 
 // The hero map: the live dashboard's map view, frozen.
 //
-// It draws the same layers in the same order (monuments under shops under
-// events under teammates), through the same worldToImage geometry and the same
-// .mm-* marker classes from App.css. The differences are deliberate and small:
+// It draws the same layers in the same order (monuments under map features
+// under shops under events under teammates), through the same worldToImage
+// geometry and the same .mm-* marker classes from App.css. The differences are
+// deliberate and small:
 //
 //   * No pan, no zoom, no wheel handler. The hero is a picture, and a map that
 //     ate the scroll wheel would trap anyone reading the page.
@@ -33,10 +36,12 @@ import {
 
 const pct = (v: number, of: number) => `${(v / of) * 100}%`;
 
-// The live map stacks shops within 22 screen px of each other. The hero
-// renders the 1800px map at roughly 0.6x, so the same rule in image space is
-// about 36px, which is what collapses the Outpost machines into one dot.
-const CLUSTER_IMAGE_PX = 36;
+// The live map stacks shops within 22 screen px of each other. The hero renders
+// the map render at roughly a fifth of its pixel size, so the same rule in
+// image space is about 2% of the image width, which is what collapses a mall's
+// machines into one counted dot. Written as a ratio, not a constant, because
+// the map render's resolution is the server's and changes with the map size.
+const CLUSTER_IMAGE_PX = HERO_META.imageWidth * 0.02;
 
 const HeroGrid: React.FC = () => {
   const { mapSize, oceanMargin, imageWidth, imageHeight } = HERO_META;
@@ -101,6 +106,25 @@ const HeroMap: React.FC = () => {
         });
       });
 
+    // Water wells and god rocks, above the monument names and below anything
+    // live.
+    //
+    // The one place the hero departs from the live map: rocks draw unlabelled.
+    // On the dashboard they carry their size (LARGE / MEDIUM / TINY) and sit
+    // behind a toggle you turn on when you are hunting a build spot. Here they
+    // are always on and there are thirty of them, so the sizes stopped reading
+    // as information and started reading as words scattered over the render.
+    // The mark still says "god rock"; the legend names it.
+    HERO_FEATURES.forEach((f, i) => {
+      const rock = f.kind === "godrock";
+      out.push({
+        key: `${f.kind}-${i}`,
+        kind: rock ? "rock" : "well",
+        label: rock ? undefined : f.label,
+        ...place(f),
+      });
+    });
+
     // Shops, greedily stacked in image space the way the live map stacks them
     // in screen space.
     const pts = HERO_VENDYS.map((v) => ({ id: v.id, ...place(v) }));
@@ -147,8 +171,8 @@ const HeroMap: React.FC = () => {
       <img
         src="/hero-map.jpg"
         alt=""
-        width={HERO_META.imageWidth}
-        height={HERO_META.imageHeight}
+        width={HERO_IMAGE_PX}
+        height={HERO_IMAGE_PX}
         draggable={false}
       />
       <HeroGrid />
