@@ -92,9 +92,10 @@ public class User {
         return fcmListening == null ? defaultWhenUnset : fcmListening;
     }
 
-    // How many bots this account may have RUNNING AT THE SAME TIME. It may own
-    // more than that (app.max-bots-per-user is the ownership cap); this is how
-    // many of them can be switched on together, because a running bot is what
+    // How many bots this account may have RUNNING AT THE SAME TIME. It may own as
+    // many as it likes (pairing is uncapped by default, see
+    // app.max-bots-per-user); this is how many of them can be switched on
+    // together, because a running bot is what
     // actually costs a Rust+ websocket, a 1.5s team poll and one of the game
     // server's five connection slots per source IP.
     //

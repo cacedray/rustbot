@@ -59,19 +59,22 @@ public class RustPlusService {
     private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
 
     /**
-     * Ceiling on bots per user. Nothing capped this before, and a bot is not
-     * cheap: each one is a Rust+ websocket, a 1.5s team poll, a share of the
-     * hosting process, and one of the game server's <b>five</b> connection slots
-     * per source IP.
+     * Optional ceiling on how many bots an account may OWN. <b>Off by default
+     * (0 or less = unlimited).</b>
      *
-     * <p>Five, measured 2026-07-29 against a real server rather than the "~20"
-     * this javadoc asserted for months (see
-     * {@code RustPlusBot.MAX_CONNECTIONS_PER_IP}). Every bot on this host egresses
-     * from one IP, so five bots fill a game server for ALL users of the platform
-     * and the sixth is refused at the websocket upgrade. One account creating bots
-     * in a loop does not degrade the others, it locks them out.
+     * <p>It was 10 for five days, added 2026-07-26 when nothing capped anything
+     * and owning was the only lever there was. The thing it was defending is the
+     * game server's <b>five</b> connection slots per source IP (measured
+     * 2026-07-29, see {@code RustPlusBot.MAX_CONNECTIONS_PER_IP}) which every bot
+     * on this host shares. But a bot that is not running holds no websocket, no
+     * poll and no slot: it is a Mongo document. Once
+     * {@code app.max-running-bots-per-user} started capping the half that
+     * actually spends those slots, this one was rationing storage.
+     *
+     * <p>Kept as a switch rather than deleted: if one account ever does create
+     * documents in a loop, setting MAX_BOTS_PER_USER is a restart, not a release.
      */
-    @Value("${app.max-bots-per-user:10}")
+    @Value("${app.max-bots-per-user:0}")
     private int maxBotsPerUser;
 
     /**
@@ -125,6 +128,9 @@ public class RustPlusService {
      * hitting the cap would break the bots a user already has.
      */
     private boolean atBotLimit(String ownerId) {
+        // Unlimited is the default, and it short-circuits before the count query:
+        // pair as many servers as you like, then choose which four run.
+        if (maxBotsPerUser <= 0) return false;
         long owned = botRepository.countByOwnerId(ownerId);
         if (owned < maxBotsPerUser) return false;
         log.warn("bot creation refused for owner {}: at the {}-bot limit", ownerId, maxBotsPerUser);
@@ -724,13 +730,18 @@ public class RustPlusService {
      * them may run at once. The dashboard header counts its own running bots and
      * needs the second number to show "2 of 4 running"; it is per account rather
      * than global, so it cannot be a constant in the frontend.
+     *
+     * <p>{@code maxBots} is null when pairing is unlimited, which is the default.
+     * A HashMap rather than Map.of for exactly that reason: Map.of throws on a
+     * null value, so the "no limit" case cannot be expressed with it.
      */
     public ResponseEntity<?> getLimits(Authentication authentication) {
         UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
         User user = userRepository.findById(usrDetails.usrId()).orElse(null);
-        return ResponseEntity.ok(Map.of(
-                "maxBots", maxBotsPerUser,
-                "maxRunningBots", runningLimitFor(user)));
+        Map<String, Object> limits = new HashMap<>();
+        limits.put("maxBots", maxBotsPerUser > 0 ? maxBotsPerUser : null);
+        limits.put("maxRunningBots", runningLimitFor(user));
+        return ResponseEntity.ok(limits);
     }
 
     public ResponseEntity<?> getAll(Authentication authentication) {

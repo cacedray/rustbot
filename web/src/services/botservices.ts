@@ -130,8 +130,8 @@ export const getFcmState = async (token: TOKEN): Promise<boolean> => {
 // What this account is allowed. maxRunningBots is per account (a tier can raise
 // it), so the dashboard asks rather than hardcoding the number it counts against.
 export interface BotLimits {
-  /** How many servers may be paired at all. */
-  maxBots: number;
+  /** How many servers may be paired at all. null = no limit, which is the default. */
+  maxBots: number | null;
   /** How many of them may be running at the same time. */
   maxRunningBots: number;
 }
