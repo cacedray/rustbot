@@ -110,20 +110,15 @@ const Landing: React.FC = () => {
 
                 <div className="lp-wrap">
                     <div className="lp-hero-body">
-                        <span className="lp-eyebrow">
-                            <i className="lp-dot live" />
-                            Live · {HERO_TEAM.length} teammates · heli in {HERO_GRID.heli}
-                        </span>
                         <h1>
-                            Stop checking
+                            Your whole server
                             <br />
-                            your phone.
+                            in one dashboard.
                         </h1>
                         <p className="lp-lead">
-                            Rustbot lives in your team chat and answers the questions you
-                            currently alt-tab for. Shop prices, heli, cargo, upkeep, who just
-                            logged on. The live map runs in a browser tab, and raid alarms
-                            reach you either way.
+                            See teammates, events and vending machines on a live map. Flip
+                            switches individually or as groups straight from the browser. Track
+                            players and see when they were last online.
                         </p>
                         <div className="lp-hero-actions">
                             <a
@@ -135,7 +130,7 @@ const Landing: React.FC = () => {
                                 Get a beta invite
                             </a>
                             <a className="lp-btn" href="#live">
-                                See the live view
+                                Preview the dashboard
                             </a>
                         </div>
                         <div className="lp-legend">
