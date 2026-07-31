@@ -2,7 +2,7 @@ import React from "react";
 
 // The Discord wordmark's face, as an inline SVG. Drawn in `currentColor` so the
 // surface it sits on decides the colour: brand blurple in the header link and on
-// the dashboard's "Add to Discord" button, whatever the label uses elsewhere.
+// the dashboard's invite button, whatever the label uses elsewhere.
 //
 // A square viewport with the wide 127x96 viewBox is deliberate: the default
 // xMidYMid keeps the aspect ratio, so `size` is the width the icon occupies in a

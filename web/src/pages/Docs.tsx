@@ -334,8 +334,9 @@ const Docs = () => {
           <h2>Discord</h2>
           <ol className="docs-steps">
             <li>
-              <strong>Invite the bot</strong> with “Add to Discord” in the
-              dashboard header.
+              <strong>Invite the bot</strong> with “Add bot to your Discord” on
+              the dashboard. That is the one that puts Rustbot in your own
+              Discord; the Discord link in the top bar joins ours.
             </li>
             <li>
               <strong>Bind a channel.</strong> Type{" "}

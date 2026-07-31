@@ -79,10 +79,15 @@ const Dashboard = () => {
             className='ghost-btn'
             type='button'
             onClick={openDiscordInvite}
-            title='Add the Discord bot to your server'
+            title='Puts Rustbot in a Discord server you run, so team chat mirrors there and !commands work from it. Not the Discord link in the bar, which joins ours.'
           >
             <DiscordMark />
-            <span>Add to Discord</span>
+            {/* "Add to Discord" read as "join a Discord" to anyone who had not
+                already worked out that this is an OAuth invite — and the bar now
+                has a link that really does mean that. Naming the bot and whose
+                Discord it lands in is the whole fix. Deliberately not "your
+                server": in this UI a server is a RUST server, everywhere else. */}
+            <span>Add bot to your Discord</span>
           </button>
         }
       />
