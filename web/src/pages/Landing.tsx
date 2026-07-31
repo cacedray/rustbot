@@ -155,13 +155,9 @@ const Landing: React.FC = () => {
                                 <i className="round" />
                                 Shops
                             </span>
-                            <span style={{ color: "#7fd4ff" }}>
-                                <i className="drop" />
-                                Wells
-                            </span>
                             <span style={{ color: "#ece7dd" }}>
                                 <i className="pentagon" />
-                                God rocks
+                                Rocks
                             </span>
                         </div>
                     </div>

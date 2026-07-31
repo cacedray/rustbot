@@ -334,9 +334,8 @@
 
 .lp-legend i.round { border-radius: 50%; }
 .lp-legend i.diamond { width: 7px; height: 7px; transform: rotate(45deg); }
-/* Wells and god rocks carry no label on the hero, so the legend is the only
-   thing that names them. Same shapes as the map marks (.mm-well, .mm-rock). */
-.lp-legend i.drop { border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
+/* Same pentagon as the map mark (.mm-rock), so the swatch and the thing it
+   names are the same shape. */
 .lp-legend i.pentagon {
   width: 9px;
   height: 9px;

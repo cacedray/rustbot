@@ -8,12 +8,12 @@ import {
 } from "../../utils/monumentNames";
 import {
   HERO_CARGO,
-  HERO_FEATURES,
   HERO_GRID,
   HERO_GROUP,
   HERO_HELI,
   HERO_IMAGE_PX,
   HERO_META,
+  HERO_ROCKS,
   HERO_TEAM,
   HERO_VENDYS,
 } from "./heroSnapshot";
@@ -106,23 +106,12 @@ const HeroMap: React.FC = () => {
         });
       });
 
-    // Water wells and god rocks, above the monument names and below anything
-    // live.
-    //
-    // The one place the hero departs from the live map: rocks draw unlabelled.
-    // On the dashboard they carry their size (LARGE / MEDIUM / TINY) and sit
-    // behind a toggle you turn on when you are hunting a build spot. Here they
-    // are always on and there are thirty of them, so the sizes stopped reading
-    // as information and started reading as words scattered over the render.
-    // The mark still says "god rock"; the legend names it.
-    HERO_FEATURES.forEach((f, i) => {
-      const rock = f.kind === "godrock";
-      out.push({
-        key: `${f.kind}-${i}`,
-        kind: rock ? "rock" : "well",
-        label: rock ? undefined : f.label,
-        ...place(f),
-      });
+    // God rocks, above the monument names and below anything live. The live map
+    // shortens these to the size alone (LARGE / MEDIUM / TINY) because the
+    // toggle above it already says God rocks; the hero has no toggle, so the
+    // name is written out in full.
+    HERO_ROCKS.forEach((f, i) => {
+      out.push({ key: `rock-${i}`, kind: "rock", label: f.label, ...place(f) });
     });
 
     // Shops, greedily stacked in image space the way the live map stacks them

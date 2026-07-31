@@ -12,10 +12,9 @@ import { gridRef } from "../../utils/mapMath";
 // Where the numbers come from: this is a REAL pull off Rustafied.com - EU Long
 // - Large, taken 2026-07-31 through the same endpoints the dashboard calls
 // (mapMeta, the marker feed's shops, and the RustMaps feature list behind the
-// wells/god-rocks toggles). Geometry, monuments, 291 vending machines,
-// 8 water wells and 34 god rocks are that server's, unedited beyond
-// rounding to whole world units. public/hero-map.jpg is the same wipe's map
-// render, downscaled.
+// wells/god-rocks toggles). Geometry, monuments, 291 vending machines and
+// 34 god rocks are that server's, unedited beyond rounding to whole world
+// units. public/hero-map.jpg is the same wipe's map render, downscaled.
 //
 // What is NOT real, and why:
 //   * The team, the tracked group and the patrol helicopter. Positions of real
@@ -24,6 +23,10 @@ import { gridRef } from "../../utils/mapMath";
 //   * Shop names are dropped. Nothing on the hero renders them, and a player
 //     writes whatever they like on a vending machine.
 // The cargo ship is where it actually was at pull time.
+//
+// The pull also carried eight water wells. They are not here: wells and rocks
+// are separate toggles on the live map for a reason, and both at once was more
+// than one still frame carries.
 //
 // Nothing here moves. A patrol heli over the forest and a cargo ship out in the
 // north-east water are both ordinary sights, and a still frame cannot put
@@ -150,19 +153,7 @@ export const HERO_VENDYS: DashboardVendy[] = SHOP_POINTS.map(([x, y], i) => ({
   outOfStock: false,
 }));
 
-const WELL_POINTS: [number, number][] = [
-  [1348, 2124],
-  [553, 3246],
-  [378, 1538],
-  [3570, 2158],
-  [612, 2395],
-  [2201, 1701],
-  [1054, 1249],
-  [1019, 2836],
-];
-
-// [label, x, y] — the label carries the size, which is the part the live map
-// keeps ("Large God Rock" renders as LARGE).
+// [label, x, y] — the label is the RustMaps name, drawn in full.
 const ROCK_POINTS: [string, number, number][] = [
   ["Medium God Rock", 3133, 3233],
   ["Tiny God Rock", 3024, 4063],
@@ -200,10 +191,12 @@ const ROCK_POINTS: [string, number, number][] = [
   ["Tiny God Rock", 2050, 1091],
 ];
 
-export const HERO_FEATURES: RustmapsMonument[] = [
-  ...WELL_POINTS.map(([x, y]) => ({ kind: "waterwell" as const, label: "Water Well", x, y })),
-  ...ROCK_POINTS.map(([label, x, y]) => ({ kind: "godrock" as const, label, x, y })),
-];
+export const HERO_ROCKS: RustmapsMonument[] = ROCK_POINTS.map(([label, x, y]) => ({
+  kind: "godrock" as const,
+  label,
+  x,
+  y,
+}));
 
 export interface HeroTeamMember {
   name: string;
@@ -212,14 +205,19 @@ export interface HeroTeamMember {
   alive: boolean;
 }
 
-// Four invented teammates around an invented base, out in the forest east of
-// the Dome. mira is dead, which is what puts the skull on her label and the
+// Four invented teammates around an invented base, out in the forest north of
+// Launch Site. mira is dead, which is what puts the skull on her label and the
 // death line in the ticker.
+//
+// The patch was picked for clearance, not scenery: every position is on land
+// and each one is ~300 world units clear of the nearest rock, monument and
+// shop, because those three carry labels and the team's four names are the one
+// thing on the hero that has to stay readable.
 export const HERO_TEAM: HeroTeamMember[] = [
-  { name: "jonte", x: 2318, y: 2508, alive: true },
-  { name: "mira", x: 2536, y: 2434, alive: false },
-  { name: "kez", x: 2229, y: 2331, alive: true },
-  { name: "sil", x: 2470, y: 2646, alive: true },
+  { name: "jonte", x: 2705, y: 1920, alive: true },
+  { name: "mira", x: 2837, y: 1864, alive: false },
+  { name: "kez", x: 2743, y: 1759, alive: true },
+  { name: "sil", x: 2825, y: 2018, alive: true },
 ];
 
 export const HERO_HELI = { x: 3150, y: 2450 };
