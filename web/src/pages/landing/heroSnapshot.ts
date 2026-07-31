@@ -12,8 +12,8 @@ import { gridRef } from "../../utils/mapMath";
 // Where the numbers come from: this is a REAL pull off Rustafied.com - EU Long
 // - Large, taken 2026-07-31 through the same endpoints the dashboard calls
 // (mapMeta, the marker feed's shops, and the RustMaps feature list behind the
-// wells/god-rocks toggles). Geometry, monuments, 291 vending machines and
-// 34 god rocks are that server's, unedited beyond rounding to whole world
+// wells/god-rocks toggles). Geometry, monuments, 291 vending machines and the
+// 5 large god rocks are that server's, unedited beyond rounding to whole world
 // units. public/hero-map.jpg is the same wipe's map render, downscaled.
 //
 // What is NOT real, and why:
@@ -154,41 +154,16 @@ export const HERO_VENDYS: DashboardVendy[] = SHOP_POINTS.map(([x, y], i) => ({
 }));
 
 // [label, x, y] — the label is the RustMaps name, drawn in full.
+// [label, x, y] — the LARGE god rocks only. The pull carried 34 of them, but
+// the tiny and medium ones are the ones you walk past; the large ones are the
+// ones people build in, and thirty marks on a still frame was a rash rather
+// than a map.
 const ROCK_POINTS: [string, number, number][] = [
-  ["Medium God Rock", 3133, 3233],
-  ["Tiny God Rock", 3024, 4063],
-  ["Medium God Rock", 511, 3047],
   ["Large God Rock", 2114, 1527],
   ["Large God Rock", 2611, 2384],
-  ["Tiny God Rock", 3946, 2894],
-  ["Tiny God Rock", 3184, 2037],
   ["Large God Rock", 2224, 3470],
-  ["Tiny God Rock", 2131, 3223],
-  ["Medium God Rock", 2764, 2514],
-  ["Tiny God Rock", 518, 2066],
-  ["Tiny God Rock", 2062, 2434],
-  ["Tiny God Rock", 2688, 2306],
-  ["Medium God Rock", 2908, 2443],
-  ["Tiny God Rock", 1098, 514],
-  ["Tiny God Rock", 2087, 2562],
-  ["Tiny God Rock", 2404, 1621],
   ["Large God Rock", 1186, 1137],
-  ["Tiny God Rock", 1135, 1223],
-  ["Tiny God Rock", 3965, 3001],
-  ["Medium God Rock", 456, 1546],
-  ["Tiny God Rock", 761, 1134],
-  ["Tiny God Rock", 4084, 1166],
   ["Large God Rock", 1969, 1120],
-  ["Tiny God Rock", 3116, 926],
-  ["Tiny God Rock", 4097, 1379],
-  ["Tiny God Rock", 3394, 1293],
-  ["Tiny God Rock", 1895, 985],
-  ["Tiny God Rock", 4152, 1281],
-  ["Tiny God Rock", 4096, 1651],
-  ["Tiny God Rock", 3510, 1157],
-  ["Tiny God Rock", 1704, 764],
-  ["Tiny God Rock", 3560, 1037],
-  ["Tiny God Rock", 2050, 1091],
 ];
 
 export const HERO_ROCKS: RustmapsMonument[] = ROCK_POINTS.map(([label, x, y]) => ({
