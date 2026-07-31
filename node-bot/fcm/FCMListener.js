@@ -1,8 +1,15 @@
 const PushReceiverClient = require("@liamcottle/push-receiver/src/client");
 const { makeLog } = require("../util/log.js");
 const { classifyPushAge } = require("./stalePush.js");
+const { installMcsProbe, watchClient } = require("./mcsProbe.js");
 
 const log = makeLog("fcm");
+
+// Diagnostic for the ~28-min "push DISCONNECTED" cycle (see mcsProbe.js). Inert
+// unless FCM_MCS_PROBE is set, and it must be installed HERE, at module load:
+// it patches Client.prototype._onMessage, and the constructor binds that method
+// as an own property, so a client built before this line would never see it.
+installMcsProbe(PushReceiverClient);
 
 class FCMListener {
 	constructor(botmanager) {
@@ -23,6 +30,10 @@ class FCMListener {
 		client.rpmConnects = 0;
 		// Kept so a dead client can be rebuilt without a round-trip to the backend.
 		client.rpmCreds = { androidId, securityToken };
+
+		// Adds its OWN connect/disconnect listeners; the handlers below are left
+		// exactly as they were. No-op unless the probe is enabled.
+		watchClient(client, userId);
 
 		client.on("connect", () => {
 			client.rpmLive = true;
