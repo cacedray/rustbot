@@ -845,6 +845,20 @@
    The multi-page panel (pages/admin/): a fixed 210px rail of section buttons
    with live metas on the right, and the screens in a column beside it. */
 
+/* While the admin panel is open (class set by AdminLayout), the viewport
+   scrollbar is hidden — wheel/keyboard/touch scrolling all keep working.
+   Without this, Windows' classic scrollbar eats ~17px of layout on the tall
+   screens only, so every sidebar click between a tall and a short section
+   shifted the entire shell sideways. */
+html.admin-no-scrollbar {
+  scrollbar-width: none;
+}
+
+html.admin-no-scrollbar::-webkit-scrollbar,
+html.admin-no-scrollbar body::-webkit-scrollbar {
+  display: none;
+}
+
 .admin-shell {
   flex-direction: row;
   gap: 0;

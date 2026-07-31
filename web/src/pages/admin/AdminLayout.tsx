@@ -87,6 +87,17 @@ const AdminShell = () => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
+  // Hide the VIEWPORT scrollbar while the admin panel is open (scrolling keeps
+  // working). On Windows the classic scrollbar occupies ~17px of layout, so the
+  // tall screens (Overview, Bots) shifted the whole shell left relative to the
+  // short ones — a jump on every sidebar click. The scrollbar belongs to the
+  // document, not any element this component renders, so it has to be a class
+  // toggled on <html>; scoping it here keeps the rest of the site untouched.
+  useEffect(() => {
+    document.documentElement.classList.add("admin-no-scrollbar");
+    return () => document.documentElement.classList.remove("admin-no-scrollbar");
+  }, []);
+
   const section = useMemo(() => {
     const hit = SECTION_LABELS.find(([prefix]) => pathname.startsWith(prefix));
     if (pathname.startsWith("/admin/bots/")) return "bots / detail";
