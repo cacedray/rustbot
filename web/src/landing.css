@@ -980,6 +980,14 @@
 .lp-demo-panel { min-width: 0; display: flex; justify-content: center; }
 .lp-demo-panel .panel { flex: 1; max-width: 560px; min-width: 0; }
 
+/* The command log demo is a fixed pane, not a growing one.
+   On the dashboard .lv-chat-rows only CAPS the height, which is right there:
+   the log arrives long and the cap is all it ever needs. Here it starts at
+   seven lines, so the first few sent commands resized the panel and nudged the
+   whole row of the section before scrolling finally took over. Pinned to the
+   height it would have capped at, so message one scrolls and nothing moves. */
+.lp-demo-panel .lv-chat-rows { height: 280px; }
+
 .lp p a { color: var(--accent-hover); }
 .lp p a:hover { color: var(--accent); }
 

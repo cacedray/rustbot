@@ -582,10 +582,10 @@ const DEMOS: Demo[] = [
   },
   {
     tag: "Upkeep",
-    title: "Cupboards that report in",
+    title: "TC and storage",
     body: (
       <>
-        Time left, stock and how full the box actually is. The time goes amber under an hour,
+        Time left, stock and how full the TC actually is. The time goes orange under an hour,
         and the bot shouts in team chat before anything starts decaying.
       </>
     ),
