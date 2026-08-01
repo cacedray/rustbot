@@ -367,6 +367,10 @@ services:
     environment:
       NODE_OPTIONS: --max-old-space-size=128
       COMMUNITY_DISCORD_TOKEN: ${COMMUNITY_DISCORD_TOKEN:-}
+      # Gates this process /console read, which holds the Discord usernames and
+      # ids of beta requesters and every staff approve/deny. Same key the other
+      # two node processes gate theirs with.
+      BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
       COMMUNITY_GUILD_ID: ${COMMUNITY_GUILD_ID:-}
       COMMUNITY_PORT: "2278"
       # Mints invite codes and reads /system/health as the service account.

@@ -4,6 +4,11 @@ require("dotenv").config();
 const express = require("express");
 const { Client, GatewayIntentBits, Partials } = require("discord.js");
 const consoleBuffer = require("../../util/consoleBuffer.js");
+const {
+	requireControlKey,
+	matches: matchesControlKey,
+	HEADER: CONTROL_HEADER,
+} = require("../../util/controlKey.js");
 const { makeLog } = require("../../util/log.js");
 const { BackendClient } = require("./backendClient.js");
 const { StatusPresence } = require("./presence.js");
@@ -98,10 +103,13 @@ if (!TOKEN) {
 	});
 }
 
+// Throws when unset, which is the intent: the /console read below must never
+// quietly be open to whatever can reach the port.
+const controlKey = requireControlKey();
+
 const app = express();
 
-// Liveness only, matching the /healthz contract the other services use. No auth
-// gate because there is nothing behind it: this process has no control surface.
+// Liveness stays open, matching the /healthz contract the other services use.
 app.get("/healthz", (req, res) => {
 	res.json({
 		ok: true,
@@ -110,6 +118,19 @@ app.get("/healthz", (req, res) => {
 		ready: !!(client && client.isReady && client.isReady()),
 		betaAccess: betaReady,
 	});
+});
+
+// Everything past /healthz needs the control key. The comment that used to sit
+// above said "no auth gate because there is nothing behind it: this process has
+// no control surface" — true of control, and /console is a READ surface. Both
+// sibling processes gate the identical endpoint, and util/controlKey.js states
+// the project's own threat model: the ports are not published, but inside the
+// compose network is not a security boundary. The buffer holds the Discord
+// usernames and ids of beta requesters and every staff approval or denial.
+app.use((req, res, next) => {
+	if (matchesControlKey(req.get(CONTROL_HEADER), controlKey)) return next();
+	log.warn(`rejected unauthenticated ${req.method} ${req.originalUrl} from ${req.ip}`);
+	res.status(401).json({ error: "control key required" });
 });
 
 app.get("/console", (req, res) => {

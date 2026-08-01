@@ -3093,6 +3093,11 @@ class RustPlusBot {
 	// rather than the whole dashboard set, so watching a bot's admin page costs
 	// the device scan but not the getTime/getInfo cadence a live-map viewer pays.
 	maybeRefreshDeviceState(now = Date.now()) {
+		// A latched bot is refused every request by the game server, so polling on
+		// a viewer's behalf spends tokens that can only come back as errors — and
+		// keeps the socket busy enough to look alive. The half-hour re-probe is
+		// the only thing allowed to talk to a broken pairing.
+		if (this.pairingBroken) return;
 		if (
 			this.stopped ||
 			!this.rustplus ||

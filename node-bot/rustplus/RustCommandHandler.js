@@ -192,6 +192,14 @@ class RustCommandHandler {
 				);
 			}
 		}
+		// An echo is the bot's OWN output coming back off the server, or a line
+		// it relayed from Discord — both already handled at their source. Running
+		// it as a command means attacker-chosen text can make the bot execute
+		// something nobody typed: get the bot to say a string beginning with "!"
+		// (a shop item name in a !price answer, a tracked player's name) and the
+		// echo of that answer is dispatched as a command. The bot's own output is
+		// never a command source.
+		if (echo) return;
 		this.dispatch(commandMessage, sender);
 	}
 

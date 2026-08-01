@@ -86,10 +86,19 @@ class DiscordBot {
 		});
 	}
 
+	// Commands that are the BRIDGE's own, not the game's. They are handled by
+	// botCommands.execute and have nothing to run in game, so forwarding them to
+	// the connector only put their arguments — including the one-time pairing
+	// token — into another tenant's chat transcript.
+	static BRIDGE_ONLY = new Set(["!pair", "!pairaccount", "!bind", "!switch", "!test"]);
+
 	listenToMessages() {
 		this.client.on("messageCreate", (message) => {
-			log.info("Message received:", message.content);
 			if (message.author.bot) return; // ignore our own + other bots
+			// Message CONTENT is deliberately not logged: `!pair <token>` is a
+			// live one-time credential, and this ran at info level on every
+			// message in every bound channel.
+			log.debug(`message in ${message.channelId} from ${message.author.id}`);
 
 			// Plain chat (no leading "!") → relay into the bound bot's team chat so
 			// Discord users can talk to the in-game team. No-op on unbound channels.
@@ -103,11 +112,20 @@ class DiscordBot {
 				return;
 			}
 
-			log.info("Processing command:", message.content);
 			const args = message.content.slice(1).trim().split(/ +/);
+			const verb = `!${(args[0] || "").toLowerCase()}`;
+			log.info(`processing ${verb} in ${message.channelId}`);
 
 			// Discord admin commands (pair / bind / switch / test)
 			this.botCommands.execute(args, message);
+
+			// Bridge-only commands stop here. `!pair <token>` used to be forwarded
+			// as well, so a one-time pairing token was written verbatim into the
+			// chat transcript of whichever bot happened to be bound to that
+			// channel — visible to that bot's owner in the admin panel and
+			// streamed live to their dashboard, which is not necessarily the
+			// person who typed it.
+			if (DiscordBot.BRIDGE_ONLY.has(verb)) return;
 
 			// In-game commands (!pop, !heli, !track, !toggle, ...) run against the
 			// bot bound to this channel; no-ops if the channel isn't bound.
@@ -178,7 +196,13 @@ class DiscordBot {
 		this.client.channels
 			.fetch(channelId)
 			.then((channel) => {
-				channel.send(message);
+				// Nothing that arrives from outside may ping a guild. This channel
+				// carries in-game team chat and Smart Alarm titles, and an alarm
+				// title comes from FCM — set in the Rust+ app by whoever paired the
+				// alarm — so "@everyone" as an alarm name would mention a whole
+				// Discord every time a raid alert fired. Team chat is the same
+				// surface: any player in the team types into it.
+				channel.send({ content: message, allowedMentions: { parse: [] } });
 			})
 			.catch((err) => {
 				log.info("Error sending message to bound channel:", err);
