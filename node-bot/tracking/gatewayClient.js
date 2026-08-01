@@ -6,7 +6,11 @@
 
 const TIMEOUT_MS = 10000;
 
-function createGatewayClient(baseUrl, fetchImpl = fetch) {
+// `callerId` identifies this bot to the gateway (x-caller-id). The gateway's
+// budget is one bucket for the whole stack, so without it one bot spending
+// interactive lookups starves every other bot's roster poll and there is no way
+// to tell whose traffic it was.
+function createGatewayClient(baseUrl, fetchImpl = fetch, callerId = "") {
 	async function request(method, path, { params, body } = {}) {
 		let url;
 		try {
@@ -22,9 +26,12 @@ function createGatewayClient(baseUrl, fetchImpl = fetch) {
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 		try {
+			const headers = {};
+			if (body) headers["Content-Type"] = "application/json";
+			if (callerId) headers["x-caller-id"] = String(callerId);
 			const res = await fetchImpl(url, {
 				method,
-				headers: body ? { "Content-Type": "application/json" } : undefined,
+				headers: Object.keys(headers).length ? headers : undefined,
 				body: body ? JSON.stringify(body) : undefined,
 				signal: controller.signal,
 			});

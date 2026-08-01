@@ -28,31 +28,49 @@ class GatewayError extends Error {
 	}
 }
 
-function createPipeline({ bmClient, limiter, breaker, cache, ledger }) {
+function createPipeline({ bmClient, limiter, breaker, cache, ledger, callerQuota = null }) {
 	const inflight = new Map();
 
 	// -> resolves with the upstream BM JSON body; throws GatewayError with the
 	// HTTP status + payload the gateway should answer with.
-	async function request({ family, cacheKey, ttlMs, priority, call }) {
+	//
+	// `notFoundTtlMs` overrides how long a 404 is remembered. It defaults to the
+	// family's positive TTL clamped to a minute, which is right for data that
+	// changes — but "there is no player with this id" does not change, and a
+	// caller feeding garbage ids is exactly the traffic worth absorbing.
+	async function request({ family, cacheKey, ttlMs, priority, call, caller, notFoundTtlMs }) {
 		const { value, source } = await withCache(cache, inflight, cacheKey, ttlMs, () =>
-			callUpstream({ family, priority, call }),
+			callUpstream({ family, priority, call, caller }),
 		);
 		if (source !== "upstream") ledger.recordCacheHit(family);
 		if (value === NOTFOUND) {
 			// withCache just stored the sentinel at the positive TTL — re-stamp
-			// it at the shorter negative TTL, then answer the same 404 a fresh
-			// upstream miss would produce.
-			if (source === "upstream") cache.set(cacheKey, NOTFOUND, Math.min(ttlMs, NOTFOUND_TTL_MS));
+			// it at the negative TTL, then answer the same 404 a fresh upstream
+			// miss would produce.
+			if (source === "upstream") {
+				cache.set(cacheKey, NOTFOUND, notFoundTtlMs || Math.min(ttlMs, NOTFOUND_TTL_MS));
+			}
 			throw new GatewayError(404, { error: "notfound" });
 		}
 		return value;
 	}
 
-	async function callUpstream({ family, priority, call }) {
+	async function callUpstream({ family, priority, call, caller }) {
 		const gate = breaker.gate();
 		if (gate === "open") {
 			ledger.recordBlocked(family);
 			throw new GatewayError(503, breaker.blockedInfo());
+		}
+
+		// Charged here rather than at the route, so a caller pays only for the
+		// requests that really reach BattleMetrics. Before the limiter, so a
+		// flooding caller never occupies a place in the shared queue.
+		if (callerQuota && !callerQuota.take(caller)) {
+			ledger.recordError({ family, kind: "caller-quota", detail: `caller ${caller || "anonymous"}` });
+			throw new GatewayError(429, {
+				error: "caller-quota",
+				detail: "this caller's share of the BattleMetrics budget is spent",
+			});
 		}
 
 		try {

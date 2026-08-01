@@ -26,7 +26,12 @@ const TTL = {
 
 const NUMERIC_ID = /^\d{1,20}$/;
 
-function buildApp({ pipeline, limiter, breaker, cache, ledger, config }) {
+// How long "no such player" is remembered. Deliberately far longer than the
+// player family's 30s positive TTL: a 404 is a fact about an id, not a
+// snapshot of a player.
+const PLAYER_NOTFOUND_TTL_MS = 10 * 60 * 1000;
+
+function buildApp({ pipeline, limiter, breaker, cache, ledger, callerQuota, config }) {
 	const app = express();
 	// (No body parser: the only POST route, /v1/players/match, went with the
 	// search/match removal — every remaining route is a GET.)
@@ -41,6 +46,10 @@ function buildApp({ pipeline, limiter, breaker, cache, ledger, config }) {
 				console.log("[gateway] unexpected error:", err && err.stack ? err.stack : err);
 				return res.status(500).json({ error: "internal" });
 			});
+
+	// Who is asking. node-bot sends its botId; anything that does not identify
+	// itself shares one bucket (see lib/callerQuota.js).
+	const callerOf = (req) => req.get("x-caller-id") || "";
 
 	app.get("/health", (req, res) => res.json({ ok: true }));
 
@@ -59,6 +68,7 @@ function buildApp({ pipeline, limiter, breaker, cache, ledger, config }) {
 				queued: limiter.queuedCount(),
 			},
 			cache: { size: cache.size, hits: cache.hits, misses: cache.misses },
+			callers: callerQuota ? callerQuota.snapshot() : null,
 			...ledger.snapshot(),
 		});
 	});
@@ -76,6 +86,7 @@ function buildApp({ pipeline, limiter, breaker, cache, ledger, config }) {
 				cacheKey: `server-search:${q}:${pageSize}`,
 				ttlMs: TTL.serverSearch,
 				priority: "interactive",
+				caller: callerOf(req),
 				call: (bm) =>
 					bm.get("/servers", {
 						"filter[search]": q,
@@ -97,6 +108,7 @@ function buildApp({ pipeline, limiter, breaker, cache, ledger, config }) {
 				cacheKey: `server:${id}`,
 				ttlMs: TTL.server,
 				priority: "interactive",
+				caller: callerOf(req),
 				call: (bm) => bm.get(`/servers/${id}`),
 			}),
 		);
@@ -113,6 +125,7 @@ function buildApp({ pipeline, limiter, breaker, cache, ledger, config }) {
 				cacheKey: `roster:${id}`,
 				ttlMs: TTL.roster,
 				priority: "background",
+				caller: callerOf(req),
 				call: (bm) => bm.get(`/servers/${id}`, { include: "player" }),
 			}),
 		);
@@ -136,6 +149,12 @@ function buildApp({ pipeline, limiter, breaker, cache, ledger, config }) {
 				cacheKey: `player:${id}:${includeServer ? "server" : "plain"}`,
 				ttlMs: TTL.player,
 				priority: "interactive",
+				caller: callerOf(req),
+				// A player id that does not exist will still not exist in ten
+				// minutes, and a caller feeding garbage ids is the traffic this
+				// is here to absorb. The 30s positive TTL is about a player's
+				// live data, which is a different question.
+				notFoundTtlMs: PLAYER_NOTFOUND_TTL_MS,
 				call: (bm) => bm.get(`/players/${id}`, includeServer ? { include: "server" } : {}),
 			}),
 		);

@@ -9,6 +9,8 @@
 //   BM_BASE_URL     upstream base override — point it at the Vercel relay
 //                   (bm-edge-probe proxy) when the host IP can't reach BM
 //   BM_RELAY_KEY    sent as x-relay-key (matches the relay's RELAY_KEY env)
+//   BM_CALLER_RPM   per-caller share of the budget, uncached requests/min
+//                   (default 15) — one bot cannot starve the others
 //   PORT            listen port (default 3000; compose-internal only)
 
 const { Limiter } = require("./lib/limiter.js");
@@ -17,6 +19,7 @@ const { TtlCache } = require("./lib/ttlCache.js");
 const { Ledger } = require("./lib/ledger.js");
 const { createBmClient } = require("./lib/bmClient.js");
 const { createPipeline } = require("./lib/pipeline.js");
+const { CallerQuota, IDLE_EVICT_MS } = require("./lib/callerQuota.js");
 const { buildApp } = require("./server.js");
 
 const token = process.env.BATTLEMETRICS || "";
@@ -52,7 +55,14 @@ const bmClient = createBmClient({
 	relayKey: process.env.BM_RELAY_KEY || "",
 	version: require("./package.json").version,
 });
-const pipeline = createPipeline({ bmClient, limiter, breaker, cache, ledger });
+// One bot must not be able to spend the whole stack's budget: the limiter is
+// fair between request kinds and blind to which tenant is asking.
+const callerRpm = Number(process.env.BM_CALLER_RPM) || 15;
+const callerQuota = new CallerQuota({ ratePerMin: callerRpm, burst: callerRpm });
+const callerSweep = setInterval(() => callerQuota.sweep(), IDLE_EVICT_MS);
+callerSweep.unref();
+
+const pipeline = createPipeline({ bmClient, limiter, breaker, cache, ledger, callerQuota });
 
 const app = buildApp({
 	pipeline,
@@ -60,13 +70,15 @@ const app = buildApp({
 	breaker,
 	cache,
 	ledger,
+	callerQuota,
 	config: { maxRpm, burst, hasToken: !!token },
 });
 
 limiter.start();
 const server = app.listen(port, () => {
 	console.log(
-		`bm-gateway listening on ${port} — budget ${maxRpm}/min (burst ${burst})` +
+		`bm-gateway listening on ${port} — budget ${maxRpm}/min (burst ${burst}), ` +
+			`per-caller ${callerRpm}/min` +
 			(baseUrl ? `, upstream via ${baseUrl}` : "") +
 				(disabledReason ? `, upstream ${disabledReason.toUpperCase()}` : ""),
 	);

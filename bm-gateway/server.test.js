@@ -9,9 +9,10 @@ const { Breaker } = require("./lib/breaker.js");
 const { TtlCache } = require("./lib/ttlCache.js");
 const { Ledger } = require("./lib/ledger.js");
 const { createPipeline } = require("./lib/pipeline.js");
+const { CallerQuota } = require("./lib/callerQuota.js");
 const { buildApp } = require("./server.js");
 
-function makeStack({ disabledReason = null, bmResponder } = {}) {
+function makeStack({ disabledReason = null, bmResponder, callerRpm = 0 } = {}) {
 	const calls = [];
 	// GET-only: the sole POST route (/v1/players/match) was removed as an
 	// unused budget drain.
@@ -35,16 +36,20 @@ function makeStack({ disabledReason = null, bmResponder } = {}) {
 	const breaker = new Breaker({ disabledReason });
 	const cache = new TtlCache();
 	const ledger = new Ledger();
-	const pipeline = createPipeline({ bmClient, limiter, breaker, cache, ledger });
+	const callerQuota = callerRpm
+		? new CallerQuota({ ratePerMin: callerRpm, burst: callerRpm })
+		: null;
+	const pipeline = createPipeline({ bmClient, limiter, breaker, cache, ledger, callerQuota });
 	const app = buildApp({
 		pipeline,
 		limiter,
 		breaker,
 		cache,
 		ledger,
+		callerQuota,
 		config: { maxRpm: 6000, burst: 100, hasToken: true },
 	});
-	return { app, calls, breaker };
+	return { app, calls, breaker, callerQuota };
 }
 
 function listen(t, app) {
@@ -230,4 +235,59 @@ test("search scoping params reach the upstream call", async (t) => {
 	assert.equal(calls[0].params["filter[search]"], "Rusticated US 2x");
 	assert.equal(calls[0].params["filter[game]"], "rust");
 	assert.equal(calls[0].params["page[size]"], 10);
+});
+
+// One bot spending the shared budget on player lookups with ever-new ids used
+// to stall every other bot's roster poll until it timed out. The limiter is
+// fair between request kinds and blind to which tenant is asking.
+test("a flooding caller is cut off before it can starve the others", async (t) => {
+	const { app, calls } = makeStack({ callerRpm: 3 });
+	const base = await listen(t, app);
+
+	const flood = [];
+	for (let i = 0; i < 10; i++) {
+		flood.push(
+			await fetch(`${base}/v1/players/${1000 + i}`, { headers: { "x-caller-id": "greedy" } }),
+		);
+	}
+
+	assert.equal(flood.filter((r) => r.ok).length, 3);
+	assert.equal(flood.filter((r) => r.status === 429).length, 7);
+	assert.equal(calls.length, 3, "refused requests never reach BattleMetrics");
+
+	const bystander = await fetch(`${base}/v1/servers/99/roster`, {
+		headers: { "x-caller-id": "quiet" },
+	});
+	assert.equal(bystander.ok, true);
+});
+
+test("a cache hit costs the caller nothing", async (t) => {
+	const { app, calls } = makeStack({ callerRpm: 2 });
+	const base = await listen(t, app);
+	const headers = { "x-caller-id": "bot-a" };
+
+	for (let i = 0; i < 10; i++) {
+		const res = await fetch(`${base}/v1/servers/7/roster`, { headers });
+		assert.equal(res.ok, true, `request ${i} should be served from cache`);
+	}
+
+	assert.equal(calls.length, 1);
+});
+
+// A 404 is a fact about an id, not a snapshot of a player: remembering it for
+// only the 30s positive TTL meant a caller feeding garbage ids paid upstream
+// budget over and over for the same non-answer.
+test("no such player is remembered well past the positive TTL", async (t) => {
+	const { app, calls } = makeStack({
+		bmResponder: () => ({ ok: false, status: 404, ms: 3, path: "/players/1", bodyText: "", retryAfter: null }),
+	});
+	const base = await listen(t, app);
+
+	const first = await fetch(`${base}/v1/players/1`);
+	assert.equal(first.status, 404);
+	for (let i = 0; i < 5; i++) {
+		assert.equal((await fetch(`${base}/v1/players/1`)).status, 404);
+	}
+
+	assert.equal(calls.length, 1);
 });

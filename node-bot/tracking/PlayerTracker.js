@@ -56,7 +56,7 @@ class PlayerTracker {
 		this.rustbot = rustbot;
 		this.log = makeLog("tracker").child(rustbot.botId);
 		this.gatewayUrl = process.env.BM_GATEWAY_URL || "";
-		this.bm = bmClient || createGatewayClient(this.gatewayUrl);
+		this.bm = bmClient || createGatewayClient(this.gatewayUrl, fetch, rustbot.botId);
 		this.bmServerId = null; // resolved BM server id for this bot's server
 		this.serverResolved = false; // whether we've attempted resolution
 		this.nextResolveAt = 0; // earliest next in-poll resolution retry (epoch ms)
