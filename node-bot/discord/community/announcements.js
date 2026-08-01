@@ -70,6 +70,23 @@ const RELEASES = [
 			"**A real front page.** rustbot.ccdray.com now opens on a page that shows the product instead of the sign-in form.",
 		].join("\n"),
 	},
+	{
+		version: "v0.5.0",
+		// Nils' wording, kept verbatim, only the Discord formatting added. The
+		// heading is the idempotency key, so changing it would repost rather
+		// than edit.
+		body: [
+			"## Rustbot v0.5.0 is live",
+			"",
+			"**Improved FCM connection handler.**",
+			"",
+			"rustbot.ccdray.com had a single page. It now has nine, including a full command reference you can read without signing in:",
+			"",
+			"https://rustbot.ccdray.com/rust-plus-bot-commands",
+			"",
+			"There are also pages for shop prices, heli and cargo timers, upkeep alerts, player tracking and the live map.",
+		].join("\n"),
+	},
 ];
 
 /** The line both the post and the lookup agree on. */
