@@ -1344,6 +1344,18 @@ public class RustPlusService {
      * Discord bridge needs, since it has no bot registry of its own.
      */
     public ResponseEntity<String> addDiscordChannel(Authentication authentication, String botId, String discordChannelId) {
+        // SERVICE ACCOUNT ONLY. Binding decides where a team's raid alerts go and
+        // whose in-game chat a Discord channel is typed into, and this method
+        // actively DETACHES the channel from whoever held it — so as an
+        // authenticated-user endpoint it was a one-request cross-tenant steal:
+        // name any channel id, and its owner's binding is nulled in Mongo while
+        // yours takes over. Nothing here can verify the caller controls the
+        // channel; only node-bot's !bind can, because it has proof the command
+        // was typed in that channel by someone holding Manage Channels there
+        // (DiscordBotCommands.canBindHere). The web UI has never called this.
+        if (!isServiceAccount((UsrDetails) authentication.getPrincipal())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return botForServiceOrAccess(authentication, botId).map(bot -> {
             if (discordChannelId != null && !discordChannelId.isBlank()) {
                 // Heals legacy duplicates lazily: any bot still holding this

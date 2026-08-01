@@ -1,6 +1,7 @@
 package nrck.rustplusBackend.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -37,6 +38,13 @@ public class RustPlusBot {
     // Resolved on every Discord command once the bridge is its own process, and
     // cleared off other bots on each bind (see RustPlusService.addDiscordChannel).
     // Sparse: null for every bot nobody has bound, which is most of them.
+    //
+    // READ_ONLY, not @JsonIgnore: startBot() POSTs this whole object to the node,
+    // which needs the value — but it was also the ONLY binding field a client
+    // could set, so `POST /bots/new {"ip":…,"discordChannelId":"<someone else's
+    // channel>"}` bound a stranger's channel to your bot with no !bind and no
+    // permission check at all. Jackson now writes it out and refuses to read it in.
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     @Indexed(sparse = true)
     String discordChannelId;
     // !teamtimes chat toggle (teammate online/offline + AFK announcements) —
