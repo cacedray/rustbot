@@ -207,8 +207,11 @@ function recordStanza(client, message) {
 
 	if (tag === HEARTBEAT_PING) {
 		if (!state.firstPingAt) state.firstPingAt = Date.now();
+		// Says nothing about whether it gets answered: mcsHeartbeat.js owns the ack
+		// and logs its own line right after this one. Until 2026-08-01 this line
+		// asserted "the library does NOT ack this", which the fix made false.
 		log.warn(
-			`HeartbeatPing received (user ${user}) at +${since} - the library does NOT ack this ` +
+			`HeartbeatPing received (user ${user}) at +${since} ` +
 				`(stream_id=${pick(object, "stream_id", "streamId") ?? "?"} ` +
 				`last_stream_id_received=${pick(object, "last_stream_id_received", "lastStreamIdReceived") ?? "?"})`,
 		);
