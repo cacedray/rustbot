@@ -131,7 +131,15 @@ public class SessionService {
                 update,
                 FindAndModifyOptions.options().returnNew(true),
                 User.class);
-        user.setTokenVersion(updated == null ? user.tokenVersionOrZero() + 1 : updated.tokenVersionOrZero());
+        if (updated == null) {
+            // The document is gone, or the write did not land. Faking the
+            // increment on the in-memory copy made revokeSessions log success,
+            // publish the revocation event and answer 200 with NOTHING written:
+            // the tokens it claimed to kill stayed valid.
+            log.warn("token-version bump for {} wrote nothing (document missing?)", user.getUsername());
+            throw new IllegalStateException("could not revoke sessions for " + user.getUsername());
+        }
+        user.setTokenVersion(updated.tokenVersionOrZero());
     }
 
     private void setUserField(User user, String field, Object value) {

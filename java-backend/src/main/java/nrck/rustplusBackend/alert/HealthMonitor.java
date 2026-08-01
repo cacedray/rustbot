@@ -77,6 +77,14 @@ public class HealthMonitor {
     @Value("${bm-gateway.url:}")
     private String bmGatewayUrl;
 
+    // The gateway refuses every route but /health without this. Missing it here
+    // did not fail loudly: the sweep caught the 401, raised
+    // bm-gateway.unreachable forever, and — much worse — never reached the parse
+    // below, so bm-gateway.breaker-open could never fire again. That is the
+    // CRITICAL alert built to catch the 2026-06 BattleMetrics block repeating.
+    @Value("${bm-gateway.key:}")
+    private String bmGatewayKey;
+
     @Value("${alert.monitor.enabled:true}")
     private boolean enabled = true;
 
@@ -336,11 +344,22 @@ public class HealthMonitor {
         }
     }
 
+    /** GET /stats, carrying the gateway key when one is configured. */
+    private String statsBody() {
+        if (bmGatewayKey == null || bmGatewayKey.isBlank()) {
+            return restTemplate.getForObject(bmGatewayUrl + "/stats", String.class);
+        }
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        headers.set("x-gateway-key", bmGatewayKey);
+        return restTemplate.exchange(bmGatewayUrl + "/stats", org.springframework.http.HttpMethod.GET,
+                new org.springframework.http.HttpEntity<>(headers), String.class).getBody();
+    }
+
     /** @return true when BM egress is usable, or not configured on this stack. */
     private boolean checkGateway() {
         if (bmGatewayUrl == null || bmGatewayUrl.isBlank()) return true;
         try {
-            String body = restTemplate.getForObject(bmGatewayUrl + "/stats", String.class);
+            String body = statsBody();
             JsonNode stats = mapper.readTree(body == null ? "{}" : body);
             resolve("bm-gateway.unreachable");
 

@@ -30,12 +30,28 @@ class SessionServiceTest {
     private ApplicationEventPublisher eventPublisher;
     private MongoTemplate mongoTemplate;
     private SessionService service;
+    private User lastUser;
 
     @BeforeEach
     void setUp() {
         userRepository = mock(UserRepository.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
         mongoTemplate = mock(MongoTemplate.class);
+        // Stub findAndModify for real. Leaving it unstubbed meant it returned
+        // null, so every assertion below was verifying the "document is gone"
+        // FALLBACK rather than the $inc -- they would have passed with the Mongo
+        // write deleted outright. The stub applies the update the way the
+        // database would and hands back the new document, which is what
+        // returnNew(true) promises.
+        when(mongoTemplate.findAndModify(any(Query.class), any(Update.class),
+                any(FindAndModifyOptions.class), eq(User.class))).thenAnswer(call -> {
+            Update update = call.getArgument(1);
+            User stored = lastUser;
+            if (stored == null) return null;
+            stored.setTokenVersion(stored.tokenVersionOrZero() + 1);
+            if (update.toString().contains("enabled")) stored.setEnabled(false);
+            return stored;
+        });
         service = new SessionService(userRepository, eventPublisher, mongoTemplate);
     }
 
@@ -44,6 +60,7 @@ class SessionServiceTest {
         user.setId("id-" + username);
         user.setUsername(username);
         when(userRepository.findByUsername(username)).thenReturn(Optional.of(user));
+        lastUser = user;
         return user;
     }
 
@@ -160,6 +177,20 @@ class SessionServiceTest {
         assertTrue(written.contains("enabled"), written);
         assertFalse(written.contains("tokenVersion"), written);
         verify(userRepository, never()).save(any());
+    }
+
+    /**
+     * A revoke that wrote nothing used to log success, publish the revocation
+     * event and answer 200, while every token it claimed to kill stayed valid.
+     */
+    @Test
+    void aRevokeThatWritesNothingIsNotReportedAsSuccess() {
+        user("nils");
+        when(mongoTemplate.findAndModify(any(Query.class), any(Update.class),
+                any(FindAndModifyOptions.class), eq(User.class))).thenReturn(null);
+
+        assertThrows(IllegalStateException.class, () -> service.revokeSessions("nils"));
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test

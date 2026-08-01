@@ -101,11 +101,17 @@ public class AccountDeletionService {
                     // failure defeated the design. Deletion is idempotent: the
                     // bots and shares already removed stay removed, and a retry
                     // finishes the job.
-                    log.error("aborting deletion of {}: credentials {} could not be deleted: {}",
+                    // Do NOT claim nothing was removed: the bots and the shares
+                    // above are already gone by this point. Saying otherwise sent
+                    // the user away believing their account was intact while four
+                    // of their bots had been purged and stopped.
+                    log.error("aborting deletion of {}: bots and shares are already removed, but credentials {} " +
+                                    "could not be deleted: {}",
                             username, user.getCredId(), e.getMessage());
                     return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                            .body("could not delete your stored Rust+ credentials - nothing else was removed, "
-                                    + "please try again");
+                            .body("Your bots and shared access were removed, but your stored Rust+ credentials "
+                                    + "could not be deleted, so the account itself is still here. Run the delete "
+                                    + "again to finish it.");
                 }
             }
 

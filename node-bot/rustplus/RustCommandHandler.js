@@ -14,11 +14,15 @@ const HIDDEN_FROM_HELP = new Set(["!adddevice", "!groupadd", "!togglegroup"]);
 // "!tracki 100002", ... once a second empties the allowance for the whole
 // platform, and every other bot's roster poll queues until it times out. Each
 // distinct id is a distinct cache key, so caching does not blunt it.
+// !tgnew is deliberately NOT here. It was, and it reaches nothing: it reads
+// serverInfo and teamInfo and places a group locally. Charging it spent a scarce
+// bucket on nothing and refused it with a message about player lookups that was
+// simply untrue. !wipe DOES belong here, whatever it looks like from the name:
+// it goes through PlayerTracker.wipe, which is a GET /v1/servers/{id}.
 const BM_COMMANDS = new Set([
 	"!track",
 	"!tracki",
 	"!online",
-	"!tgnew",
 	"!tgadd",
 	"!wipe",
 ]);
@@ -90,7 +94,28 @@ function chunkList(prefix, items, maxLen = 120) {
 }
 
 class RustCommandHandler {
-	constructor(rustplus, rustBot, botManager, now = Date.now) {
+	/**
+	 * One set of budgets for the LIFE OF THE BOT, not the life of a socket.
+	 *
+	 * The handler is rebuilt on every reconnect (it closes over the socket), so
+	 * budgets constructed in here reset every time the connection drops. That
+	 * defeated the entity budget completely: emptying the game server's token
+	 * bucket is what MAKES the server drop the socket, so the flood earned
+	 * itself a fresh allowance. RustPlusBot owns these and hands them back in.
+	 */
+	static newBudgets(now = Date.now) {
+		return {
+			bm: new TokenBucket({ ...BM_BUDGET, now }),
+			entity: new TokenBucket({ ...ENTITY_BUDGET, now }),
+			translateBurst: new TokenBucket({ ...TRANSLATE_BURST, now }),
+			translateDaily: new TokenBucket({ ...TRANSLATE_DAILY, now }),
+			// Not 0: with an injected clock that starts near zero, 0 reads as
+			// "just warned" and swallows the first notice, the one that matters.
+			lastThrottleNotice: -Infinity,
+		};
+	}
+
+	constructor(rustplus, rustBot, botManager, now = Date.now, budgets = null) {
 		this.rustBot = rustBot;
 		this.rustplus = rustplus;
 		this.botManager = botManager;
@@ -98,13 +123,7 @@ class RustCommandHandler {
 		// Per bot, not per sender: the sender's name is the only handle chat
 		// gives us and it is attacker-chosen, so a per-sender budget would be
 		// bypassed by typing under a second name.
-		this.bmBudget = new TokenBucket({ ...BM_BUDGET, now });
-		this.entityBudget = new TokenBucket({ ...ENTITY_BUDGET, now });
-		this.translateBurst = new TokenBucket({ ...TRANSLATE_BURST, now });
-		this.translateDaily = new TokenBucket({ ...TRANSLATE_DAILY, now });
-		// Not 0: with an injected clock that starts near zero, 0 reads as "just
-		// warned" and swallows the first notice, which is the one that matters.
-		this.lastThrottleNotice = -Infinity;
+		this.budgets = budgets || RustCommandHandler.newBudgets(now);
 	}
 
 	/**
@@ -114,25 +133,26 @@ class RustCommandHandler {
 	allow(baseCommand) {
 		let allowed = true;
 		let notice = null;
+		const budgets = this.budgets;
 		if (BM_COMMANDS.has(baseCommand)) {
-			allowed = this.bmBudget.take();
+			allowed = budgets.bm.take();
 			notice = "Slow down - player lookups are rate limited across all servers. Try again shortly.";
 		} else if (ENTITY_COMMANDS.has(baseCommand)) {
-			allowed = this.entityBudget.take();
+			allowed = budgets.entity.take();
 			notice = "Slow down - too many device reads. The game server throttles the bot for this.";
 		} else if (baseCommand === "!translate") {
 			// Burst FIRST, on purpose. Spending the daily allowance on requests
 			// that the burst limit was going to refuse anyway would let a flood
 			// kill translation for the team for a whole day without a single
 			// translation being served.
-			allowed = this.translateBurst.take() && this.translateDaily.take();
+			allowed = budgets.translateBurst.take() && budgets.translateDaily.take();
 			notice = "Translation is rate limited on this bot. Try again in a minute.";
 		}
 		if (allowed) return true;
 
 		const now = this._now();
-		if (now - this.lastThrottleNotice >= THROTTLE_NOTICE_MS) {
-			this.lastThrottleNotice = now;
+		if (now - budgets.lastThrottleNotice >= THROTTLE_NOTICE_MS) {
+			budgets.lastThrottleNotice = now;
 			this.rustBot.log.warn(`command budget empty, refusing ${baseCommand}`);
 			this.rustBot.sendTeamMessage(notice);
 		}

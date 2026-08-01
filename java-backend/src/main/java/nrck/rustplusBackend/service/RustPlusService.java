@@ -570,6 +570,13 @@ public class RustPlusService {
                     if (!user.getId().equals(bot.getOwnerId())) {
                         applyToBot(botId, new org.springframework.data.mongodb.core.query.Update().addToSet("allowedUsers", user.getId()));
                     }
+                    // The recipient's dashboard has to learn about it. This used
+                    // to ride the fleet-wide broadcast by accident; narrowing that
+                    // to the account that asked (so one client could not make the
+                    // server rebuild the list for everybody) removed the only push
+                    // these paths ever had, and a freshly shared bot simply did
+                    // not appear until the recipient reconnected.
+                    pushBotListTo(user.getUsername());
                     return ResponseEntity.ok("success");
                 }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build()))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
@@ -580,6 +587,7 @@ public class RustPlusService {
         return isBotOwner(auth, botId)
                 .map(bot -> userRepository.findByUsername(username).map(user -> {
                     applyToBot(botId, new org.springframework.data.mongodb.core.query.Update().pull("allowedUsers", user.getId()));
+                    pushBotListTo(user.getUsername());
                     return ResponseEntity.ok("success");
                 }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build()))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
@@ -899,9 +907,20 @@ public class RustPlusService {
             // is two fields rather than one - still two instead of the whole
             // document, which is what trackedPlayers and wipeState needed.
             if (addressableKey(deviceId)) {
-                applyToBot(botId, new org.springframework.data.mongodb.core.query.Update()
-                        .unset("devices." + deviceId)
-                        .set("deviceGroups", bot.getDeviceGroups()));
+                // $pull the dead id out of each group's member array instead of
+                // rewriting the whole deviceGroups map from a POJO read at the
+                // start of this request. The whole-map write was the very bug
+                // this conversion set out to kill: a teammate's !newgroup landing
+                // in between was silently discarded, and both callers were told
+                // "success".
+                org.springframework.data.mongodb.core.query.Update update =
+                        new org.springframework.data.mongodb.core.query.Update().unset("devices." + deviceId);
+                if (bot.getDeviceGroups() != null) {
+                    for (String group : bot.getDeviceGroups().keySet()) {
+                        if (addressableKey(group)) update.pull("deviceGroups." + group + ".devices", deviceId);
+                    }
+                }
+                applyToBot(botId, update);
             } else {
                 botRepository.save(bot);
             }
@@ -1321,6 +1340,18 @@ public class RustPlusService {
      * connected account; 50 sockets looping it was enough to saturate the
      * backend and node-bot together. Now it answers only the asker.
      */
+    /**
+     * Rebuild and push one account's bot list. Used wherever something changed
+     * for a SPECIFIC user rather than for everyone, so the change reaches them
+     * without a fleet-wide broadcast.
+     */
+    private void pushBotListTo(String username) {
+        if (username == null) return;
+        final List<String> runningBots = getRunning();
+        userRepository.findByUsername(username).ifPresent(user ->
+                rustPlusEventHandler.sendStatusUpdateToUser(username, buildBotDataForUser(user, runningBots)));
+    }
+
     @EventListener
     public void handleClientConnected(ClientConnectedEvent event) {
         String username = event.getUsername();

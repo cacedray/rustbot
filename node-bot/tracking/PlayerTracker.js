@@ -108,6 +108,19 @@ class PlayerTracker {
 			this._setBlock(res.body.kind || "blocked", until, res.body.detail || "blocked");
 			return null;
 		}
+		// 401 is OUR misconfiguration, not congestion: the gateway wants
+		// x-gateway-key and this process either has no BM_GATEWAY_KEY or has the
+		// wrong one. It used to fall into the silent branch below, so rotating
+		// the key on the gateway and not here killed tracking fleet-wide with
+		// nothing in the log and a "lookup failed, try again" for users.
+		if (res.status === 401 || res.status === 403) {
+			this._setBlock(
+				"gateway-auth",
+				Date.now() + GATEWAY_DOWN_BACKOFF_MS,
+				"bm-gateway rejected our key - set BM_GATEWAY_KEY on this process to the gateway's value",
+			);
+			return null;
+		}
 		// 404 (an answer about one resource), 504 budget congestion, 4xx/5xx —
 		// no local window; the gateway is reachable and owns any real backoff.
 		return null;

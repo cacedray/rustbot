@@ -32,7 +32,7 @@
 #
 # Secrets come from a sibling .env exactly as on the home server:
 #   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD, BOT_CONTROL_KEY,
-#   DISCORD_TOKEN, BATTLEMETRICS,
+#   DISCORD_TOKEN, BATTLEMETRICS, BM_GATEWAY_KEY,
 #   MONGO_ROOT_USER, MONGO_ROOT_PASSWORD, MONGO_APP_USER, MONGO_APP_PASSWORD
 
 x-logging: &default-logging
@@ -43,13 +43,23 @@ x-logging: &default-logging
 
 services:
   mongodb:
-    # Pinned to a patch version, not the floating major. `mongo:7` moves
-    # whenever upstream publishes, so a `docker compose pull` during a
-    # release — which is tag-pinned for every other service — could take the
-    # DATABASE to a new minor as a side effect, on a box with no swap and a
-    # backup restore path nobody wants to exercise unplanned. Bump this
-    # deliberately, as its own change.
-    image: mongo:7.0.14
+    # NOT pinned, deliberately, and this is the second-best answer.
+    #
+    # `mongo:7` floats, so a `docker compose pull` during a release (which is
+    # tag-pinned for every other service) can take the DATABASE to a new patch
+    # as a side effect. That is a real risk and it is still open.
+    #
+    # The naive fix is worse. Pinning to a version picked from memory is a
+    # DOWNGRADE: this was briefly `mongo:7.0.14` while dev was running 7.0.35,
+    # which would have recreated the container mid-release and asked mongod to
+    # open a data directory written by 21 patch versions ahead of it, on a box
+    # with no swap.
+    #
+    # To close this properly: read the running version off the box first
+    # (`docker exec mongodb mongod --version`), pin to THAT digest, and treat
+    # the bump as its own change with a backup taken first. Dev was 7.0.35 on
+    # 2026-08-01; prod was not checked.
+    image: mongo:7
     container_name: mongodb
     restart: always
     logging: *default-logging

@@ -410,10 +410,22 @@ class RustPlusBot {
 				callback ? this.guardResponse(callback, kind) : callback,
 			);
 		};
+		// The handler is rebuilt per connection because it closes over the socket,
+		// but its RATE BUDGETS must not be: they live on the bot and are handed in.
+		//
+		// Rebuilding them here meant the entity budget could not survive the
+		// failure it exists to prevent. Flood the device commands, the game
+		// server's token bucket empties, the server drops the socket,
+		// keepConAlive rebuilds the handler, and the flood resumes with a full
+		// 15 tokens. The translate "daily" cap had the same hole: its real
+		// ceiling was 20 per reconnect, and Rust servers reboot daily.
+		this.commandBudgets = this.commandBudgets || RustCommandHandler.newBudgets();
 		this.RustCommandHandler = new RustCommandHandler(
 			this.rustplus,
 			this,
 			this.botManager,
+			Date.now,
+			this.commandBudgets,
 		);
 
 		// Listeners BEFORE connect(), so a socket that fails fast can't beat us to it.

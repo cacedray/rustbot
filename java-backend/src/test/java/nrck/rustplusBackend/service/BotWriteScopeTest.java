@@ -167,7 +167,27 @@ class BotWriteScopeTest {
         String update = capturedUpdate().toString();
         assertTrue(update.contains("$unset"), update);
         assertTrue(update.contains("devices.12345"), update);
-        assertTrue(update.contains("deviceGroups"), update);
+        // The group prune must be a $pull of the dead id, NOT a rewrite of the
+        // whole deviceGroups map from a POJO read at the start of the request:
+        // that would silently discard a teammate's concurrent !newgroup.
+        assertFalse(update.contains("$set"), update);
+    }
+
+    @Test
+    void removingADeviceThatIsInAGroupPullsItFromThatGroupOnly() {
+        RustPlusBot target = bot("b1", "owner");
+        target.addDevice(new RustDevice("12345", "front door"));
+        java.util.HashMap<String, nrck.rustplusBackend.model.DeviceGroup> groups = new java.util.HashMap<>();
+        nrck.rustplusBackend.model.DeviceGroup g = new nrck.rustplusBackend.model.DeviceGroup();
+        g.setDevices(new java.util.ArrayList<>(java.util.List.of("12345")));
+        groups.put("doors", g);
+        target.setDeviceGroups(groups);
+
+        service.removeDevice(auth("owner"), "b1", "12345");
+
+        String update = capturedUpdate().toString();
+        assertTrue(update.contains("$pull"), update);
+        assertTrue(update.contains("deviceGroups.doors.devices"), update);
     }
 
     @Test

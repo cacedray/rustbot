@@ -104,7 +104,7 @@ test("the daily allowance is not spent on requests the burst limit refuses", () 
 	for (let i = 0; i < 1000; i++) handler.dispatch("!translate es hola", "Mallory");
 
 	assert.equal(ran.length, 5);
-	assert.equal(handler.translateDaily.tokens, 15);
+	assert.equal(handler.budgets.translateDaily.tokens, 15);
 });
 
 test("an unknown command spends nothing", () => {
@@ -114,4 +114,37 @@ test("an unknown command spends nothing", () => {
 	for (let i = 0; i < 8; i++) handler.dispatch(`!tracki 3000${i}`, "Nils");
 
 	assert.equal(ran.length, 8);
+});
+
+// The handler is rebuilt on every reconnect because it closes over the socket.
+// Budgets built inside it therefore reset on the very event the entity budget
+// exists to prevent: flooding the device commands empties the game server's
+// token bucket, the server drops the socket, and the rebuild handed the flood a
+// fresh allowance.
+test("a reconnect does not refill the budgets", () => {
+	const clock = { t: 0, now: () => clock.t };
+	const ran = [];
+	const bot = {
+		sendTeamMessage: () => {},
+		log: { info() {}, warn() {} },
+		upkeepInfo: () => ran.push("upkeep"),
+	};
+	const budgets = RustCommandHandler.newBudgets(clock.now);
+	const mk = () => new RustCommandHandler(null, bot, {}, clock.now, budgets);
+
+	let handler = mk();
+	for (let i = 0; i < 40; i++) handler.dispatch("!upkeep", "Mallory");
+	const afterFlood = ran.length;
+
+	handler = mk(); // the socket dropped and came back
+	for (let i = 0; i < 40; i++) handler.dispatch("!upkeep", "Mallory");
+
+	assert.equal(ran.length, afterFlood, "the rebuild must not hand out a fresh allowance");
+});
+
+test("a fresh bot does get its own budgets", () => {
+	const clock = { t: 0, now: () => clock.t };
+	const a = RustCommandHandler.newBudgets(clock.now);
+	const b = RustCommandHandler.newBudgets(clock.now);
+	assert.notEqual(a.entity, b.entity);
 });
