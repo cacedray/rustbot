@@ -270,6 +270,15 @@ class PlayerTracker {
 		}
 	}
 
+	// Undo a stop() that was a PAUSE, not a teardown. stop() is terminal on
+	// purpose — it is what a bot being torn down calls, and start() refuses
+	// forever afterwards so a late async resolution cannot resurrect a poll.
+	// The pairing latch borrows stop() to stop spending on a server that refuses
+	// every request, and that one really does come back, so it says so.
+	resume() {
+		this.stopped = false;
+	}
+
 	// Map wipe: the people worth tracking change with the map, so the list resets
 	// each wipe (the wipe announcement in RustPlusBot covers the messaging — no
 	// reply here). Returns how many entries were dropped.

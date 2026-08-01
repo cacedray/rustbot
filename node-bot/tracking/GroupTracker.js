@@ -113,6 +113,12 @@ class GroupTracker {
 		}
 	}
 
+	// See PlayerTracker.resume(): stop() is terminal, and the pairing latch is
+	// the one caller that means "pause".
+	resume() {
+		this.stopped = false;
+	}
+
 	// Full-set replace, fire-and-forget (trackedPlayers contract).
 	persist() {
 		try {

@@ -893,6 +893,24 @@ class RustPlusBot {
 	// is already idempotent across reconnects, so it is the honest way to rebuild
 	// exactly what the failure released.
 	exitPairingFailure() {
+		if (this.stopped) return;
+		// startUp() rebuilds what it can, but not what it no longer holds.
+		// stopPollingForPairingFailure RELEASED the marker feed and STOPPED both
+		// trackers, and neither returns on its own: startUp only re-subscribes a
+		// feed it still has (`if (this.feed)`), and a tracker's stop() is
+		// terminal by design — it is what a torn-down bot calls, and start()
+		// early-returns forever after it.
+		//
+		// So a bot that latched and then recovered came back reporting
+		// wsConnected=true and pairingRejected=false while having no map markers,
+		// no heli/cargo/vending announcements and no BattleMetrics tracking at
+		// all, until a human restarted it. exitHibernation has re-acquired the
+		// feed since it was written; this path never did.
+		if (!this.feed && this.botManager && this.botManager.getMarkerFeed) {
+			this.feed = this.botManager.getMarkerFeed(`${this.server}:${this.port}`);
+		}
+		if (this.playerTracker) this.playerTracker.resume();
+		if (this.groupTracker) this.groupTracker.resume();
 		// The re-probe's answer IS proof of life, and nothing else has stamped one
 		// for as long as the latch held. Without this the stall guard (re-armed the
 		// moment pairingBroken clears) would see a stale lastAliveAt and tear the
