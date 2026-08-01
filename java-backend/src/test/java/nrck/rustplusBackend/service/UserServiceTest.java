@@ -108,6 +108,93 @@ class UserServiceTest {
         verify(restoreExecutor).runAll(eq("FCM listener"), argThat(tasks -> tasks.size() == 1), eq(250L));
     }
 
+    // ---- uploadCredentials: the legacy config.json upload -------------------
+
+    /**
+     * The endpoint saved whatever JSON arrived, repointed {@code credId} at it,
+     * set {@code fcmListening=true}, DELETED the previous (working) credentials
+     * document, and only then built an {@code FCMCredentials} — which walks four
+     * dereferences deep and threw NPE. So an empty or truncated upload left the
+     * account with its real credentials gone, the UI still saying linked, the
+     * settings toggle 500ing forever, and no way back.
+     */
+    @Test
+    void uploadCredentials_rejectsAMalformedBlobWithoutTouchingAnything() {
+        UserService service = serviceWithDefault(true);
+
+        ResponseEntity<String> response =
+                service.uploadCredentials(caller("u1"), new RustPlusCredentials());
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        verifyNoInteractions(credentialsRepository);
+        verifyNoInteractions(userRepository);
+        verifyNoInteractions(restTemplate);
+    }
+
+    @Test
+    void uploadCredentials_rejectsGcmWithoutASecurityToken() {
+        UserService service = serviceWithDefault(true);
+        RustPlusCredentials half = credentials();
+        half.getFcm_credentials().getGcm().setSecurityToken("  ");
+
+        assertEquals(HttpStatus.BAD_REQUEST,
+                service.uploadCredentials(caller("u1"), half).getStatusCode());
+        verifyNoInteractions(credentialsRepository);
+    }
+
+    @Test
+    void uploadCredentials_stillAcceptsARealFile() {
+        UserService service = serviceWithDefault(false); // no node hand-off to stub
+        User user = new User();
+        user.setId("u1");
+        user.setCredId("old-cred");
+        when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+
+        ResponseEntity<String> response = service.uploadCredentials(caller("u1"), credentials());
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals(Boolean.TRUE, user.getFcmListening());
+        assertNotEquals("old-cred", user.getCredId());
+        verify(credentialsRepository).deleteById("old-cred");
+    }
+
+    /** A document written before the validation existed must not be a permanent 500. */
+    @Test
+    void startFCMListener_saysWhatIsWrong_whenTheStoredDocumentIsIncomplete() {
+        UserService service = serviceWithDefault(true);
+        User user = new User();
+        user.setId("u1");
+        user.setCredId("c1");
+        when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+        when(credentialsRepository.findById("c1")).thenReturn(Optional.of(new RustPlusCredentials()));
+
+        ResponseEntity<String> response = service.startFCMListener(caller("u1"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        verifyNoInteractions(restTemplate);
+    }
+
+    /** One bad document must not throw out of a loop over every user. */
+    @Test
+    void restoreFCMListeners_skipsAnIncompleteDocumentInsteadOfThrowing() {
+        UserService service = serviceWithDefault(true);
+        User broken = new User();
+        broken.setId("u1");
+        broken.setCredId("c1");
+        broken.setFcmListening(true);
+        User fine = new User();
+        fine.setId("u2");
+        fine.setCredId("c2");
+        fine.setFcmListening(true);
+        when(userRepository.findAll()).thenReturn(List.of(broken, fine));
+        when(credentialsRepository.findById("c1")).thenReturn(Optional.of(new RustPlusCredentials()));
+        when(credentialsRepository.findById("c2")).thenReturn(Optional.of(credentials()));
+
+        service.restoreFCMListeners();
+
+        verify(restoreExecutor).runAll(eq("FCM listener"), argThat(tasks -> tasks.size() == 1), eq(250L));
+    }
+
     // ---- startFCMListener: the manual dashboard toggle ----------------------
 
     /**

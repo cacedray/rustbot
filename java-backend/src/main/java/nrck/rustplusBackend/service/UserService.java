@@ -107,6 +107,22 @@ public class UserService {
 
     public ResponseEntity<String> uploadCredentials(Authentication authentication, RustPlusCredentials credentials) {
         UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
+        // Validate BEFORE writing anything. This endpoint took an unvalidated
+        // blob, saved it, repointed credId at it, set fcmListening=true, DELETED
+        // the user's previous (working) credentials document, and only then built
+        // an FCMCredentials — which walks four dereferences deep and threw NPE.
+        // So `POST /user/upCred {}` — which is what a truncated config.json
+        // upload looks like — left the account with its real credentials gone,
+        // credId pointing at junk, the UI still reporting linked=true, the
+        // settings toggle 500ing forever, and every listener-restore pass
+        // throwing for that user. Their raid alarms were dead and the blob that
+        // could have restored them was deleted. linkRustPlus validates the same
+        // shape, which is what makes this an omission rather than a design.
+        if (!FCMCredentials.isUsable(credentials)) {
+            return ResponseEntity.badRequest()
+                    .body("That file is not a Rust+ credentials file - fcm_credentials.gcm is missing "
+                            + "androidId or securityToken. Nothing was changed.");
+        }
         String credId = new ObjectId().toString();
         credentials.setId(credId);
         rustPlusCredentialsRepository.save(credentials);
@@ -228,6 +244,14 @@ public class UserService {
         return userRepository.findById(usrDetails.usrId()).map(user -> {
             if (user.getCredId() == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).<String>build();
             return rustPlusCredentialsRepository.findById(user.getCredId()).map(credentials -> {
+                // A stored document that predates the upload validation (or was
+                // written by any other route) must not turn this toggle into a
+                // permanent 500. Say what is wrong and what fixes it.
+                if (!FCMCredentials.isUsable(credentials)) {
+                    log.warn("user {} has an unusable credentials document {}", user.getUsername(), user.getCredId());
+                    return ResponseEntity.badRequest()
+                            .body("Your stored Rust+ credentials are incomplete - link Rust+ again to replace them.");
+                }
                 boolean turnOn = !currentlyListening(user);
                 // Deliberately NOT gated on fcmListenByDefault. That flag stops
                 // this stack opening listeners BY ITSELF; this is a human at the
@@ -292,16 +316,24 @@ public class UserService {
         List<Runnable> tasks = new ArrayList<>();
         userRepository.findAll().forEach(user -> {
             if (user.getCredId() == null || !user.wantsFcmListener(fcmListenByDefault)) return;
-            rustPlusCredentialsRepository.findById(user.getCredId()).ifPresent(credentials ->
-                    tasks.add(() -> {
-                        try {
-                            restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen",
-                                    new FCMCredentials(credentials, user.getId(), "on"), String.class);
-                            cacheService.addFcmUser(user.getId());
-                        } catch (RestClientException e) {
-                            log.warn("FCM listener restore failed for {}: {}", user.getUsername(), e.getMessage());
-                        }
-                    }));
+            rustPlusCredentialsRepository.findById(user.getCredId()).ifPresent(credentials -> {
+                // One malformed document used to throw NPE out of the task and
+                // into the executor, from inside a loop over EVERY user.
+                if (!FCMCredentials.isUsable(credentials)) {
+                    log.warn("skipping FCM restore for {}: credentials document {} is incomplete",
+                            user.getUsername(), user.getCredId());
+                    return;
+                }
+                tasks.add(() -> {
+                    try {
+                        restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmListen",
+                                new FCMCredentials(credentials, user.getId(), "on"), String.class);
+                        cacheService.addFcmUser(user.getId());
+                    } catch (RestClientException e) {
+                        log.warn("FCM listener restore failed for {}: {}", user.getUsername(), e.getMessage());
+                    }
+                });
+            });
         });
         // Paced, unlike the bot restore. Every task here ends in node-bot opening
         // a fresh MCS socket to mtalk.google.com for one more account, and on a

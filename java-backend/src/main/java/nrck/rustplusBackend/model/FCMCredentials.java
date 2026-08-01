@@ -25,4 +25,23 @@ public class FCMCredentials {
         this.userId = userId;
         this.desired = desired;
     }
+
+    /**
+     * Does this blob carry the two fields a listener actually needs?
+     *
+     * <p>The constructor above walks four dereferences deep. Called on a
+     * credentials document that is missing any of them it throws NPE — which is
+     * a 500 at the settings toggle, an exception out of every listener-restore
+     * pass for that user, and (before the caller was fixed) a 500 that arrived
+     * only AFTER the user's working credentials had already been deleted.
+     * Anything that builds one of these from stored or uploaded JSON asks this
+     * first.
+     */
+    public static boolean isUsable(RustPlusCredentials credentials) {
+        if (credentials == null || credentials.getFcm_credentials() == null) return false;
+        RustPlusCredentials.FcmCredentials.Gcm gcm = credentials.getFcm_credentials().getGcm();
+        return gcm != null
+                && gcm.getAndroidId() != null && !gcm.getAndroidId().isBlank()
+                && gcm.getSecurityToken() != null && !gcm.getSecurityToken().isBlank();
+    }
 }
