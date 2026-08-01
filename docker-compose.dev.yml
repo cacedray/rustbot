@@ -202,12 +202,6 @@ services:
       # minute, unlike the open content CDN the heatmap overlays come from, which
       # is why the result is cached on disk by map id: one call per map, ever.
       RUSTMAPS_API_KEY: ${RUSTMAPS_API_KEY:-}
-      # Diagnostic for the ~28-min "push DISCONNECTED" cycle (node-bot/fcm/mcsProbe.js).
-      # Observation only — it never writes to the FCM socket. Unset = fully inert,
-      # which is why prod does not carry these at all.
-      FCM_MCS_PROBE: ${FCM_MCS_PROBE:-}
-      # Optional: watch one user id instead of every listener.
-      FCM_PROBE_USER: ${FCM_PROBE_USER:-}
       # Kill switch for the MCS heartbeat ack (node-bot/fcm/mcsHeartbeat.js).
       # ON by default; set to 0 to fall back to reconnecting every ~28 min.
       FCM_MCS_ACK: ${FCM_MCS_ACK:-}

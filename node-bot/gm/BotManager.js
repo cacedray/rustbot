@@ -9,6 +9,7 @@ const {
 } = require("./dashboardSnapshot.js");
 const { RustMapsOverlays, isKnownLayer } = require("./rustmapsOverlay.js");
 const { deviceRows, groupCount } = require("./devicesSnapshot.js");
+const { connectionUptime } = require("../fcm/mcsHeartbeat.js");
 const { makeLog } = require("../util/log.js");
 
 const log = makeLog("manager");
@@ -300,8 +301,31 @@ class BotManager {
 			}
 		}
 		this.runningServers = {};
+		// Redeploys are the one teardown nobody presses a button for, so say what
+		// happened to each listener and why nothing is lost by it.
+		//
+		// Google does NOT end up believing we are still connected: `client.destroy()`
+		// calls `socket.destroy()`, so the TCP connection is torn down by the kernel
+		// and Google sees the close immediately. Even when it cannot be clean (a
+		// SIGKILL, a dead host, a cut network), the worst case is that Google holds a
+		// half-open stream until its own ~28-minute heartbeat reaps it — and pushes
+		// aimed at it are BUFFERED, not dropped. We always log in with an empty
+		// persistent-id list, so the next login replays the buffered tail; stalePush.js
+		// is what stops that replay re-announcing old pairings and stale raid alarms.
+		const fcmCount = Object.keys(this.fcmConnections).length;
+		if (fcmCount) {
+			log.info(
+				`closing ${fcmCount} fcm listener(s) for shutdown/redeploy - the sockets close ` +
+					`at the OS level so Google sees it at once; anything it buffers meanwhile ` +
+					`replays on the next login`,
+			);
+		}
 		for (const [userId, client] of Object.entries(this.fcmConnections)) {
 			try {
+				log.info(
+					`fcm listener CLOSED for user ${userId} after ${connectionUptime(client)} - ` +
+						`process shutdown/redeploy`,
+				);
 				client.destroy();
 			} catch (err) {
 				log.warn(`destroying FCM connection for ${userId} failed:`, err.message);
@@ -465,18 +489,23 @@ class BotManager {
 				log.warn(
 					`fcm listener for user ${userId} is present but DISCONNECTED - rebuilding it`,
 				);
-				this.stopFCMConnection(userId);
+				this.stopFCMConnection(
+					userId,
+					"rebuilding a listener whose socket was already dead",
+				);
 			}
 			return this.startFCMConnection(androidId, securityToken, userId);
 		}
 		if (desired === "off") {
-			if (running) this.stopFCMConnection(userId);
+			if (running) {
+				this.stopFCMConnection(userId, "switched OFF in the user's settings");
+			}
 			return false;
 		}
 
 		// Legacy toggle.
 		if (running) {
-			this.stopFCMConnection(userId);
+			this.stopFCMConnection(userId, "toggled off (legacy toggle call)");
 			return false;
 		}
 		return this.startFCMConnection(androidId, securityToken, userId);
@@ -536,12 +565,23 @@ class BotManager {
 		}
 	}
 
-	stopFCMConnection(userId) {
-		log.info(`stopping fcm listener for user ${userId}`);
+	// `reason` is required in spirit: every FCM teardown should say why, because
+	// "the listener stopped" reads identically in the log whether the user turned
+	// it off or something broke. These paths are all deliberate, so they log at
+	// INFO — the WARN in FCMListener's disconnect handler is reserved for drops
+	// nobody asked for. (An intentional destroy never reaches that handler:
+	// push-receiver removes the socket's 'close' listener before destroying it.)
+	stopFCMConnection(userId, reason = "requested, no reason given") {
+		const client = this.fcmConnections[userId];
+		log.info(
+			`fcm listener STOPPED for user ${userId} after ${connectionUptime(client)} - ` +
+				`${reason}. Deliberate, not a fault. Google buffers pairings and alarms ` +
+				`for this registration and replays them whenever it next logs in.`,
+		);
 		// Invalidate any start still in flight, or it would install its client
 		// straight after this stop and quietly resurrect the listener.
 		delete this.fcmStartTokens[userId];
-		this.destroyFcmClient(this.fcmConnections[userId]);
+		this.destroyFcmClient(client);
 		delete this.fcmConnections[userId];
 	}
 

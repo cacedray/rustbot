@@ -5,6 +5,8 @@ const {
 	nextStreamCount,
 	loadAckType,
 	installHeartbeatAck,
+	describeDisconnectFrom,
+	formatUptime,
 } = require("./mcsHeartbeat.js");
 
 // These assert the exact bytes on the wire. That is the point: protobufjs
@@ -82,6 +84,64 @@ test("FCM_MCS_ACK=0 leaves the prototype untouched", () => {
 		if (prev === undefined) delete process.env.FCM_MCS_ACK;
 		else process.env.FCM_MCS_ACK = prev;
 	}
+});
+
+// --- the reason every disconnect line now carries ---
+
+test("uptime formats across the scales a listener actually lives", () => {
+	assert.equal(formatUptime(1100), "1s");
+	assert.equal(formatUptime(92_000), "1m32s");
+	assert.equal(formatUptime(1_654_000), "27m34s", "the old pre-fix ceiling");
+	assert.equal(formatUptime(3_744_000), "1h02m");
+	assert.equal(formatUptime(NaN), "unknown uptime");
+	assert.equal(formatUptime(-5), "unknown uptime");
+});
+
+test("a deliberate server Close is named as Google's doing, not ours", () => {
+	const r = describeDisconnectFrom(
+		{ sawClose: true, acks: 0, lastPingAt: null },
+		1000,
+	);
+	assert.match(r, /Close stanza/);
+	assert.match(r, /deliberately/);
+});
+
+test("a StreamError outranks everything else in the explanation", () => {
+	const r = describeDisconnectFrom(
+		{ sawStreamError: true, sawClose: true, lastPingAt: 500, acks: 1 },
+		1000,
+	);
+	assert.match(r, /StreamError/);
+});
+
+test("a drop after we acked says so, and how long after", () => {
+	const r = describeDisconnectFrom(
+		{ acks: 2, lastPingAt: 10_000, sawClose: false },
+		25_000,
+	);
+	assert.match(r, /15s after we acked/);
+	assert.match(r, /2 ack\(s\)/);
+});
+
+test("an UNANSWERED ping is called out - this is the fix regressing", () => {
+	// The one line that must never be quiet. If the ack breaks, sockets go back
+	// to dying at ~27m34s and this is the only thing that would say why.
+	const r = describeDisconnectFrom(
+		{ acks: 0, lastPingAt: 10_000, sawClose: false },
+		25_000,
+	);
+	assert.match(r, /UNANSWERED/);
+	assert.match(r, /the ack is not working/);
+});
+
+test("a plain socket drop admits it has no explanation", () => {
+	const r = describeDisconnectFrom({ acks: 0, lastPingAt: null }, 1000);
+	assert.match(r, /no Close stanza and no heartbeat first/);
+});
+
+test("a missing state object does not throw", () => {
+	assert.equal(typeof describeDisconnectFrom(undefined, 1000), "string");
+	assert.equal(typeof describeDisconnectFrom(null, 1000), "string");
 });
 
 test("a library that no longer has _onMessage disables the ack instead of throwing", () => {

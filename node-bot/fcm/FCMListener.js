@@ -1,21 +1,19 @@
 const PushReceiverClient = require("@liamcottle/push-receiver/src/client");
 const { makeLog } = require("../util/log.js");
 const { classifyPushAge } = require("./stalePush.js");
-const { installMcsProbe, watchClient } = require("./mcsProbe.js");
-const { installHeartbeatAck } = require("./mcsHeartbeat.js");
+const {
+	installHeartbeatAck,
+	describeDisconnect,
+	formatUptime,
+} = require("./mcsHeartbeat.js");
 
 const log = makeLog("fcm");
 
-// Both patch Client.prototype._onMessage, and both must run HERE, at module load:
-// the constructor binds that method as an own property, so a client built before
-// these lines would never see them.
-//
-// The fix for the ~28-min disconnect cycle (mcsHeartbeat.js — answers Google's
-// heartbeat), then the diagnostic that proved it (mcsProbe.js). Installed in this
-// order on purpose: each wraps the previous, so probe-last means the log reads
-// "HeartbeatPing received" before "heartbeat ack SENT" rather than backwards.
+// Answers Google's MCS heartbeat, which is what stops the socket dying every
+// ~28 minutes. Must run HERE, at module load: it patches
+// Client.prototype._onMessage, and the constructor binds that method as an own
+// property, so a client built before this line would never see it.
 installHeartbeatAck(PushReceiverClient);
-installMcsProbe(PushReceiverClient);
 
 class FCMListener {
 	constructor(botmanager) {
@@ -37,13 +35,12 @@ class FCMListener {
 		// Kept so a dead client can be rebuilt without a round-trip to the backend.
 		client.rpmCreds = { androidId, securityToken };
 
-		// Adds its OWN connect/disconnect listeners; the handlers below are left
-		// exactly as they were. No-op unless the probe is enabled.
-		watchClient(client, userId);
-
 		client.on("connect", () => {
 			client.rpmLive = true;
 			client.rpmConnects += 1;
+			// Stamped here so every teardown can report how long the socket held,
+			// whether it ends by fault, by user action, or by redeploy.
+			client.rpmConnectedAt = Date.now();
 			// Every login clears the persistent-id list (we pass none), so Google
 			// replays whatever it buffered while we were gone. handleFCMEvents
 			// drops the replays that are visibly old (stalePush.js), but a replay
@@ -55,10 +52,21 @@ class FCMListener {
 			);
 		});
 
+		// Always a warn, and that is not an oversight: a teardown we ASKED for never
+		// reaches this handler. push-receiver's `_destroy()` removes the socket's
+		// 'close' listener BEFORE destroying the socket, so an intentional stop —
+		// user settings off, a rebuild, or shutdown — emits no 'disconnect' at all.
+		// Those paths log their own line in BotManager. So anything arriving here
+		// is by definition unplanned, and is worth waking up to.
 		client.on("disconnect", () => {
+			const uptime = client.rpmConnectedAt
+				? Date.now() - client.rpmConnectedAt
+				: NaN;
 			client.rpmLive = false;
 			log.warn(
-				`push DISCONNECTED (user ${userId}) - pairings and alarms queue at Google until it reconnects`,
+				`push DISCONNECTED (user ${userId}) after ${formatUptime(uptime)} - ` +
+					`${describeDisconnect(client)} - pairings and alarms queue at Google ` +
+					`until it reconnects`,
 			);
 		});
 
