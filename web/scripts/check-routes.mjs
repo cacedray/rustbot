@@ -10,7 +10,12 @@
 // never re-runs the boot path. Nothing failed: no console error, no 404, exit
 // code 0 on every build. Only opening the URL showed it.
 //
-//   node scripts/check-routes.mjs          (expects a built dist/)
+//   node scripts/check-routes.mjs                    (expects a built dist/)
+//   BASE_URL=http://home:5173 node scripts/check-routes.mjs   (a real deployment)
+//
+// The BASE_URL form is the one that proves a deploy: the fix is client-side, so
+// the served HTML for /login is IDENTICAL before and after it — only a browser
+// can tell the two apart, and curl or grep will report the bug as still present.
 //
 // Needs playwright. Skips with a clear message when it is not installed, so the
 // Docker build does not hard-depend on a browser download.
@@ -22,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const DIST = resolve(here, '../dist');
 const PORT = 4599;
+const BASE_URL = process.env.BASE_URL?.replace(/\/+$/, '') || null;
 
 let chromium;
 try {
@@ -43,16 +49,20 @@ const isFile = async (p) => {
 
 // Byte-for-byte the rule in nginx.conf.template. If that line changes, change
 // this one -- the whole point is that the check sees what a visitor sees.
-const server = http.createServer(async (req, res) => {
-  const uri = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  const file =
-    (await isFile(join(DIST, uri))) ||
-    (await isFile(join(DIST, uri, 'index.html'))) ||
-    join(DIST, 'index.html');
-  res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' });
-  res.end(await readFile(file));
-});
-await new Promise((r) => server.listen(PORT, r));
+const server = BASE_URL
+  ? null
+  : http.createServer(async (req, res) => {
+      const uri = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      const file =
+        (await isFile(join(DIST, uri))) ||
+        (await isFile(join(DIST, uri, 'index.html'))) ||
+        join(DIST, 'index.html');
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' });
+      res.end(await readFile(file));
+    });
+if (server) await new Promise((r) => server.listen(PORT, r));
+const origin = BASE_URL || `http://127.0.0.1:${PORT}`;
+console.log(`check-routes: ${origin}${BASE_URL ? ' (live deployment)' : ' (local dist/)'}`);
 
 // `expect` is matched against the rendered text; `absent` must NOT appear. The
 // landing page's h1 is the tell for "the SPA fallback leaked through".
@@ -75,7 +85,7 @@ for (const testCase of CASES) {
   page.removeAllListeners('pageerror');
   page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 200)));
 
-  await page.goto(`http://127.0.0.1:${PORT}${testCase.path}`, { waitUntil: 'networkidle' });
+  await page.goto(`${origin}${testCase.path}`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(600);
   const text = await page.evaluate(() => document.body.innerText);
 
@@ -98,7 +108,7 @@ for (const testCase of CASES) {
 }
 
 await browser.close();
-server.close();
+server?.close();
 if (failed) {
   console.log(`\ncheck-routes: ${failed} route(s) do not render their own page.`);
   process.exit(1);
