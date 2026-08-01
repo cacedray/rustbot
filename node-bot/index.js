@@ -82,6 +82,13 @@ process.on("uncaughtException", (err) => {
 // leaked (trackers/feeds should never exceed the bot/server counts; see BotManager.health).
 const HEARTBEAT_MS = 5 * 60 * 1000;
 setInterval(() => {
+	// Before the snapshot, so a rebuild shows up in the same line that would
+	// otherwise have reported fcm=6/7 forever with nothing acting on it.
+	try {
+		botManager.sweepStuckFcmListeners();
+	} catch (err) {
+		log.warn("fcm sweep failed:", err.message);
+	}
 	const h = botManager.health();
 	const rssMb = Math.round(process.memoryUsage().rss / 1024 / 1024);
 	log.info(

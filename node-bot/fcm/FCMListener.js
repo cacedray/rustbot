@@ -7,6 +7,7 @@ const {
 	formatUptime,
 } = require("./mcsHeartbeat.js");
 const { installDestroyGuard } = require("./destroyGuard.js");
+const { installRetryGuard } = require("./retryGuard.js");
 
 const log = makeLog("fcm");
 
@@ -21,6 +22,11 @@ installHeartbeatAck(PushReceiverClient);
 // killed goes on to build a fresh socket — invisible to every teardown and
 // every count, handling each pairing and raid alert a second time forever.
 installDestroyGuard(PushReceiverClient);
+
+// Keeps the retry ladder alive when a reconnect's GCM check-in is rejected.
+// Ordering matters: this must wrap the destroy-guarded connect, not the other
+// way round, so a rejection reaches its catch.
+installRetryGuard(PushReceiverClient);
 
 class FCMListener {
 	constructor(botmanager) {
@@ -38,12 +44,18 @@ class FCMListener {
 		const client = new PushReceiverClient(androidId, securityToken, []);
 		client.rpmUserId = userId;
 		client.rpmLive = false;
+		// When the socket went (or has yet to come) up. BotManager's sweep uses
+		// this to tell "reconnecting" from "stuck": push-receiver's retry ladder
+		// can be dropped entirely, and the only other healer runs on a backend
+		// reconnect, which on a stable stack may not happen for days.
+		client.rpmDeadSince = Date.now();
 		client.rpmConnects = 0;
 		// Kept so a dead client can be rebuilt without a round-trip to the backend.
 		client.rpmCreds = { androidId, securityToken };
 
 		client.on("connect", () => {
 			client.rpmLive = true;
+			client.rpmDeadSince = null;
 			client.rpmConnects += 1;
 			// Stamped here so every teardown can report how long the socket held,
 			// whether it ends by fault, by user action, or by redeploy.
@@ -70,6 +82,7 @@ class FCMListener {
 				? Date.now() - client.rpmConnectedAt
 				: NaN;
 			client.rpmLive = false;
+			client.rpmDeadSince = Date.now();
 			log.warn(
 				`push DISCONNECTED (user ${userId}) after ${formatUptime(uptime)} - ` +
 					`${describeDisconnect(client)} - pairings and alarms queue at Google ` +

@@ -613,6 +613,54 @@ class BotManager {
 		return false;
 	}
 
+	// A socket that has been down this long is not reconnecting, it is stuck.
+	// push-receiver backs off to at most 15s between attempts, so anything past a
+	// few minutes means the ladder itself is gone.
+	static FCM_STUCK_MS = 5 * 60 * 1000;
+
+	/**
+	 * Users whose listener object exists but whose socket has been down too long.
+	 *
+	 * Pure so the rule is testable without sockets or timers. `getFCMState` says
+	 * "listening" for any map entry at all, so this is the only thing that can
+	 * tell the difference between a listener and the memory of one.
+	 */
+	stuckFcmUsers(now = Date.now()) {
+		return Object.keys(this.fcmConnections).filter((userId) => {
+			const client = this.fcmConnections[userId];
+			return !!(
+				client &&
+				client.rpmLive === false &&
+				client.rpmDeadSince &&
+				now - client.rpmDeadSince > BotManager.FCM_STUCK_MS &&
+				client.rpmCreds
+			);
+		});
+	}
+
+	/**
+	 * Rebuild those listeners. The backstop for every way a client can end up
+	 * dead-but-present: a dropped retry ladder (fcm/retryGuard.js covers the one
+	 * we found), a rejection inside the library we have not seen yet, anything
+	 * later. Until this existed the only healer was the backend's
+	 * restoreFCMListeners, which runs on a node-bot to backend websocket
+	 * reconnect — so on a stable stack a stuck listener stayed stuck until the
+	 * next redeploy, while the settings UI said "listening" the whole time.
+	 */
+	sweepStuckFcmListeners(now = Date.now()) {
+		const stuck = this.stuckFcmUsers(now);
+		for (const userId of stuck) {
+			const { androidId, securityToken } = this.fcmConnections[userId].rpmCreds;
+			const downFor = Math.round((now - this.fcmConnections[userId].rpmDeadSince) / 60000);
+			log.warn(
+				`fcm listener for user ${userId} has had no socket for ${downFor}m - rebuilding it`,
+			);
+			this.stopFCMConnection(userId, "listener stuck with no socket");
+			this.startFCMConnection(androidId, securityToken, userId);
+		}
+		return stuck.length;
+	}
+
 	setDiscordConnection(userId, guildId, channelId) {
 		this.discordConnections[userId] = { guildId, channelId };
 	}
