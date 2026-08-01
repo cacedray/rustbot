@@ -2672,6 +2672,15 @@ class RustPlusBot {
 			this.sendTeamMessage(usage);
 			return;
 		}
+		// DeepL bills by the CHARACTER against one key shared by every tenant, so
+		// the length of a single call is as much a budget as the number of them.
+		// In-game chat truncates near 128 anyway; this is the Discord path's cap.
+		if (text.length > RustPlusBot.MAX_TRANSLATE_CHARS) {
+			this.sendTeamMessage(
+				`That's too long to translate (max ${RustPlusBot.MAX_TRANSLATE_CHARS} characters).`,
+			);
+			return;
+		}
 		if (!this.translateClient) {
 			this.sendTeamMessage("Translation isn't set up on this bot.");
 			return;
@@ -2982,6 +2991,9 @@ class RustPlusBot {
 
 	// --- Live-dashboard lazy refresh + web actions ---
 	static DASHBOARD_TIME_MS = 60 * 1000; // getTime while watched: 1 token/min
+	// Longest text one !translate may bill to the shared DeepL key.
+	static MAX_TRANSLATE_CHARS = 200;
+
 	static DASHBOARD_DEVICES_MS = 60 * 1000; // device scan while watched: N tokens/min
 	static DASHBOARD_GROUPS_MS = 10 * 1000; // groups re-read: backend only, 0 Rust+ cost
 	// getInfo while watched: 2 tokens/min. Faster than the others because this

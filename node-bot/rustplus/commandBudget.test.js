@@ -17,6 +17,7 @@ function rig() {
 		trackPlayerById: (a) => ran.push(["tracki", a]),
 		trackPlayer: (a) => ran.push(["track", a]),
 		listTracked: () => ran.push(["tracklist"]),
+		translateMessage: (a) => ran.push(["translate", a]),
 	};
 	const rustplus = { getInfo: (cb) => ran.push(["pop"]) };
 	const handler = new RustCommandHandler(rustplus, bot, {
@@ -67,6 +68,43 @@ test("commands that cost nobody else anything are never throttled", () => {
 	for (let i = 0; i < 30; i++) handler.dispatch("!tracklist", "Mallory");
 
 	assert.equal(ran.length, 30);
+});
+
+// DeepL's free tier is a 1M-character LIFETIME cap on one key shared by every
+// tenant, so there is no next month to wait for.
+test("!translate is capped per minute", () => {
+	const { handler, ran } = rig();
+
+	for (let i = 0; i < 30; i++) handler.dispatch("!translate es hola", "Mallory");
+
+	assert.equal(ran.length, 5);
+});
+
+test("a day of flooding cannot cost more than the daily allowance", () => {
+	const { handler, clock, ran } = rig();
+
+	// A full day of hammering, a minute at a time.
+	for (let minute = 0; minute < 24 * 60; minute++) {
+		for (let i = 0; i < 30; i++) handler.dispatch("!translate es hola", "Mallory");
+		clock.t += 60_000;
+	}
+
+	// The burst bucket alone would have allowed 5 a minute, i.e. 7200. The daily
+	// bucket serves its capacity plus one day of refill and no more.
+	assert.ok(ran.length <= 130, `served ${ran.length}`);
+	assert.ok(ran.length >= 100, `served ${ran.length}`);
+});
+
+// If the daily bucket were checked first, a flood would drain a whole day's
+// allowance in seconds without a single translation being served — the griefer
+// would get what they came for by being refused.
+test("the daily allowance is not spent on requests the burst limit refuses", () => {
+	const { handler, ran } = rig();
+
+	for (let i = 0; i < 1000; i++) handler.dispatch("!translate es hola", "Mallory");
+
+	assert.equal(ran.length, 5);
+	assert.equal(handler.translateDaily.tokens, 15);
 });
 
 test("an unknown command spends nothing", () => {

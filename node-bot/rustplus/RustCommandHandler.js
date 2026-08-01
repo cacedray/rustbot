@@ -48,6 +48,20 @@ const ENTITY_COMMANDS = new Set([
 // doors is a normal evening. This is a ceiling on floods, not a pacing device.
 const ENTITY_BUDGET = { capacity: 15, refillPerMinute: 30 };
 
+// !translate bills a DeepL key that is ONE account for the whole process, i.e.
+// for every tenant. The free Developer tier is a 1M-character LIFETIME cap, not
+// a monthly one, so there is no "next month" to wait for: a stranger in one
+// team typing junk at one line a second burns the allowance for everybody,
+// permanently, in under three hours. Two buckets, both per bot — the first
+// brakes the flood, the second bounds what one bot can cost in a day.
+// The daily bucket's CAPACITY is a burst allowance on top of the sustained
+// rate, so a bot can serve at most capacity + one day's refill in a day: ~120
+// calls of at most 200 characters, or roughly 24k characters. Against DeepL's
+// 1M lifetime that is weeks per bot rather than the under-three-hours one
+// hostile player needed.
+const TRANSLATE_BURST = { capacity: 5, refillPerMinute: 5 };
+const TRANSLATE_DAILY = { capacity: 20, refillPerMinute: 100 / (24 * 60) };
+
 // The "slow down" reply costs 2 Rust+ tokens to send, so answering every refused
 // command would be the same amplification wearing a different hat. Say it once,
 // then go quiet until the sender has had time to read it.
@@ -86,6 +100,8 @@ class RustCommandHandler {
 		// bypassed by typing under a second name.
 		this.bmBudget = new TokenBucket({ ...BM_BUDGET, now });
 		this.entityBudget = new TokenBucket({ ...ENTITY_BUDGET, now });
+		this.translateBurst = new TokenBucket({ ...TRANSLATE_BURST, now });
+		this.translateDaily = new TokenBucket({ ...TRANSLATE_DAILY, now });
 		// Not 0: with an injected clock that starts near zero, 0 reads as "just
 		// warned" and swallows the first notice, which is the one that matters.
 		this.lastThrottleNotice = -Infinity;
@@ -96,16 +112,23 @@ class RustCommandHandler {
 	 * per {@link THROTTLE_NOTICE_MS} and otherwise dropped in silence.
 	 */
 	allow(baseCommand) {
-		let budget = null;
+		let allowed = true;
 		let notice = null;
 		if (BM_COMMANDS.has(baseCommand)) {
-			budget = this.bmBudget;
+			allowed = this.bmBudget.take();
 			notice = "Slow down - player lookups are rate limited across all servers. Try again shortly.";
 		} else if (ENTITY_COMMANDS.has(baseCommand)) {
-			budget = this.entityBudget;
+			allowed = this.entityBudget.take();
 			notice = "Slow down - too many device reads. The game server throttles the bot for this.";
+		} else if (baseCommand === "!translate") {
+			// Burst FIRST, on purpose. Spending the daily allowance on requests
+			// that the burst limit was going to refuse anyway would let a flood
+			// kill translation for the team for a whole day without a single
+			// translation being served.
+			allowed = this.translateBurst.take() && this.translateDaily.take();
+			notice = "Translation is rate limited on this bot. Try again in a minute.";
 		}
-		if (!budget || budget.take()) return true;
+		if (allowed) return true;
 
 		const now = this._now();
 		if (now - this.lastThrottleNotice >= THROTTLE_NOTICE_MS) {
