@@ -123,11 +123,15 @@ services:
       # to add more. Env-only: there is no API path to this authority.
       OWNER_USERS: Nils
       DEV_ENDPOINTS: "false"
-      # What an unset User.fcmListening means here. Defaults to prod's "on"; the
-      # box this file runs on was demoted to DEV on 2026-07-28 and sets false in
-      # its .env, so a listener there never starts by itself and contends with
-      # the live stack for the same push registration.
-      FCM_LISTEN_DEFAULT: ${FCM_LISTEN_DEFAULT:-true}
+      # What an unset User.fcmListening means here. THE DEFAULT IS OFF, and this
+      # file is the reason it is off — it used to default to prod's "on" and rely
+      # on this box's .env to disarm it. Dev's Mongo holds a COPY of prod's real
+      # user documents and credentials, so any event that loses that .env line (a
+      # fresh checkout, a dropped variable, this file run somewhere else) brought
+      # dev up auto-starting listeners against real accounts and knocked prod's
+      # push registrations off. That is the 2026-07-30 incident, and it must not
+      # be one edit away from happening again. Prod states its own value.
+      FCM_LISTEN_DEFAULT: ${FCM_LISTEN_DEFAULT:-false}
       # Admin console viewer: where nginx's mirrored logs live (web_logs volume).
       WEB_LOG_DIR: /var/log/rustweb
       # Alerting. Detection is always on; these decide whether
