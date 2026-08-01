@@ -70,6 +70,15 @@ class BetaAccess {
 		this.pending = new Map();
 		/** card ids being acted on, so two staff clicking at once cannot double-mint. */
 		this.inFlight = new Set();
+		/**
+		 * Requester ids with a handleRequest in flight. The `pending` check alone
+		 * could not hold the line: five Discord round trips run before
+		 * `pending.set`, so every click inside that ~1-2s window saw an empty map
+		 * and minted its own card.
+		 */
+		this.inFlightRequests = new Set();
+		/** requester id -> when their last request was accepted. */
+		this.lastRequestAt = new Map();
 	}
 
 	async start() {
@@ -205,13 +214,48 @@ class BetaAccess {
 		}
 	}
 
+	// #request-beta-access is visible to @everyone with ADD_REACTIONS and the
+	// server is joinable from the public invite, and clearing the reaction (below)
+	// is what lets somebody ask again after a denial — so re-adding the emoji is
+	// always possible and always emits a fresh event. One request per member per
+	// this long; anything faster is a click loop, not a person.
+	static REQUEST_COOLDOWN_MS = 10 * 60 * 1000;
+
 	async handleRequest(reaction, user) {
+		// FIRST, before any await. handleRequest runs five Discord round trips
+		// before it reaches `pending.set`, and `pending` was the only duplicate
+		// check — so N clicks inside that window each saw an empty map and each
+		// posted a card with two bot reactions into the staff channel. A member
+		// clicking for a minute produced dozens, three API writes apiece on the
+		// community bot's shared rate limit, and `pending` kept only the last id
+		// so the duplicate guard stayed wrong for that user afterwards. The
+		// review path has had this guard since it was written; requests did not.
+		if (this.inFlightRequests.has(user.id)) return;
+		this.inFlightRequests.add(user.id);
+		try {
+			await this.requestOnce(reaction, user);
+		} finally {
+			this.inFlightRequests.delete(user.id);
+		}
+	}
+
+	async requestOnce(reaction, user) {
 		// Clearing the reaction keeps the post at a clean count of one AND is what
 		// lets somebody ask again later: a reaction they cannot re-add would make
 		// every denial permanent.
 		await reaction.users.remove(user.id).catch((err) =>
 			log.warn(`could not clear a reaction (needs Manage Messages): ${err.message}`),
 		);
+
+		const since = Date.now() - (this.lastRequestAt.get(user.id) || 0);
+		if (since < BetaAccess.REQUEST_COOLDOWN_MS) {
+			log.info(`request from ${label(user)} ignored, still inside the cooldown`);
+			await tellUser(
+				user,
+				"You asked recently. Give the team a little while before asking again.",
+			);
+			return;
+		}
 
 		if (this.pending.has(user.id)) {
 			log.info(`duplicate request from ${label(user)}, already queued`);
@@ -252,6 +296,9 @@ class BetaAccess {
 			)
 			.setFooter({ text: footerFor(user.id, STATE_OPEN) });
 
+		// Stamped BEFORE the send: the cooldown has to start when the request is
+		// accepted, not when Discord finishes acknowledging three writes.
+		this.lastRequestAt.set(user.id, Date.now());
 		const card = await this.reviewChannel.send({ embeds: [embed] });
 		await card.react(APPROVE_EMOJI);
 		await card.react(DENY_EMOJI);
