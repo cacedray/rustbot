@@ -172,8 +172,9 @@ services:
       # below ~4 unless RAM is genuinely scarce.
       MAP_IMAGE_CACHE_MB: ${MAP_IMAGE_CACHE_MB:-32}
       # Prod owns the historical DeviceId — every existing Rust+ registration
-      # points at it, which is why the move needed no re-pairing. The demoted
-      # home box uses rustplus-mono-dev so it can never take them back.
+      # points at it, which is why the move needed no re-pairing. Dev now
+      # DEFAULTS to rustplus-mono-dev rather than merely overriding this in its
+      # .env, so it can never take them back by omission.
       FCM_DEVICE_ID: ${FCM_DEVICE_ID:-rustplus-mono}
       # Kill switch for the MCS heartbeat ack (node-bot/fcm/mcsHeartbeat.js).
       # The ack is ON by default and is what stops the push socket dying every

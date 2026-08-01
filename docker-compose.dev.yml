@@ -193,10 +193,14 @@ services:
       # just the file) is the "start clean" debugging path.
       FEED_STATE_FILE: /data/feedState.json
       # Facepunch keys push registrations by (Steam account, DeviceId), so the
-      # LAST stack to link an account wins. Default stays prod's historical
-      # value; the demoted dev box sets rustplus-mono-dev in its .env so a
-      # re-link there cannot steal the live stack's pairings.
-      FCM_DEVICE_ID: ${FCM_DEVICE_ID:-rustplus-mono}
+      # LAST stack to link an account wins. THE DEFAULT IS THE DEV ID, not
+      # prod's: it used to fall back to prod's historical value and rely on this
+      # box's .env to override it, so a dev .env that lost the line silently
+      # handed every re-linked account's pairings and raid alarms to a stack
+      # with FCM_LISTEN_DEFAULT=false — nobody receiving them at all. The
+      # listener switch does not cover this: linkRustPlus completes the
+      # Facepunch push/register BEFORE it consults the flag.
+      FCM_DEVICE_ID: ${FCM_DEVICE_ID:-rustplus-mono-dev}
       # Water wells + god rocks on the live map (RustMaps v4 API). Unset = the
       # layers are simply absent, never an error. Key-gated and rate limited per
       # minute, unlike the open content CDN the heatmap overlays come from, which
