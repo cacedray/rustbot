@@ -263,14 +263,44 @@ public class RustPlusService {
         setBotField(bot.getId(), "running", false);
     }
 
+    /**
+     * Serialises pairing per (owner, server). Deduping a re-pair is check-then-act
+     * — {@link #refreshExistingBot} looks for a matching ip:port and
+     * {@link #persistAndStartNewBot} mints a document when it finds none — and
+     * nothing in Mongo enforces one document per owner and server.
+     *
+     * <p>Two pairing pushes for the same server arriving together (FCM
+     * double-delivery is documented behaviour, and tapping "pair" twice in the
+     * Companion app does it too) therefore both found nothing and both created a
+     * bot: two documents, both {@code running}, both holding a live Rust+ socket
+     * in the SAME team chat. Every announcement and every !command reply doubles
+     * — the historical "stacked duplicate instances" failure — and the twin eats
+     * one of the owner's four running slots and one of the game server's five
+     * per-IP connection slots until somebody deletes it by hand. The one-per-team
+     * guard does not catch it: it is deliberately fail-open and reads the node's
+     * live team poll, which a bot started milliseconds ago does not have yet.
+     *
+     * <p>One key per owner+server, so pairings for different servers still run
+     * concurrently. The map is bounded by the number of real bots.
+     */
+    private final java.util.concurrent.ConcurrentMap<String, Object> pairingLocks =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private Object pairingLock(String ownerId, RustPlusBot bot) {
+        return pairingLocks.computeIfAbsent(
+                ownerId + "|" + bot.getIp() + "|" + bot.getPort(), key -> new Object());
+    }
+
     public ResponseEntity<?> createNewBot(Authentication auth, RustPlusBot bot) {
         UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
         //TODO: Maybe check if bot is correct syntax
 
-        if (refreshExistingBot(usrDetails.usrId(), bot)) return ResponseEntity.ok().build();
-        if (atBotLimit(usrDetails.usrId())) return botLimitResponse();
-        persistAndStartNewBot(bot, usrDetails.usrId(), usrDetails.getUsername());
-        return ResponseEntity.ok().build();
+        synchronized (pairingLock(usrDetails.usrId(), bot)) {
+            if (refreshExistingBot(usrDetails.usrId(), bot)) return ResponseEntity.ok().build();
+            if (atBotLimit(usrDetails.usrId())) return botLimitResponse();
+            persistAndStartNewBot(bot, usrDetails.usrId(), usrDetails.getUsername());
+            return ResponseEntity.ok().build();
+        }
     }
 
     /**
@@ -286,10 +316,14 @@ public class RustPlusService {
         if (!usrDetails.getUsername().equals("server")) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
 
         return userRepository.findById(userId).map(user -> {
-            if (refreshExistingBot(user.getId(), bot)) return ResponseEntity.ok().build();
-            if (atBotLimit(user.getId())) return botLimitResponse();
-            persistAndStartNewBot(bot, user.getId(), user.getUsername());
-            return ResponseEntity.ok().build();
+            // This is the FCM path — the one a double-delivered pairing push
+            // actually arrives on. See pairingLock.
+            synchronized (pairingLock(user.getId(), bot)) {
+                if (refreshExistingBot(user.getId(), bot)) return ResponseEntity.ok().build();
+                if (atBotLimit(user.getId())) return botLimitResponse();
+                persistAndStartNewBot(bot, user.getId(), user.getUsername());
+                return ResponseEntity.ok().build();
+            }
         }).orElse(ResponseEntity.notFound().build());
     }
 
