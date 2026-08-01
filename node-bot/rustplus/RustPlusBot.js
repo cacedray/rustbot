@@ -1868,6 +1868,12 @@ class RustPlusBot {
 			this.sendTeamMessage("Server info isn't loaded yet - try again in a moment.");
 			return;
 		}
+		if (res.error === "too-many") {
+			this.sendTeamMessage(
+				`Track group limit reached (${res.limit}). Delete one with !tgdelete [name] first.`,
+			);
+			return;
+		}
 		if (res.error) {
 			this.sendTeamMessage("That spot is outside the map - can't place a group there.");
 			return;
@@ -1916,6 +1922,11 @@ class RustPlusBot {
 			case "not-online":
 				reply(
 					`No online player matching "${query}". Offline players go by BM id: !tgadd ${group} [id].`,
+				);
+				break;
+			case "group-full":
+				reply(
+					`${group} is full (${res.limit} players). Remove someone with !tgremove ${group} [name] first.`,
 				);
 				break;
 			case "not-found":

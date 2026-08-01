@@ -154,10 +154,13 @@ export interface AddMemberResult {
     | "failed"
     | "blocked"
     | "no-bm-server"
-    | "no-group";
+    | "no-group"
+    | "group-full";
   member?: DashboardGroupMember;
   candidates?: { id: string; name: string }[];
   detail?: string;
+  // Present on "group-full": the per-group member ceiling that was hit.
+  limit?: number;
 }
 
 // In-game clock cache (node-bot refreshes it every ~60s while watched). The

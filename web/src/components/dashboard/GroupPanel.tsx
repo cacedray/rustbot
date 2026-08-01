@@ -40,6 +40,8 @@ const noteFor = (r: AddMemberResult): string => {
       return "server not found on BattleMetrics, can't look up players";
     case "no-group":
       return "this group no longer exists";
+    case "group-full":
+      return `this group is full (${r.limit ?? "max"} players), remove someone first`;
     default:
       return "lookup failed, try again";
   }

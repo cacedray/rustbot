@@ -23,6 +23,13 @@ const {
 // Every BM call goes through the tracker's bmGet(), i.e. through bm-gateway —
 // this process never talks to BattleMetrics directly.
 class GroupTracker {
+	// Ceilings on per-bot persisted state. Every mutation re-serialises the whole
+	// group map and POSTs it, so unbounded growth is quadratic write
+	// amplification into one Mongo document with a hard 16 MB limit — and in-game
+	// chat, where anyone in the team can type, is one of the two ways in.
+	static MAX_GROUPS = 20;
+	static MAX_MEMBERS = 50;
+
 	constructor(rustbot) {
 		this.rustbot = rustbot;
 		this.log = makeLog("groups").child(rustbot.botId);
@@ -156,6 +163,15 @@ class GroupTracker {
 		const info = this.rustbot.serverInfo;
 		const mapSize = info && info.mapSize;
 		if (!mapSize) return { error: "no-map" };
+		// Anyone in team chat can type !tgnew, and every group is persisted by
+		// re-serialising the WHOLE map and POSTing it: the n-th command ships n
+		// groups, so a loop is quadratic write amplification into a document
+		// that eventually hits Mongo's 16 MB ceiling and takes all of that bot's
+		// persistence with it. Also rides the 2s dashboard push. Twenty is well
+		// past what a team uses and nowhere near what hurts.
+		if (this.groups.size >= GroupTracker.MAX_GROUPS) {
+			return { error: "too-many", limit: GroupTracker.MAX_GROUPS };
+		}
 		if (!Number.isFinite(wx) || !Number.isFinite(wy)) return { error: "bad-point" };
 		if (wx <= 0 || wy <= 0 || wx >= mapSize || wy >= mapSize) {
 			return { error: "out-of-bounds" };
@@ -256,6 +272,10 @@ class GroupTracker {
 	}
 
 	_add(groupName, g, id, name, online) {
+		// Same unbounded-growth story as addGroup, one level down.
+		if (g.members.size >= GroupTracker.MAX_MEMBERS) {
+			return { status: "group-full", limit: GroupTracker.MAX_MEMBERS };
+		}
 		g.members.set(String(id), { name: String(name || id), online: !!online });
 		this.persist();
 		this.log.info(`group ${groupName}: added ${name} (${id})`);

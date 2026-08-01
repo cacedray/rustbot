@@ -48,6 +48,9 @@ const BLOCKED_NO_EXPIRY_BACKOFF_MS = 5 * 60 * 1000;
 const RESOLVE_RETRY_MS = 10 * 60 * 1000;
 
 class PlayerTracker {
+	// Ceiling on the flat tracked list. See bind() for why it exists.
+	static MAX_TRACKED = 100;
+
 	// `bmClient` is injectable for tests; defaults to the real gateway client.
 	constructor(rustbot, bmClient = null) {
 		this.rustbot = rustbot;
@@ -402,6 +405,16 @@ class PlayerTracker {
 	// the durable key; the name is the remembered label.
 	bind(id, name, online) {
 		const key = String(id);
+		// The tracked map is persisted whole on every change and rides the 2s
+		// dashboard push, and !track/!tracki are open to anyone in team chat.
+		// Unbounded, a loop grows one Mongo document until every write to that
+		// bot fails. A hundred names is far more than a team watches.
+		if (!this.tracked.has(key) && this.tracked.size >= PlayerTracker.MAX_TRACKED) {
+			this.reply(
+				`Tracking list is full (${PlayerTracker.MAX_TRACKED}). Remove someone with !untrack first.`,
+			);
+			return;
+		}
 		const label = String(name == null || name === "" ? key : name);
 		const entry = { trackedName: label, lastName: label, online: !!online };
 		if (entry.online) entry.lastSeenAt = Date.now();
