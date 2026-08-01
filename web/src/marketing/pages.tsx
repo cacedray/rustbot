@@ -90,7 +90,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
             {
                 kind: "p",
                 text:
-                    "Invites exist because every running bot holds a real connection to a real Rust server, and we would rather grow inside what the platform can carry than hand out accounts we cannot serve. It is a queue, not a filter, and it moves.",
+                    "Invites are how a beta stays a beta: we would rather bring people in at a pace where problems get fixed than open the doors and disappoint everybody at once. It is a queue, not a filter, and it moves.",
             },
             { kind: "h", text: "What free covers" },
             {
@@ -112,7 +112,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
         navLabel: "Why Rustbot",
         title: "Hosted Rust+ bot: nothing to run, nothing to update | Rustbot",
         description:
-            "A hosted Rust+ bot built fresh: one bot per team, one shared poll per server, a live map in the browser. Nothing to install, nothing to keep alive. Free in beta.",
+            "A hosted Rust+ bot built fresh: one bot for the whole team, alerts in team chat, a live map in the browser. Nothing to install, nothing to keep alive. Free during beta.",
         h1: "A hosted Rust+ bot, built fresh",
         intro: "Why it works the way it does, and what you get for it.",
         kind: "blocks",
@@ -128,17 +128,11 @@ export const PUBLIC_PAGES: PublicPage[] = [
                 text:
                     "The usual shape of a Rust+ bot is a repository you clone, a runtime you install, a token file you edit and a machine you keep online. Rustbot has none of those steps because it is already running. Sign in with Steam, pair the server in game, done. When the game updates and the protocol shifts, that is our problem, not an afternoon of yours.",
             },
-            { kind: "h", text: "One bot per team, not one per player" },
+            { kind: "h", text: "One bot for the whole team" },
             {
                 kind: "p",
                 text:
-                    "A Rust server accepts a limited number of companion connections from one source, and every bot spends one. So Rustbot serves a whole team from a single connection: your teammates all get the same announcements, in the same team chat, and nobody has to run their own copy. Pair a server that a teammate already covers and the bot politely stays off rather than doubling every message.",
-            },
-            { kind: "h", text: "One poll per server, however many teams" },
-            {
-                kind: "p",
-                text:
-                    "Map markers are the same for everybody on a game server, so Rustbot reads them once and fans the result out to every team on that server. Heli, cargo, oil rig calls and vending machines all come from one shared read. It is why the bot can watch the map closely without being a burden on the game server, and it is invisible to you except that it works.",
+                    "One person pairs the server and everybody in the team gets it. The announcements land in team chat where you are all already reading, and no teammate has to set anything up or run a copy of their own. Pair a server a teammate already covers and the bot stays off rather than doubling every message.",
             },
             { kind: "h", text: "The dashboard is a browser tab" },
             {
@@ -169,7 +163,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
         navLabel: "Shop prices",
         title: "Rust shop prices from team chat | Rustbot",
         description:
-            "Search every vending machine on the map from Rust team chat. Ask what an item costs, who sells it, and what to price against. No walking, no map scrolling.",
+            "Search every vending machine on the server from Rust team chat. Ask what an item costs, who is selling it and what to price against, without opening shops one by one.",
         h1: "Shop prices, without the walk",
         intro: "Every vending machine on the map, searched from team chat.",
         kind: "blocks",
@@ -177,7 +171,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
             {
                 kind: "p",
                 text:
-                    "Finding a seller in Rust normally means running a lap of the map and reading signs. Rustbot already has every vending machine on the server in memory, so asking is a line of chat and the answer names the grid.",
+                    "Rust gives you no way to search the shops. The map shows you where they are, but working out who is selling rockets, and for how much, means opening them one at a time and reading every list. Rustbot searches all of them at once and answers in team chat with the price and the grid.",
             },
             { kind: "h", text: "Ask what it costs" },
             {
@@ -209,7 +203,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
             {
                 kind: "p",
                 text:
-                    "Two details matter there and both are handled. Prices are compared per item, so a shop selling two for 300 competes at 150 rather than 300. Blueprints are excluded, because a blueprint is a different good from the item and pricing against one would mislead you.",
+                    "Prices are compared per item, so a shop selling two for 300 competes at 150 rather than at 300. Undercutting the printed number would have put you above them.",
             },
             { kind: "h", text: "Watch for a listing" },
             {
@@ -217,12 +211,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
                 text:
                     "!watch names an item you want and the bot tells you when one shows up in a shop, so you can stop checking. !watchlist shows what you are watching and !unwatch drops it. The list survives restarts.",
             },
-            {
-                kind: "note",
-                text:
-                    "All of this reads the map data the bot already collects, so a shop lookup costs the game server nothing extra. " +
-                    CTA_NOTE,
-            },
+            { kind: "note", text: CTA_NOTE },
         ],
     },
 
@@ -264,7 +253,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
             {
                 kind: "p",
                 text:
-                    "It also tells the two heli endings apart. One that vanishes off the edge of the map timed out and flew away, and there is nothing to collect. One that goes down on the map left a crash site, and the announcement names the grid.",
+                    "It announces how the heli ended, too: shot down, with the grid the crash site is in, or despawned when it left without anything to collect.",
             },
             { kind: "h", text: "New shops, as they appear" },
             {
@@ -289,7 +278,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
             {
                 kind: "p",
                 text:
-                    "Losing a base to upkeep is losing it to admin work. Pair a storage monitor to a tool cupboard and Rustbot reads what is left in it, then speaks up in team chat while there is still time to do something.",
+                    "Pair a storage monitor to each of your tool cupboards and you get one overview of all of them: how long every base has left, in one line. The outpost farm and the far compound are the ones that decay, because they are the ones you forget, and this is what stops that happening.",
             },
             { kind: "h", text: "Two warnings, not a stream of them" },
             {
@@ -302,7 +291,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
             {
                 kind: "p",
                 text:
-                    "That is deliberately quiet. An earlier version warned a day ahead, which is the normal state of a tool cupboard, so it fired constantly and everybody learned to ignore it. Refill the cupboard and the warning re-arms itself for next time.",
+                    "Two lines per cupboard, per emptying, and nothing in between. An alert you get used to ignoring is not an alert. Refill the cupboard and the warning re-arms itself for next time.",
             },
             { kind: "h", text: "Ask instead of waiting" },
             {
@@ -428,11 +417,11 @@ export const PUBLIC_PAGES: PublicPage[] = [
                     "The event history: what happened, where, and how long ago.",
                 ],
             },
-            { kind: "h", text: "Kind to the game server" },
+            { kind: "h", text: "Open it with your team" },
             {
                 kind: "p",
                 text:
-                    "The map image is fetched once per wipe and cached, and marker updates come from the single shared read the bot already does for the whole server. Opening the dashboard does not multiply the load, however many of you have it open.",
+                    "Share a server with a teammate's account and they get the same page: the same map, the same switches, the same chat. Everyone can have it open at once.",
             },
             { kind: "note", text: CTA_NOTE },
         ],
