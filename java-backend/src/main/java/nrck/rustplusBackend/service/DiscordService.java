@@ -16,6 +16,8 @@ import java.util.stream.Stream;
 @Service
 public class DiscordService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DiscordService.class);
+
     private final UserRepository userRepository;
     private final BotRepository botRepository;
     private final PairTokenRepository pairTokenRepository;
@@ -76,6 +78,23 @@ public class DiscordService {
                 return ResponseEntity.status(HttpStatus.GONE).body("token expired");
             }
             return userRepository.findById(pt.getUserId()).map(user -> {
+                // Take the id off whoever held it first. `discordId` is indexed
+                // but deliberately NOT unique, and the only reader is an
+                // Optional-returning derived finder — which throws
+                // IncorrectResultSizeDataAccessException the moment two documents
+                // match. Someone with two platform accounts pairing the same
+                // Discord to both (two invite codes during a beta is ordinary)
+                // therefore broke every Discord command they had, permanently,
+                // with a 500 that points at the database rather than at pairing.
+                userRepository.findByDiscordId(discordId).ifPresent(previous -> {
+                    if (previous.getId().equals(user.getId())) return;
+                    log.info("discord id moved from {} to {}", previous.getUsername(), user.getUsername());
+                    mongoTemplate.updateFirst(
+                            org.springframework.data.mongodb.core.query.Query.query(
+                                    org.springframework.data.mongodb.core.query.Criteria.where("_id").is(previous.getId())),
+                            new org.springframework.data.mongodb.core.query.Update().unset("discordId"),
+                            nrck.rustplusBackend.model.User.class);
+                });
                 user.setDiscordId(discordId);
                 // One field. A whole-document save from a copy read moments ago
                 // can write back an enabled flag or tokenVersion an admin changed

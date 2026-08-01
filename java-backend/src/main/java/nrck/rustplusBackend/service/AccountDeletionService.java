@@ -93,8 +93,19 @@ public class AccountDeletionService {
                 try {
                     credentialsRepository.deleteById(user.getCredId());
                 } catch (RuntimeException e) {
-                    log.warn("could not delete credentials {} for {}: {}",
-                            user.getCredId(), username, e.getMessage());
+                    // ABORT, do not carry on. Deleting the user next would strip
+                    // the only pointer to that document, and it holds a Rust+ auth
+                    // token in plain text — unfindable afterwards, so no cleanup
+                    // and no future cascade can ever reach it. That is the exact
+                    // orphan this ordering exists to prevent, so swallowing the
+                    // failure defeated the design. Deletion is idempotent: the
+                    // bots and shares already removed stay removed, and a retry
+                    // finishes the job.
+                    log.error("aborting deletion of {}: credentials {} could not be deleted: {}",
+                            username, user.getCredId(), e.getMessage());
+                    return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                            .body("could not delete your stored Rust+ credentials - nothing else was removed, "
+                                    + "please try again");
                 }
             }
 
