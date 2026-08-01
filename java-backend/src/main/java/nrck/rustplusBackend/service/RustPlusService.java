@@ -115,11 +115,41 @@ public class RustPlusService {
      * cannot clobber anything but its own field.
      */
     private void setBotField(String botId, String field, Object value) {
+        applyToBot(botId, new org.springframework.data.mongodb.core.query.Update().set(field, value));
+    }
+
+    /**
+     * The same treatment for the USER-side mutations.
+     *
+     * <p>The heartbeat endpoints were converted above; every mutation a person
+     * triggers still did findById -> mutate -> {@code save()} of the whole
+     * document, and {@code RustPlusBot} has no {@code @Version}, so a save is a
+     * full replace with no optimistic locking. While a bot runs, the node is
+     * continuously {@code $set}-ing trackedPlayers, teamLastOnline, deviceGroups,
+     * watchedItems and wipeState on that same document — so anything landing
+     * between a user path's read and its save was silently rolled back. Re-pair a
+     * running server (routine — every re-pair pushes an FCM notification) and the
+     * !track the team added a second ago is gone; two people on a shared bot each
+     * run !add and one device vanishes though both were told "saved". stopBot's
+     * window even spans a full HTTP round trip to node-bot, during which the
+     * node's own teardown writes land and are then overwritten by the stale save.
+     */
+    private void applyToBot(String botId, org.springframework.data.mongodb.core.query.Update update) {
         mongoTemplate.updateFirst(
                 org.springframework.data.mongodb.core.query.Query.query(
                         org.springframework.data.mongodb.core.query.Criteria.where("_id").is(botId)),
-                new org.springframework.data.mongodb.core.query.Update().set(field, value),
+                update,
                 RustPlusBot.class);
+    }
+
+    /**
+     * True when a map key is safe to address as a dotted path. Mongo cannot
+     * {@code $set} a sub-field whose key contains a dot, and a leading {@code $}
+     * is an operator — a device id is a numeric Rust entity id so neither ever
+     * happens, but a whole-document write is the honest fallback if one does.
+     */
+    private static boolean addressableKey(String key) {
+        return key != null && !key.isEmpty() && key.indexOf('.') < 0 && key.charAt(0) != '$';
     }
 
     /**
@@ -323,8 +353,13 @@ public class RustPlusService {
                 .map(existing -> {
                     log.info("re-pairing of {}:{} refreshes existing bot {} (owner {})",
                             incoming.getIp(), incoming.getPort(), existing.getId(), ownerId);
+                    // Credential refresh only. This runs on every re-pair of a
+                    // RUNNING bot, whose document the node is actively writing to.
                     existing.setSteam(incoming.getSteam());
                     existing.setToken(incoming.getToken());
+                    applyToBot(existing.getId(), new org.springframework.data.mongodb.core.query.Update()
+                            .set("steam", incoming.getSteam())
+                            .set("token", incoming.getToken()));
 
                     // One-per-team rule, but only for a bot that is NOT already
                     // running: a re-pair of a running bot is a credential
@@ -335,7 +370,7 @@ public class RustPlusService {
                                 teamRuleBlocker(ownerId, existing.getIp(), existing.getPort(), existing.getId());
                         if (blocker.isPresent()) {
                             existing.setRunning(false);
-                            botRepository.save(existing);
+                            setBotField(existing.getId(), "running", false);
                             log.info("re-pairing refreshed credentials of bot {} but did NOT start it: " +
                                             "running bot {} already covers this team (one Rustbot per team)",
                                     existing.getId(), blocker.get().getId());
@@ -348,10 +383,11 @@ public class RustPlusService {
                         // must not cost anyone theirs.
                         makeRoomForPairing(ownerId, existing.getId());
                         existing.setLastStartedAt(System.currentTimeMillis());
+                        setBotField(existing.getId(), "lastStartedAt", existing.getLastStartedAt());
                     }
 
                     existing.setRunning(true);
-                    botRepository.save(existing);
+                    setBotField(existing.getId(), "running", true);
                     cacheService.addRunningBot(existing.getId());
                     restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=fcm", existing, String.class);
                     return true;
@@ -483,10 +519,7 @@ public class RustPlusService {
                 String serverName = Objects.requireNonNull(
                         restTemplate.getForObject(botConfig.REST_URL() + "/bots" + "/name?botId=" + botId, String.class))
                         .replaceAll("^\"|\"$", "");
-                botRepository.findById(botId).ifPresent(b -> {
-                    b.setName(serverName);
-                    botRepository.save(b);
-                });
+                setBotField(botId, "name", serverName);
             } catch (Exception e) {
                 log.warn("server-name fetch for bot {} failed: {}", botId, e.getMessage());
             }
@@ -497,8 +530,12 @@ public class RustPlusService {
     public ResponseEntity<String> addUserToBot(Authentication auth, String botId, String username) {
         return isBotOwner(auth, botId)
                 .map(bot -> userRepository.findByUsername(username).map(user -> {
-                    bot.addAllowedUser(user.getId());
-                    botRepository.save(bot);
+                    // $addToSet, not a whole-document save: the owner already has
+                    // access, and set semantics make a double click a no-op
+                    // rather than a duplicate entry.
+                    if (!user.getId().equals(bot.getOwnerId())) {
+                        applyToBot(botId, new org.springframework.data.mongodb.core.query.Update().addToSet("allowedUsers", user.getId()));
+                    }
                     return ResponseEntity.ok("success");
                 }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build()))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
@@ -508,8 +545,7 @@ public class RustPlusService {
     public ResponseEntity<String> removeUserFromBot(Authentication auth, String botId, String username) {
         return isBotOwner(auth, botId)
                 .map(bot -> userRepository.findByUsername(username).map(user -> {
-                    bot.removeAllowedUser(user.getId());
-                    botRepository.save(bot);
+                    applyToBot(botId, new org.springframework.data.mongodb.core.query.Update().pull("allowedUsers", user.getId()));
                     return ResponseEntity.ok("success");
                 }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build()))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
@@ -552,9 +588,12 @@ public class RustPlusService {
             String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=ui", bot, String.class);
             cacheService.addRunningBot(botId);
             // Persist desired-running so the set survives a backend restart (#8).
-            bot.setRunning(true);
-            bot.setLastStartedAt(System.currentTimeMillis());
-            botRepository.save(bot);
+            // Two fields, not the whole document: the read above happened before
+            // a full HTTP round trip to node-bot, and the node writes to this
+            // same document while it starts.
+            applyToBot(botId, new org.springframework.data.mongodb.core.query.Update()
+                    .set("running", true)
+                    .set("lastStartedAt", System.currentTimeMillis()));
             return ResponseEntity.ok(response);
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -594,8 +633,9 @@ public class RustPlusService {
             String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/stop?botId=" + bot.getId(),"", String.class);
             cacheService.removeBot(botId);
             // Clear desired-running so a backend restart won't re-start a stopped bot (#8).
-            bot.setRunning(false);
-            botRepository.save(bot);
+            // Field-scoped: the node's teardown-time writes land inside the stop
+            // round trip above, and a whole-document save would undo them.
+            setBotField(botId, "running", false);
             return ResponseEntity.ok(response);
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -653,7 +693,8 @@ public class RustPlusService {
     /** Revoke a user's access to a bot they don't own (deletion cascade). */
     public void revokeSharedAccess(RustPlusBot bot, String userId) {
         bot.removeAllowedUser(userId);
-        botRepository.save(bot);
+        applyToBot(bot.getId(),
+                new org.springframework.data.mongodb.core.query.Update().pull("allowedUsers", userId));
     }
 
     /** Let the deletion cascade push one websocket refresh at the end. */
@@ -797,7 +838,13 @@ public class RustPlusService {
     public ResponseEntity<String> addDevice(Authentication authentication, String botId, RustDevice device) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
             bot.addDevice(device);
-            botRepository.save(bot);
+            // One key, so two people running !add for different devices at the
+            // same moment both keep theirs. Before this, one silently lost.
+            if (addressableKey(device.getDeviceId())) {
+                setBotField(botId, "devices." + device.getDeviceId(), device.getDeviceName());
+            } else {
+                botRepository.save(bot);
+            }
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -814,7 +861,16 @@ public class RustPlusService {
             if (removed == null) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body("no such device");
             }
-            botRepository.save(bot);
+            // removeDevice also prunes the id out of every device group, so this
+            // is two fields rather than one - still two instead of the whole
+            // document, which is what trackedPlayers and wipeState needed.
+            if (addressableKey(deviceId)) {
+                applyToBot(botId, new org.springframework.data.mongodb.core.query.Update()
+                        .unset("devices." + deviceId)
+                        .set("deviceGroups", bot.getDeviceGroups()));
+            } else {
+                botRepository.save(bot);
+            }
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -823,7 +879,9 @@ public class RustPlusService {
     public ResponseEntity<String> clearDevices(Authentication authentication, String botId) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
             bot.clearDevices();
-            botRepository.save(bot);
+            applyToBot(botId, new org.springframework.data.mongodb.core.query.Update()
+                    .set("devices", bot.getDevices())
+                    .set("deviceGroups", bot.getDeviceGroups()));
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -1363,13 +1421,13 @@ public class RustPlusService {
                 for (RustPlusBot other : botRepository.findByDiscordChannelId(discordChannelId)) {
                     if (other.getId().equals(botId)) continue;
                     other.setDiscordChannelId(null);
-                    botRepository.save(other);
+                    setBotField(other.getId(), "discordChannelId", null);
                     log.info("discord channel {} detached from bot {} (bound to {})",
                             discordChannelId, other.getId(), botId);
                 }
             }
             bot.setDiscordChannelId(discordChannelId);
-            botRepository.save(bot);
+            setBotField(botId, "discordChannelId", discordChannelId);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }

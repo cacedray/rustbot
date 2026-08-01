@@ -11,6 +11,8 @@ import nrck.rustplusBackend.repo.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -38,11 +40,13 @@ import static org.mockito.Mockito.*;
 class DiscordChannelBindingTest {
 
     private BotRepository botRepository;
+    private MongoTemplate mongoTemplate;
     private RustPlusService service;
 
     @BeforeEach
     void setUp() {
         botRepository = mock(BotRepository.class);
+        mongoTemplate = mock(MongoTemplate.class);
         service = new RustPlusService(
                 mock(BackendConfig.BotConfig.class),
                 mock(RestTemplate.class),
@@ -52,7 +56,7 @@ class DiscordChannelBindingTest {
                 mock(CacheService.class),
                 mock(ChatLogRepository.class),
                 mock(RestoreExecutor.class),
-                mock(MongoTemplate.class));
+                mongoTemplate);
     }
 
     private static Authentication auth(String username, String userId, String... authorities) {
@@ -78,7 +82,7 @@ class DiscordChannelBindingTest {
                 service.addDiscordChannel(auth("mallory", "mallory"), "mine", "victim-channel");
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
-        verify(botRepository, never()).save(any());
+        verifyNoInteractions(mongoTemplate);
     }
 
     /** Admin is not an exception: nothing about being an admin proves you hold that channel. */
@@ -90,7 +94,7 @@ class DiscordChannelBindingTest {
                 service.addDiscordChannel(auth("nils", "nils", "admin"), "mine", "victim-channel");
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
-        verify(botRepository, never()).save(any());
+        verifyNoInteractions(mongoTemplate);
     }
 
     @Test
@@ -103,7 +107,9 @@ class DiscordChannelBindingTest {
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("c1", target.getDiscordChannelId());
-        verify(botRepository).save(target);
+        // Field-scoped, not a whole-document save: this document is written by
+        // the node while the bot runs.
+        verify(mongoTemplate).updateFirst(any(Query.class), any(Update.class), eq(RustPlusBot.class));
     }
 
     /** One channel, one bot: the incumbent is still detached, so !switch keeps working. */
