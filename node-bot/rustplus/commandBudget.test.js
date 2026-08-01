@@ -1,0 +1,79 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const RustCommandHandler = require("./RustCommandHandler.js");
+
+// In-game chat is open to whoever is in the team, and the BattleMetrics
+// allowance those commands spend is one global bucket shared by every bot of
+// every tenant. One hostile player typing !tracki with a fresh id once a second
+// could empty it for the whole platform, stalling every other bot's roster poll.
+
+function rig() {
+	const clock = { t: 0, now: () => clock.t };
+	const sent = [];
+	const ran = [];
+	const bot = {
+		sendTeamMessage: (m) => sent.push(m),
+		log: { info() {}, warn() {} },
+		trackPlayerById: (a) => ran.push(["tracki", a]),
+		trackPlayer: (a) => ran.push(["track", a]),
+		listTracked: () => ran.push(["tracklist"]),
+	};
+	const rustplus = { getInfo: (cb) => ran.push(["pop"]) };
+	const handler = new RustCommandHandler(rustplus, bot, {
+		logChat() {},
+		sendMessageToBoundChannels() {},
+	}, clock.now);
+	return { handler, clock, sent, ran };
+}
+
+test("a burst of !tracki is served, then refused", () => {
+	const { handler, ran } = rig();
+
+	for (let i = 0; i < 20; i++) handler.dispatch(`!tracki 10000${i}`, "Mallory");
+
+	// The burst size is the budget's capacity; everything past it is dropped.
+	assert.equal(ran.length, 8);
+	assert.deepEqual(ran[0], ["tracki", "100000"]);
+});
+
+test("the refusal is announced once, not once per refused command", () => {
+	const { handler, sent } = rig();
+
+	for (let i = 0; i < 50; i++) handler.dispatch(`!tracki 10000${i}`, "Mallory");
+
+	const notices = sent.filter((m) => m.startsWith("Slow down"));
+	assert.equal(notices.length, 1);
+	// The notice is itself a chat send, so it has to fit Rust's limits.
+	assert.ok(notices[0].length <= 128);
+	assert.ok(/^[\x20-\x7e]*$/.test(notices[0]), "in-game chat is ASCII only");
+});
+
+test("the budget refills, so a throttled team is not locked out", () => {
+	const { handler, clock, ran } = rig();
+	for (let i = 0; i < 20; i++) handler.dispatch(`!tracki 10000${i}`, "Mallory");
+	assert.equal(ran.length, 8);
+
+	clock.t += 60_000; // a minute earns 10 tokens, but the bucket holds 8
+	for (let i = 0; i < 20; i++) handler.dispatch(`!tracki 20000${i}`, "Mallory");
+
+	assert.equal(ran.length, 16);
+});
+
+test("commands that cost nobody else anything are never throttled", () => {
+	const { handler, ran } = rig();
+	for (let i = 0; i < 20; i++) handler.dispatch("!tracki 1", "Mallory");
+	ran.length = 0;
+
+	for (let i = 0; i < 30; i++) handler.dispatch("!tracklist", "Mallory");
+
+	assert.equal(ran.length, 30);
+});
+
+test("an unknown command spends nothing", () => {
+	const { handler, ran } = rig();
+
+	for (let i = 0; i < 50; i++) handler.dispatch("!notacommand", "Mallory");
+	for (let i = 0; i < 8; i++) handler.dispatch(`!tracki 3000${i}`, "Nils");
+
+	assert.equal(ran.length, 8);
+});

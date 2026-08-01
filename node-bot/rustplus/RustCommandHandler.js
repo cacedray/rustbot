@@ -3,8 +3,35 @@
 // the explicit escape hatch when a device and a group share a name (!t/!toggle
 // prefer the device).
 const { timeLine } = require("./gameClock.js");
+const { TokenBucket } = require("../util/tokenBucket.js");
 
 const HIDDEN_FROM_HELP = new Set(["!adddevice", "!groupadd", "!togglegroup"]);
+
+// Commands that reach BattleMetrics. The budget they spend is NOT this team's:
+// bm-gateway holds one global token bucket (BM_MAX_RPM, 59/min in prod) shared
+// by every bot of every tenant, and its interactive queue drains before the
+// background one — so a stranger in one team typing "!tracki 100001",
+// "!tracki 100002", ... once a second empties the allowance for the whole
+// platform, and every other bot's roster poll queues until it times out. Each
+// distinct id is a distinct cache key, so caching does not blunt it.
+const BM_COMMANDS = new Set([
+	"!track",
+	"!tracki",
+	"!online",
+	"!tgnew",
+	"!tgadd",
+	"!wipe",
+]);
+
+// Generous for a human, useless as a flood: the burst covers setting up a track
+// group in one sitting, and the sustained rate is well under what one bot would
+// need to matter against the global ceiling.
+const BM_BUDGET = { capacity: 8, refillPerMinute: 10 };
+
+// The "slow down" reply costs 2 Rust+ tokens to send, so answering every refused
+// command would be the same amplification wearing a different hat. Say it once,
+// then go quiet until the sender has had time to read it.
+const THROTTLE_NOTICE_MS = 30_000;
 
 // Join items into "<prefix> a, b, c" lines that stay under Rust's ~128-char chat
 // truncation, continuing on further lines instead of being cut off. Only the
@@ -29,10 +56,39 @@ function chunkList(prefix, items, maxLen = 120) {
 }
 
 class RustCommandHandler {
-	constructor(rustplus, rustBot, botManager) {
+	constructor(rustplus, rustBot, botManager, now = Date.now) {
 		this.rustBot = rustBot;
 		this.rustplus = rustplus;
 		this.botManager = botManager;
+		this._now = now;
+		// Per bot, not per sender: the sender's name is the only handle chat
+		// gives us and it is attacker-chosen, so a per-sender budget would be
+		// bypassed by typing under a second name.
+		this.bmBudget = new TokenBucket({ ...BM_BUDGET, now });
+		// Not 0: with an injected clock that starts near zero, 0 reads as "just
+		// warned" and swallows the first notice, which is the one that matters.
+		this.lastThrottleNotice = -Infinity;
+	}
+
+	/**
+	 * True when the command may run. Refused commands are answered at most once
+	 * per {@link THROTTLE_NOTICE_MS} and otherwise dropped in silence.
+	 */
+	allow(baseCommand) {
+		if (!BM_COMMANDS.has(baseCommand)) return true;
+		if (this.bmBudget.take()) return true;
+
+		const now = this._now();
+		if (now - this.lastThrottleNotice >= THROTTLE_NOTICE_MS) {
+			this.lastThrottleNotice = now;
+			this.rustBot.log.warn(
+				`command budget empty, refusing ${baseCommand} (BattleMetrics lookups are shared platform-wide)`,
+			);
+			this.rustBot.sendTeamMessage(
+				"Slow down - player lookups are rate limited across all servers. Try again shortly.",
+			);
+		}
+		return false;
 	}
 
 	handleTeamMessage(message, discordChannel) {
@@ -276,7 +332,9 @@ class RustCommandHandler {
 			},
 		});
 
-		commands[baseCommand]?.(args.join(" "), sender);
+		if (!commands[baseCommand]) return;
+		if (!this.allow(baseCommand)) return;
+		commands[baseCommand](args.join(" "), sender);
 	}
 
 	// convertTime lived here and hardcoded "24 in-game hours = 60 real minutes"
