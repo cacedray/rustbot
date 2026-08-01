@@ -1,3 +1,16 @@
+// NOTE ON web/index.html (moved out of the file itself 2026-08-01): those are
+// the LANDING page's tags, and also the fallback for every route that is not
+// prerendered — dashboard, live view, admin, all behind a login and none of them
+// indexable. This script rewrites title, description, og:title, og:description
+// and og:url per page and adds a self-referencing canonical, as it bakes each
+// public route into its own HTML file. IT MATCHES THOSE TAGS BY SHAPE, so keep
+// them one per line in index.html and keep the attribute order.
+//
+// og:image is 1200x630 because that is what a large card wants; the square logo
+// it replaced rendered as a thumbnail beside the text instead of a banner above.
+//
+// The comments used to sit in index.html, which meant every prerendered page
+// shipped them to every visitor.
 // Build step 3 of 3: turn the SSR bundle into real HTML files.
 //
 //   vite build                    -> dist/            (client bundle + index.html template)

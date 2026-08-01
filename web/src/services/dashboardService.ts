@@ -1,6 +1,12 @@
 import { TOKEN } from "../types";
 import { noteAuthResponse } from "./session";
 
+// Same helper, and the same reason, as botservices.ts: an id goes into a
+// query string, and a value that is not encoded is a value that can end the
+// parameter and start another one. Ids are server-minted ObjectIds today,
+// which is a property of the current data rather than of this code.
+const enc = (value: string) => encodeURIComponent(value ?? "");
+
 // Live-dashboard API (backend /bots/dashboard/**, owner/shared/admin gated).
 // Only the map data lives here — the per-tick snapshot arrives over the /ws
 // channel (see backendConnection/websocket.ts subscribeDashboard), never REST.
@@ -275,7 +281,7 @@ export interface MapMeta {
 // callers retry.
 export const getMapMeta = async (botId: string, token: TOKEN): Promise<MapMeta | null> => {
   try {
-    const res = await authedFetch(`/bots/dashboard/mapMeta?botId=${botId}`, token);
+    const res = await authedFetch(`/bots/dashboard/mapMeta?botId=${enc(botId)}`, token);
     if (!res.ok) return null;
     return (await res.json()) as MapMeta | null;
   } catch (err) {
@@ -293,7 +299,7 @@ export const getVendyDetail = async (
 ): Promise<VendyDetail | "gone" | null> => {
   try {
     const res = await authedFetch(
-      `/bots/dashboard/vendyDetail?botId=${botId}&markerId=${markerId}`,
+      `/bots/dashboard/vendyDetail?botId=${enc(botId)}&markerId=${markerId}`,
       token,
     );
     if (res.status === 404) return "gone";
@@ -314,7 +320,7 @@ export const toggleSwitch = async (
   token: TOKEN,
 ): Promise<boolean> => {
   try {
-    const res = await authedFetch(`/bots/dashboard/toggle?botId=${botId}`, token, {
+    const res = await authedFetch(`/bots/dashboard/toggle?botId=${enc(botId)}`, token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ entityId, value }),
@@ -337,7 +343,7 @@ export const toggleDeviceGroup = async (
   token: TOKEN,
 ): Promise<boolean> => {
   try {
-    const res = await authedFetch(`/bots/dashboard/toggle?botId=${botId}`, token, {
+    const res = await authedFetch(`/bots/dashboard/toggle?botId=${enc(botId)}`, token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ groupName, value }),
@@ -359,7 +365,7 @@ export const sendTeamChat = async (
   token: TOKEN,
 ): Promise<boolean> => {
   try {
-    const res = await authedFetch(`/bots/dashboard/say?botId=${botId}`, token, {
+    const res = await authedFetch(`/bots/dashboard/say?botId=${enc(botId)}`, token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message }),
@@ -382,7 +388,7 @@ export const addGroup = async (
   token: TOKEN,
 ): Promise<string | null> => {
   try {
-    const res = await authedFetch(`/bots/dashboard/addGroup?botId=${botId}`, token, {
+    const res = await authedFetch(`/bots/dashboard/addGroup?botId=${enc(botId)}`, token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ x, y }),
@@ -398,7 +404,7 @@ export const addGroup = async (
 
 export const deleteGroup = async (botId: string, name: string, token: TOKEN): Promise<boolean> => {
   try {
-    const res = await authedFetch(`/bots/dashboard/deleteGroup?botId=${botId}`, token, {
+    const res = await authedFetch(`/bots/dashboard/deleteGroup?botId=${enc(botId)}`, token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name }),
@@ -421,7 +427,7 @@ export const addGroupMember = async (
   token: TOKEN,
 ): Promise<AddMemberResult> => {
   try {
-    const res = await authedFetch(`/bots/dashboard/addGroupMember?botId=${botId}`, token, {
+    const res = await authedFetch(`/bots/dashboard/addGroupMember?botId=${enc(botId)}`, token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, query }),
@@ -442,7 +448,7 @@ export const untrackPlayer = async (
   token: TOKEN,
 ): Promise<boolean> => {
   try {
-    const res = await authedFetch(`/bots/dashboard/untrackPlayer?botId=${botId}`, token, {
+    const res = await authedFetch(`/bots/dashboard/untrackPlayer?botId=${enc(botId)}`, token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ bmId }),
@@ -463,7 +469,7 @@ export const removeGroupMember = async (
   token: TOKEN,
 ): Promise<boolean> => {
   try {
-    const res = await authedFetch(`/bots/dashboard/removeGroupMember?botId=${botId}`, token, {
+    const res = await authedFetch(`/bots/dashboard/removeGroupMember?botId=${enc(botId)}`, token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, bmId }),
@@ -497,7 +503,7 @@ export const fetchMapImage = async (
 ): Promise<string | null> => {
   try {
     const res = await authedFetch(
-      `/bots/dashboard/mapImage?botId=${botId}${cacheBust(mapVersion)}`,
+      `/bots/dashboard/mapImage?botId=${enc(botId)}${cacheBust(mapVersion)}`,
       token,
     );
     if (!res.ok) return null;
@@ -535,7 +541,7 @@ export const fetchRustmapsMonuments = async (
 ): Promise<RustmapsMonument[] | null> => {
   try {
     const res = await authedFetch(
-      `/bots/dashboard/rustmapsMonuments?botId=${botId}${cacheBust(mapVersion)}`,
+      `/bots/dashboard/rustmapsMonuments?botId=${enc(botId)}${cacheBust(mapVersion)}`,
       token,
     );
     if (!res.ok) return null;
@@ -555,7 +561,7 @@ export const fetchRustmapsOverlay = async (
 ): Promise<string | null> => {
   try {
     const res = await authedFetch(
-      `/bots/dashboard/rustmapsLayer?botId=${botId}&layer=${encodeURIComponent(layer)}` +
+      `/bots/dashboard/rustmapsLayer?botId=${enc(botId)}&layer=${encodeURIComponent(layer)}` +
         cacheBust(mapVersion),
       token,
     );

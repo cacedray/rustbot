@@ -21,7 +21,7 @@
 #
 # Secrets are read from a sibling .env file (gitignored, created on the server):
 #   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD, BOT_CONTROL_KEY,
-#   DISCORD_TOKEN, DISCORD_BOT_TOKEN, DISCORD_BOT_ID, BATTLEMETRICS,
+#   DISCORD_TOKEN, BATTLEMETRICS,
 #   MONGO_ROOT_USER, MONGO_ROOT_PASSWORD, MONGO_APP_USER, MONGO_APP_PASSWORD
 #
 # MongoDB now runs with --auth (2026-07-27). On a stack that already holds data
@@ -44,7 +44,13 @@ x-logging: &default-logging
 
 services:
   mongodb:
-    image: mongo:7
+    # Pinned to a patch version, not the floating major. `mongo:7` moves
+    # whenever upstream publishes, so a `docker compose pull` during a
+    # release — which is tag-pinned for every other service — could take the
+    # DATABASE to a new minor as a side effect, on a box with no swap and a
+    # backup restore path nobody wants to exercise unplanned. Bump this
+    # deliberately, as its own change.
+    image: mongo:7.0.14
     container_name: mongodb
     restart: always
     logging: *default-logging
@@ -185,8 +191,6 @@ services:
       # (mirrored team chat, the 60s status panel) — see discord/bridgeClient.js.
       # Unset = game-only, exactly like the old missing-DISCORD_TOKEN path.
       DISCORD_BRIDGE_URL: http://rustplusmgr:2277
-      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
-      DISCORD_BOT_ID: ${DISCORD_BOT_ID}
       # All BattleMetrics traffic goes through the gateway — node-bot no longer
       # holds the BM token or talks to api.battlemetrics.com itself.
       BM_GATEWAY_URL: http://bmgateway:3000

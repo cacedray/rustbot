@@ -6,16 +6,6 @@
     <link rel="alternate icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=5" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <!--
-      These are the LANDING page's tags, and also the fallback for every route
-      that is not prerendered (dashboard, live view, admin — all behind a login,
-      none of them indexable).
-
-      scripts/prerender.mjs rewrites title, description, og:title, og:description
-      and og:url per page, and adds a self-referencing canonical, as it bakes each
-      public route into its own HTML file. It matches these tags by shape, so keep
-      them one per line and keep the attribute order.
-    -->
     <title>Rustbot — free hosted Rust+ Discord bot, no self-hosting</title>
     <meta
       name="description"
@@ -29,9 +19,6 @@
       content="Free hosted Rust+ bot: shop prices, heli and cargo alerts, upkeep, player tracking, live map. No Node.js, no VPS. In beta — join the Discord for access."
     />
     <meta property="og:url" content="https://rustbot.ccdray.com/" />
-    <!-- 1200x630, which is what a large card wants. This file was already in
-         public/ and referenced nowhere; the square logo it replaces rendered as
-         a thumbnail beside the text instead of a banner above it. -->
     <meta property="og:image" content="https://rustbot.ccdray.com/og-cover.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
