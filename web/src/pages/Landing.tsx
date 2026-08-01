@@ -1,9 +1,8 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
-import DiscordMark from "../components/DiscordMark";
 import HeroMap from "./landing/HeroMap";
 import LiveDemos from "./landing/LiveDemos";
+import { PublicBar, PublicFoot } from "../marketing/PublicChrome";
 import { DISCORD_COMMUNITY_URL } from "../links";
 import "../landing.css";
 
@@ -26,55 +25,11 @@ import "../landing.css";
 // Layout lives in landing.css (everything .lp-*, no overlap with App.css).
 
 const Landing: React.FC = () => {
-    const { isAuthenticated } = useAuth();
-
+    // The bar and footer are shared with the marketing pages (PublicChrome), so
+    // the signed-in/signed-out logic that used to live here lives there now.
     return (
         <div className="lp">
-            <header className="lp-bar">
-                <div className="lp-bar-inner">
-                    <a className="lp-brand" href="#top">
-                        <div className="brand-mark">R</div>
-                        <span className="brand-word">RUSTBOT</span>
-                    </a>
-                    <div className="hdr-divider" />
-                    <nav className="lp-nav">
-                        <a href="#live">Dashboard preview</a>
-                        <a href="#features">Features</a>
-                        <a href="#setup">Setup</a>
-                        <a
-                            className="discord"
-                            href={DISCORD_COMMUNITY_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            <DiscordMark size={14} />
-                            <span>Discord</span>
-                        </a>
-                    </nav>
-                    <div className="lp-bar-spacer" />
-                    <div className="lp-bar-actions">
-                        {isAuthenticated ? (
-                            <Link className="lp-btn accent sm" to="/dashboard">
-                                Open dashboard
-                            </Link>
-                        ) : (
-                            <>
-                                <Link className="lp-bar-signin" to="/login">
-                                    Log in
-                                </Link>
-                                <a
-                                    className="lp-btn accent sm"
-                                    href={DISCORD_COMMUNITY_URL}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                >
-                                    Get an invite
-                                </a>
-                            </>
-                        )}
-                    </div>
-                </div>
-            </header>
+            <PublicBar sectionLinks />
 
             <section className="lp-hero" id="top">
                 <div className="lp-hero-map" aria-hidden="true">
@@ -93,6 +48,15 @@ const Landing: React.FC = () => {
                             See teammates, events and vending machines on a live map. Flip
                             switches individually or as groups straight from the browser. Track
                             players and see when they were last online.
+                        </p>
+                        {/* Verbatim, as specified by the site owner, em dash included
+                            (the house no-em-dash rule is waived for the strings they
+                            wrote themselves). It is also the acceptance test for the
+                            whole prerender: "no Node.js" has to appear in the RAW
+                            response of "/", which it cannot in a client-rendered SPA. */}
+                        <p className="lp-lead lp-claim">
+                            Rustbot is hosted and free during beta — no Node.js, no VPS, no
+                            self-hosting.
                         </p>
                         <div className="lp-hero-actions">
                             <a
@@ -404,13 +368,40 @@ const Landing: React.FC = () => {
                 </div>
             </section>
 
+            {/* Pricing and access, as its own section rather than a line in the
+                CTA: "is this actually free" is the question a stranger arrives
+                with, and it deserves an answer they can link to. Both paragraphs
+                are verbatim from the site owner. */}
+            <section className="lp-section" id="pricing">
+                <div className="lp-wrap">
+                    <div className="lp-head">
+                        <h2>Free during beta.</h2>
+                        <p>
+                            No card, no trial clock, and no feature held back behind an upgrade
+                            button.
+                        </p>
+                    </div>
+                    <div className="lp-pricing">
+                        <p>
+                            Free during beta, and staying free for the next several months while
+                            we scale. Paid plans will come eventually — beta users will get
+                            advance notice before anything changes.
+                        </p>
+                        <p>
+                            Access is by invite during beta: join the Discord and you'll be
+                            approved.
+                        </p>
+                    </div>
+                </div>
+            </section>
+
             <section className="lp-cta">
                 <div className="lp-wrap lp-cta-inner">
-                    <span className="lp-eyebrow accent">Closed beta</span>
+                    <span className="lp-eyebrow accent">Free during beta</span>
                     <h2>Get started</h2>
                     <p>
-                        Rustbot is invite-only right now. Join the community Discord to request
-                        an invitation link.
+                        Join the community Discord and ask for access. Approval hands you a
+                        sign-up link.
                     </p>
                     <div className="lp-cta-actions">
                         <a
@@ -435,22 +426,7 @@ const Landing: React.FC = () => {
                 </div>
             </section>
 
-            <div className="lp-wrap">
-                <footer className="lp-foot">
-                    <div className="lp-foot-brand">
-                        <span className="brand-mark sm" aria-hidden="true">
-                            R
-                        </span>
-                        <span>Not affiliated with or endorsed by Facepunch Studios</span>
-                    </div>
-                    <nav className="lp-foot-links">
-                        <a href={DISCORD_COMMUNITY_URL} target="_blank" rel="noopener noreferrer">
-                            Discord
-                        </a>
-                        <Link to="/login">Log in</Link>
-                    </nav>
-                </footer>
-            </div>
+            <PublicFoot />
         </div>
     );
 };

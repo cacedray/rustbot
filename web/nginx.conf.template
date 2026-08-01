@@ -132,10 +132,29 @@ server {
     # Belt and braces with frame-ancestors, for anything that predates CSP2.
     add_header X-Frame-Options "DENY" always;
 
+    # Text is served uncompressed otherwise, and this site is mostly text: the
+    # JS bundle alone is ~420 kB raw and ~130 kB gzipped, and the prerendered
+    # landing page is ~39 kB of HTML. Everything listed here is compressible;
+    # images and the map JPEG are already compressed and are deliberately absent.
+    # gzip_proxied any matters because a Cloudflare Tunnel sits in front and
+    # nginx would otherwise skip compression for proxied requests.
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 512;
+    gzip_types text/plain text/css text/xml application/javascript application/json
+               application/xml image/svg+xml application/manifest+json;
+
     location / {
         root /usr/share/nginx/html;
         index index.html;
-        try_files $uri /index.html;
+        # Three branches, in order: a real file, a prerendered directory
+        # (/rust-live-map -> /rust-live-map/index.html), then the SPA shell.
+        # Without the middle one every prerendered page fell through to the
+        # shell and served the LANDING page's HTML under its own URL — the same
+        # content on nine URLs, which is the one thing a crawler punishes.
+        try_files $uri $uri/index.html /index.html;
     }
 
     # Browsers still probe /favicon.ico even when a <link rel="icon"> points at an

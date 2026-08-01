@@ -1,19 +1,6 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import Login from './pages/Login';
-import Landing from './pages/Landing';
-import Dashboard from './pages/Dashboard';
-import Docs from './pages/Docs';
-import AdminLayout from './pages/admin/AdminLayout';
-import AdminOverview from './pages/admin/Overview';
-import AdminBots from './pages/admin/Bots';
-import AdminBotDetail from './pages/admin/BotDetail';
-import AdminServers from './pages/admin/Servers';
-import AdminBmGateway from './pages/admin/BmGateway';
-import AdminUsers from './pages/admin/Users';
-import AdminConsole from './pages/admin/Console';
-import ServerDashboard from './pages/ServerDashboard';
-import ProtectedRoute from './components/ProtectedRoute';
+import { BrowserRouter as Router } from 'react-router-dom';
+import AppRoutes from './routes';
 import ErrorBoundary from './components/ErrorBoundary';
 import { AuthProvider } from './context/AuthContext';
 import { BotsProvider } from './context/BotsContext';
@@ -22,70 +9,20 @@ import './App.css'
 // The boundary sits INSIDE the providers so its fallback can still be rendered
 // with the app's context available, and outside the router so a crash in any
 // route lands on it rather than unmounting the whole tree to a blank page.
+//
+// The route table moved to routes.tsx so the build-time prerenderer can render
+// the identical tree under a static router (entry-server.tsx). What the two
+// shells wrap the routes in has to stay identical, in the same order, or
+// hydration is comparing two different trees.
 const App: React.FC = () => {
   return (
     <AuthProvider>
       <BotsProvider>
-      <ErrorBoundary>
-      <Router>
-        <Routes>
-          {/* "/" is the public front door (the only page a stranger can
-              reach); it hands off to /login, and /login sends an
-              already-signed-in visitor on to /dashboard. Shipped 2026-07-31
-              with the live-view showcase redesign, after a long stretch of
-              deliberately not being routed. */}
-          <Route path="/" element={<Landing />} />
-          <Route path="/login" element={<Login />} />
-          <Route
-            path="/dashboard"
-            element={
-              <ProtectedRoute>
-                <Dashboard />
-              </ProtectedRoute>
-            }
-          />
-          {/* Per-server live dashboard (map + team + events), user-facing. */}
-          <Route
-            path="/servers/:botId"
-            element={
-              <ProtectedRoute>
-                <ServerDashboard />
-              </ProtectedRoute>
-            }
-          />
-          {/* Bot feature documentation, linked from the header. */}
-          <Route
-            path="/docs"
-            element={
-              <ProtectedRoute>
-                <Docs />
-              </ProtectedRoute>
-            }
-          />
-          {/* Admin panel: a sidebar-navigated shell (AdminLayout bounces
-              non-admins to /dashboard and owns the shared 10s poll) with one
-              nested route per screen. /admin/bots/:botId is the same URL the
-              old chat-log page had — the transcript now lives inside the
-              richer bot-detail screen, so old links keep working. */}
-          <Route
-            path="/admin"
-            element={
-              <ProtectedRoute>
-                <AdminLayout />
-              </ProtectedRoute>
-            }
-          >
-            <Route index element={<AdminOverview />} />
-            <Route path="bots" element={<AdminBots />} />
-            <Route path="bots/:botId" element={<AdminBotDetail />} />
-            <Route path="servers" element={<AdminServers />} />
-            <Route path="bm" element={<AdminBmGateway />} />
-            <Route path="users" element={<AdminUsers />} />
-            <Route path="console" element={<AdminConsole />} />
-          </Route>
-        </Routes>
-      </Router>
-      </ErrorBoundary>
+        <ErrorBoundary>
+          <Router>
+            <AppRoutes />
+          </Router>
+        </ErrorBoundary>
       </BotsProvider>
     </AuthProvider>
   );

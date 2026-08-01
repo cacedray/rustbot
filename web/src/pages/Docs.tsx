@@ -46,26 +46,19 @@ const NAV = [
 const SPELLED = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 const spell = (n: number) => (n >= 0 && n < SPELLED.length ? SPELLED[n] : String(n));
 
-const Docs = () => {
-  const { token } = useAuth();
-  // The running ceiling is per account (a tier can raise it), so the sentence
-  // below asks rather than hardcoding it. 4 is the stack default and what
-  // everyone has today, which makes it the right thing to render while asking.
-  const [runningLimit, setRunningLimit] = useState(4);
-
-  useEffect(() => {
-    let active = true;
-    void getBotLimits(token).then(limits => {
-      if (active && limits) setRunningLimit(limits.maxRunningBots);
-    });
-    return () => { active = false; };
-  }, [token]);
-
-  return (
-    <div className="content">
-      <AppHeader identName="Docs" identSub="what the bot can do" />
-
-      <main className="docs-page">
+/**
+ * The reference itself, with no page furniture. Rendered inside TWO shells: the
+ * signed-in /docs page (app header, below) and the public, prerendered
+ * /rust-plus-bot-commands (landing bar, PublicDocs.tsx).
+ *
+ * It is shared rather than copied for one reason: this is 40 command
+ * descriptions, and two copies of it would disagree the first time a command is
+ * renamed. The limit arrives as a prop instead of being fetched here, so the
+ * public page does not make an authenticated call it has no token for — a
+ * crawler would collect a 401 on every visit.
+ */
+export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4 }) => (
+      <>
         <h1>What the bot can do</h1>
         <p className="docs-intro">
           The bot sits in your team chat. Type commands right there, or in the
@@ -377,7 +370,31 @@ const Docs = () => {
             </li>
           </ul>
         </section>
+      </>
+);
 
+// The signed-in page. Unchanged for anyone who is already logged in: app
+// header, app footer, and the account's real running limit in the sentence.
+const Docs = () => {
+  const { token } = useAuth();
+  // The running ceiling is per account (a tier can raise it), so the sentence
+  // in the body asks rather than hardcoding it. 4 is the stack default and what
+  // everyone has today, which makes it the right thing to render while asking.
+  const [runningLimit, setRunningLimit] = useState(4);
+
+  useEffect(() => {
+    let active = true;
+    void getBotLimits(token).then(limits => {
+      if (active && limits) setRunningLimit(limits.maxRunningBots);
+    });
+    return () => { active = false; };
+  }, [token]);
+
+  return (
+    <div className="content">
+      <AppHeader identName="Docs" identSub="what the bot can do" />
+      <main className="docs-page">
+        <DocsBody runningLimit={runningLimit} />
       </main>
       <AppFooter />
     </div>

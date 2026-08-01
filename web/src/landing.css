@@ -948,3 +948,170 @@
   .lp-table td { padding-inline: 12px; }
 }
 
+
+/* ==========================================================================
+   Marketing pages (marketing/MarketingPage.tsx)
+
+   The prerendered pages a search result lands on. They wear the landing
+   page's bar, footer and lp-* vocabulary on purpose: someone arriving here
+   from Google should not be able to tell they came in through a side door.
+   Prose measure is narrower than the landing page's full-bleed sections,
+   because these are read rather than scanned.
+   ========================================================================== */
+
+.mk-main {
+  padding-block: clamp(40px, 6vw, 76px) clamp(48px, 7vw, 88px);
+}
+
+/* Same reading measure as the public command reference (.docs-page, 840px), so
+   the two kinds of public page do not feel like two different sites. The
+   landing page keeps the wide --lp-max: it is scanned, these are read. */
+.mk-main > .lp-wrap { max-width: var(--page-max-docs); }
+
+.mk-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding-bottom: clamp(26px, 3.4vw, 38px);
+  margin-bottom: clamp(26px, 3.4vw, 38px);
+  border-bottom: 1px solid var(--border);
+}
+
+.mk-head h1 {
+  font-size: clamp(28px, 4.4vw, 46px);
+  font-weight: 800;
+  line-height: 1.06;
+  max-width: 18ch;
+}
+
+/* The wrap above owns the measure; this just stacks the blocks. */
+.mk-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.mk-h {
+  margin: clamp(18px, 2.4vw, 30px) 0 0;
+  font-size: clamp(19px, 2.2vw, 23px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.mk-p {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 1.7;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+
+.mk-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.mk-list li::marker { color: var(--accent); }
+
+/* The "free during beta, join the Discord" line that closes every page. Set
+   apart from the prose so it reads as the practical answer, not more copy. */
+.mk-note {
+  margin: 10px 0 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-left: 2px solid var(--accent);
+  background: var(--bg-panel);
+  font-size: var(--fs-base);
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.mk-chat { margin: 4px 0; }
+
+/* A table is data, not prose, so it gets the full column and its own scroll
+   rather than being squeezed into the reading measure. */
+.mk-tablewrap {
+  width: min(100%, 900px);
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.mk-table td:first-child {
+  color: var(--text-primary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Every public page links to every other one, in one quiet row above the
+   footer. This is the crawl path AND the reader's way sideways. */
+.lp-foot-map {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  padding: 22px 0 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+
+.lp-foot-map a {
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.lp-foot-map a:hover { color: var(--text-primary); }
+
+@media (max-width: 640px) {
+  .mk-head h1 { max-width: none; }
+}
+
+/* The hosted/free claim under the hero lead, and the pricing block. Both are
+   answers to the question a stranger actually arrives with, so they read a
+   step louder than the surrounding copy. */
+.lp-claim {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.lp-pricing {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 62ch;
+  padding: clamp(18px, 2.4vw, 26px);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  background: var(--bg-panel);
+}
+
+.lp-pricing p {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 1.7;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+
+.lp-pricing p:first-child { color: var(--text-primary); }
+
+/* The community-Discord link in the public bar: mark plus word, blurple, no
+   box. Matches the signed-in header's treatment (App.css .hdr-link.discord) so
+   the same link does not read as two different things on two surfaces. */
+.lp-nav-discord {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--discord-text);
+}
+
+.lp-nav-discord:hover { color: var(--discord-text-hover); }
+.lp-nav-discord svg { display: block; margin-top: 1px; }
