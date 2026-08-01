@@ -87,6 +87,19 @@ const RELEASES = [
 			"There are also pages for shop prices, heli and cargo timers, upkeep alerts, player tracking and the live map.",
 		].join("\n"),
 	},
+	{
+		version: "v0.5.3",
+		// Nils' wording, kept verbatim, only the Discord formatting added. The
+		// heading is the idempotency key, so changing it would repost rather
+		// than edit.
+		body: [
+			"## Rustbot v0.5.3 is live",
+			"",
+			"**Custom Extension download to version 1.4**",
+			"",
+			"**Fixed routing issue on /login**",
+		].join("\n"),
+	},
 ];
 
 /** The line both the post and the lookup agree on. */
