@@ -220,13 +220,21 @@ services:
       # stacks), which the cgroup counts and the heap ceiling does not.
       NODE_OPTIONS: --max-old-space-size=${GATEWAY_HEAP:-320}
       BATTLEMETRICS: ${BATTLEMETRICS:-relay-anon}
-      # On a clean cloud IP this may no longer need the relay at all — the
-      # BattleMetrics block was a Cloudflare edge rule against the RESIDENTIAL
-      # IP, and a cloud IP returned 200 in the 2026-07-18 test. Retest from the
-      # new box and, if it passes, set
-      # BM_BASE_URL=https://api.battlemetrics.com with a real BATTLEMETRICS
-      # token — that retires the free-tier relay and its ToS exposure.
-      BM_BASE_URL: ${BM_BASE_URL:-https://bm-relay.example.vercel.app}
+      # PROD GOES DIRECT BY DEFAULT. The BattleMetrics block was a Cloudflare
+      # edge rule against the RESIDENTIAL home IP; this box is a clean cloud IP
+      # and one returned 200 in the 2026-07-18 test. The relay is a personal
+      # free-tier Vercel deployment the user has declared TESTING-ONLY, so it
+      # must be opted into here, never inherited from a default — an operator
+      # following the old docs verbatim used to get prod's whole BM
+      # egress routed through it, carrying the real token as a Bearer header.
+      #
+      # To use the relay anyway, set BOTH in .env:
+      #   BM_BASE_URL=https://bm-relay.example.vercel.app
+      #   BM_RELAY_KEY=<the relay's RELAY_KEY>
+      # Going direct needs a REAL BATTLEMETRICS token; the "relay-anon"
+      # sentinel means "no local token, the relay decides auth" and the gateway
+      # refuses to fire it at the real API (see index.js).
+      BM_BASE_URL: ${BM_BASE_URL:-https://api.battlemetrics.com}
       BM_RELAY_KEY: ${BM_RELAY_KEY:-}
       BM_MAX_RPM: ${BM_MAX_RPM:-59}
       BM_BURST: ${BM_BURST:-14}

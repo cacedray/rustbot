@@ -19,7 +19,11 @@ function createBmClient({
 		Accept: "application/json",
 	};
 	if (token) headers.Authorization = `Bearer ${token}`;
-	if (relayKey) headers["x-relay-key"] = relayKey;
+	// The relay key is a secret shared with OUR relay and means nothing to
+	// BattleMetrics. Sending it whenever it happens to be set meant a .env that
+	// switched to direct egress but forgot to clear the key handed the relay's
+	// shared secret to api.battlemetrics.com (and Cloudflare) on every call.
+	if (relayKey && baseUrl !== DEFAULT_BASE) headers["x-relay-key"] = relayKey;
 
 	async function request(method, path, { params, body } = {}) {
 		const url = new URL(path, baseUrl);

@@ -291,3 +291,27 @@ test("no such player is remembered well past the positive TTL", async (t) => {
 
 	assert.equal(calls.length, 1);
 });
+
+// The relay key is a secret shared with OUR relay and means nothing to
+// BattleMetrics. It used to be sent whenever it happened to be set, so a .env
+// that went direct but forgot to clear it handed the secret to Cloudflare.
+test("the relay key is only sent to the relay", async () => {
+	const { createBmClient } = require("./lib/bmClient.js");
+	const seen = [];
+	const fetchImpl = async (url, opts) => {
+		seen.push(opts.headers);
+		return { ok: true, status: 200, headers: new Map(), text: async () => "{}" };
+	};
+
+	await createBmClient({
+		token: "t", relayKey: "shhh", fetchImpl,
+		baseUrl: "https://api.battlemetrics.com",
+	}).get("/servers/1");
+	await createBmClient({
+		token: "t", relayKey: "shhh", fetchImpl,
+		baseUrl: "https://bm-relay.example.vercel.app",
+	}).get("/servers/1");
+
+	assert.equal(seen[0]["x-relay-key"], undefined);
+	assert.equal(seen[1]["x-relay-key"], "shhh");
+});

@@ -41,13 +41,35 @@ const maxRpm = Math.min(Number(process.env.BM_MAX_RPM) || 25, MAX_RPM_CEILING);
 const burst = Math.min(Number(process.env.BM_BURST) || 5, BURST_CEILING);
 const port = Number(process.env.PORT) || 3000;
 
-const disabledReason = disabled ? "disabled" : !token ? "no-token" : null;
+const baseUrl = process.env.BM_BASE_URL || undefined;
+
+// "relay-anon" is a SENTINEL, not a credential: it means "no local token, the
+// relay decides auth". Fired at the real BattleMetrics API it is a guaranteed
+// 401, which classifyUpstream reads as kind "auth" and turns into a 30-minute
+// breaker trip on the first request — tracking dies stack-wide with a
+// misleading "token rejected". A config that can only ever fail should say so
+// at startup instead, so this reads as the no-token case it actually is.
+const RELAY_SENTINEL = "relay-anon";
+const relayless = !baseUrl || baseUrl === "https://api.battlemetrics.com";
+const sentinelAtRealApi = relayless && token === RELAY_SENTINEL;
+
+const disabledReason = disabled
+	? "disabled"
+	: !token || sentinelAtRealApi
+		? "no-token"
+		: null;
+
+if (sentinelAtRealApi) {
+	console.log(
+		"[gateway] BATTLEMETRICS is the relay-anon sentinel but upstream is the real API — " +
+			"set a real token, or point BM_BASE_URL at the relay. Upstream stays OFF.",
+	);
+}
 
 const limiter = new Limiter({ ratePerMin: maxRpm, burst });
 const breaker = new Breaker({ disabledReason });
 const cache = new TtlCache();
 const ledger = new Ledger();
-const baseUrl = process.env.BM_BASE_URL || undefined;
 const bmClient = createBmClient({
 	token,
 	contact: process.env.BM_CONTACT || "",
