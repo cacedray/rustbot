@@ -550,6 +550,10 @@ class RustPlusBot {
 	cleanupRustplusInstance() {
 		const old = this.rustplus;
 		if (!old) return;
+		// The next instance needs its own team-message listener (see
+		// handleTeamCommands); forgetting the marker here keeps that decision
+		// keyed on a live object rather than on a dead one.
+		this.teamCommandsBoundTo = null;
 		// Null it first: disconnect() nulls the socket underneath, and anything that
 		// reaches for this.rustplus in between must see "gone", not a half-torn object.
 		this.rustplus = null;
@@ -1593,6 +1597,25 @@ class RustPlusBot {
 	}
 
 	handleTeamCommands() {
+		if (!this.rustplus) return;
+		// ONE listener per RustPlus instance.
+		//
+		// startUp() runs on every reconnect, and a reconnect builds a new
+		// RustPlus, so attaching there is right for that case. Pairing recovery
+		// is the case it was wrong for: the latch deliberately keeps the SAME
+		// socket alive (keepConAlive returns early while pairingBroken, and the
+		// teardown never touches the socket), so exitPairingFailure -> startUp
+		// stacked a second listener on the same emitter, and nothing removed the
+		// first. Every break-and-recover cycle added one more.
+		//
+		// The result was every team line handled twice: `!toggle door` ran two
+		// read-then-invert flips that race and can land back where they started,
+		// each player line got two chat-log rows and two Discord posts, and the
+		// bot's own replies mis-classified on the second pass — consumeBotEcho is
+		// one-shot — so its own lines came back as PLAYER rows mirrored to
+		// Discord under the owner's name.
+		if (this.teamCommandsBoundTo === this.rustplus) return;
+		this.teamCommandsBoundTo = this.rustplus;
 		// Broadcasts arrive on the library's own EventEmitter, so an exception in
 		// here (a command handler, the Discord mirror, the chat-log push) escapes
 		// to the process. Contained per message: a broken !command answers nothing
