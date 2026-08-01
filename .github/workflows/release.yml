@@ -40,7 +40,23 @@ env:
   OWNER: cacedray
 
 jobs:
+  # The browser extension is the one thing users install with their own hands,
+  # and it is shipped as a PREBUILT artifact committed at web/public/ rather than
+  # compiled during the web image build — so a source fix does not reach anybody
+  # until someone remembers to re-run the builder. Once, nobody did: the origin
+  # allowlist landed in `20cca0e` and three releases kept serving the previous
+  # build, which handed the Rust+ token to any origin that opened the popup.
+  # Failing the release is the correct response; a stale extension is a
+  # credential leak, not a cosmetic lag.
+  extension-artifact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The downloadable extension must be built from browser-extension/
+        run: python3 browser-extension/build-zip.py --check
+
   build:
+    needs: extension-artifact
     runs-on: ubuntu-latest
     strategy:
       # One service failing should not hide whether the others build.
