@@ -6,6 +6,7 @@ const {
 	describeDisconnect,
 	formatUptime,
 } = require("./mcsHeartbeat.js");
+const { installDestroyGuard } = require("./destroyGuard.js");
 
 const log = makeLog("fcm");
 
@@ -14,6 +15,12 @@ const log = makeLog("fcm");
 // Client.prototype._onMessage, and the constructor binds that method as an own
 // property, so a client built before this line would never see it.
 installHeartbeatAck(PushReceiverClient);
+
+// Makes destroy() stick. Without it a destroy landing while the library is
+// awaiting its GCM check-in does nothing at all, and the client we believe we
+// killed goes on to build a fresh socket — invisible to every teardown and
+// every count, handling each pairing and raid alert a second time forever.
+installDestroyGuard(PushReceiverClient);
 
 class FCMListener {
 	constructor(botmanager) {
