@@ -175,6 +175,11 @@ services:
       # points at it, which is why the move needed no re-pairing. The demoted
       # home box uses rustplus-mono-dev so it can never take them back.
       FCM_DEVICE_ID: ${FCM_DEVICE_ID:-rustplus-mono}
+      # Kill switch for the MCS heartbeat ack (node-bot/fcm/mcsHeartbeat.js).
+      # The ack is ON by default and is what stops the push socket dying every
+      # ~28 min; set to 0 only to fall back to the old reconnect-every-cycle
+      # behavior, which still delivers everything, just noisily.
+      FCM_MCS_ACK: ${FCM_MCS_ACK:-}
       # Water wells + god rocks on the live map (RustMaps v4 API). Unset = the
       # layers are simply absent, never an error. Key-gated and rate limited per
       # minute, unlike the open content CDN the heatmap overlays come from, which

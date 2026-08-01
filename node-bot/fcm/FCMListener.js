@@ -2,13 +2,19 @@ const PushReceiverClient = require("@liamcottle/push-receiver/src/client");
 const { makeLog } = require("../util/log.js");
 const { classifyPushAge } = require("./stalePush.js");
 const { installMcsProbe, watchClient } = require("./mcsProbe.js");
+const { installHeartbeatAck } = require("./mcsHeartbeat.js");
 
 const log = makeLog("fcm");
 
-// Diagnostic for the ~28-min "push DISCONNECTED" cycle (see mcsProbe.js). Inert
-// unless FCM_MCS_PROBE is set, and it must be installed HERE, at module load:
-// it patches Client.prototype._onMessage, and the constructor binds that method
-// as an own property, so a client built before this line would never see it.
+// Both patch Client.prototype._onMessage, and both must run HERE, at module load:
+// the constructor binds that method as an own property, so a client built before
+// these lines would never see them.
+//
+// The fix for the ~28-min disconnect cycle (mcsHeartbeat.js — answers Google's
+// heartbeat), then the diagnostic that proved it (mcsProbe.js). Installed in this
+// order on purpose: each wraps the previous, so probe-last means the log reads
+// "HeartbeatPing received" before "heartbeat ack SENT" rather than backwards.
+installHeartbeatAck(PushReceiverClient);
 installMcsProbe(PushReceiverClient);
 
 class FCMListener {

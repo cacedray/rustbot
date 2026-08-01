@@ -208,6 +208,9 @@ services:
       FCM_MCS_PROBE: ${FCM_MCS_PROBE:-}
       # Optional: watch one user id instead of every listener.
       FCM_PROBE_USER: ${FCM_PROBE_USER:-}
+      # Kill switch for the MCS heartbeat ack (node-bot/fcm/mcsHeartbeat.js).
+      # ON by default; set to 0 to fall back to reconnecting every ~28 min.
+      FCM_MCS_ACK: ${FCM_MCS_ACK:-}
     volumes:
       - feed_state:/data
     depends_on:
