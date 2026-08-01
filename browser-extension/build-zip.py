@@ -46,6 +46,13 @@ FILES = [
     "shim.js",
 ]
 
+# Text entries get CRLF folded to LF before they go in. A Windows checkout has
+# CRLF in the working tree and a Linux CI runner has LF, so without this the same
+# commit builds two different zips and --check can never pass on both — which is
+# exactly how it failed the first time it ran in CI. Chrome does not care which
+# it gets; reproducibility does.
+TEXT_SUFFIXES = (".json", ".md", ".js", ".txt", ".html", ".css")
+
 
 def build() -> bytes:
     """The zip as the current sources say it should be. Deterministic."""
@@ -59,7 +66,10 @@ def build() -> bytes:
             zi.compress_type = zipfile.ZIP_DEFLATED
             zi.external_attr = 0o644 << 16
             with open(src, "rb") as f:
-                z.writestr(zi, f.read())
+                data = f.read()
+            if arc.endswith(TEXT_SUFFIXES):
+                data = data.replace(b"\r\n", b"\n")
+            z.writestr(zi, data)
     return buffer.getvalue()
 
 
@@ -71,22 +81,53 @@ def manifest_version(zip_bytes: bytes) -> str:
         return "unreadable manifest"
 
 
+def entries(zip_bytes: bytes) -> "dict[str, bytes]":
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as z:
+        return {name: z.read(name) for name in z.namelist()}
+
+
 def check() -> int:
-    """0 when the artifact users download is exactly what these sources build."""
-    expected = build()
+    """0 when the artifact users download holds exactly these source files.
+
+    Compares the ENTRIES, not the container bytes. Two zips built from identical
+    inputs by different zlib versions are byte-different and functionally the
+    same — the first CI run of this gate failed on exactly that (local Python
+    3.10/zlib 1.2.11 against the runner's newer one) while every file inside was
+    identical. What matters is the contents; whose deflate produced them does
+    not, and a check that cannot be satisfied on two machines gets deleted rather
+    than obeyed.
+    """
     if not os.path.exists(OUT):
         print(f"FAIL: {OUT} does not exist.\n  Fix with: python browser-extension/build-zip.py")
         return 1
+    expected = build()
     with open(OUT, "rb") as f:
-        actual = f.read()
-    if actual == expected:
+        shipped_bytes = f.read()
+    try:
+        shipped = entries(shipped_bytes)
+    except zipfile.BadZipFile:
+        print(f"FAIL: {OUT} is not a readable zip.")
+        return 1
+    want = entries(expected)
+
+    missing = sorted(set(want) - set(shipped))
+    extra = sorted(set(shipped) - set(want))
+    differing = sorted(name for name in set(want) & set(shipped) if want[name] != shipped[name])
+
+    if not (missing or extra or differing):
         print(f"ok: {os.path.basename(OUT)} matches browser-extension/ "
-              f"({manifest_version(expected)}, sha256 {hashlib.sha256(expected).hexdigest()[:16]})")
+              f"({manifest_version(shipped_bytes)}, {len(want)} entries)")
         return 0
 
     print("FAIL: the extension users download is NOT built from browser-extension/.")
-    print(f"  what ships:          {manifest_version(actual)}  sha256 {hashlib.sha256(actual).hexdigest()[:16]}")
-    print(f"  what the source is:  {manifest_version(expected)}  sha256 {hashlib.sha256(expected).hexdigest()[:16]}")
+    print(f"  what ships:         {manifest_version(shipped_bytes)}")
+    print(f"  what the source is: {manifest_version(expected)}")
+    for name in differing:
+        print(f"  differs: {name} ({len(shipped[name])}B shipped, {len(want[name])}B in source)")
+    for name in missing:
+        print(f"  missing from the zip: {name}")
+    for name in extra:
+        print(f"  in the zip but not in the source list: {name}")
     print("  Fix with: python browser-extension/build-zip.py   (then commit the zip)")
     return 1
 
