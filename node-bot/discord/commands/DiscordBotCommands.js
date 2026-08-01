@@ -2,6 +2,7 @@
 // inside .catch handlers, so a send failure threw ReferenceError from within the
 // rejection path — and unhandled rejections are fatal in this process. It never
 // fired only because those sends do not normally fail.
+const { PermissionFlagsBits } = require("discord.js");
 const { makeLog } = require("../../util/log.js");
 const log = makeLog("discord").child("commands");
 
@@ -112,7 +113,40 @@ class DiscordBotCommands {
 		this.resolveAndBind(message, servername, true);
 	}
 
+	// Binding decides where a team's raid alerts go AND whose in-game team chat
+	// this channel's messages are typed into. Owning the named SERVER was the
+	// only thing ever checked, so anyone who could post in a guild channel could
+	// point it at their own bot with !switch: the incumbent's binding is nulled
+	// in Mongo (so it does not come back on restart), the owner's alerts stop
+	// with no notice, and every message anyone types in that channel is relayed
+	// live into the attacker's Rust team chat. Only the name of the attacker's
+	// OWN server was needed.
+	//
+	// So the channel is authorized too. Manage Channels is the permission
+	// Discord itself means by "may configure this channel"; a DM has nobody
+	// else in it to protect.
+	canBindHere(message) {
+		if (!message.guild) return true;
+		const member = message.member;
+		if (!member || typeof member.permissionsIn !== "function") return false;
+		try {
+			return member.permissionsIn(message.channel).has(PermissionFlagsBits.ManageChannels);
+		} catch (err) {
+			// An uncached channel or a partial member: refuse rather than guess.
+			log.info("permission check failed, refusing bind:", err.message);
+			return false;
+		}
+	}
+
 	resolveAndBind(message, servername, isSwitch) {
+		if (!this.canBindHere(message)) {
+			this.sendMessage(
+				"You need the **Manage Channels** permission in this channel to bind a Rust server to it.\n" +
+					"Ask a server moderator to run this, or bind a channel you manage.",
+				message,
+			);
+			return;
+		}
 		this.botManager.rest
 			.getBotIdByServerNameAndDiscordId(servername, message.author.id)
 			.then(async (botId) => {

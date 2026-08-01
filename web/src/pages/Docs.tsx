@@ -337,7 +337,9 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
               answers with the exact <code className="docs-cmd">!bind</code>{" "}
               line to paste into the Discord channel you want. One server per
               channel; <code className="docs-cmd">!switch &lt;server&gt;</code>{" "}
-              rebinds a busy one.
+              rebinds a busy one. You need the <strong>Manage Channels</strong>{" "}
+              permission in that channel, so nobody else can point it at their
+              own server.
             </li>
           </ol>
           <p className="docs-note">
