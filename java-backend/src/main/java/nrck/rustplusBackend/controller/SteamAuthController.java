@@ -157,46 +157,56 @@ public class SteamAuthController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body("Steam sign-in expired - start again.");
         }
-        if (!registerTokenService.isValid(request.getOneTimeToken())) {
+        // Claim the invite BEFORE anything else, and give it back if no account
+        // comes of it. Validating here and spending at the bottom meant N
+        // concurrent requests with one code all passed the check before any of
+        // them reached the write — one invite, N accounts, and invites are the
+        // whole access control for the beta. See RegisterTokenService.claim.
+        if (!registerTokenService.claim(request.getOneTimeToken())) {
             return new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
         }
-        if (ReservedUsernames.isReserved(request.getUsername())) {
-            return ResponseEntity.badRequest().body("That username is reserved. Please pick another.");
-        }
-        if (userRepository.existsByUsername(request.getUsername())) {
-            return ResponseEntity.badRequest().body("Username already in use");
-        }
-        String steamId = ticket.getSubject();
-        if (userRepository.findBySteamId(steamId).isPresent()) {
-            return ResponseEntity.badRequest().body("This Steam account already has an account here.");
-        }
-
-        User user = new User();
-        user.setUsername(request.getUsername());
-        // No usable password: the credential IS Steam. A random encoded value
-        // (rather than null) keeps every password-comparing code path safe,
-        // and matches nothing anyone can type.
-        user.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
-        user.setSteamId(steamId);
-        user.setSteamName(ticket.get(TICKET_PERSONA_CLAIM, String.class));
-        user.setGrantedAuthorities(new ArrayList<>());
+        boolean accountCreated = false;
         try {
-            userRepository.save(user);
-        } catch (DuplicateKeyException e) {
-            // Username OR steamId lost a creation race — either way the invite
-            // code is not spent and the client can retry cleanly.
-            return ResponseEntity.badRequest().body("Username or Steam account already in use");
-        }
-        registerTokenService.markUsed(request.getOneTimeToken());
-        log.info("steam register: created {} for steamId {}", user.getUsername(), steamId);
-        events.event("auth.register.ok")
-                .with("user", user.getUsername())
-                .with("steamId", steamId)
-                .with("method", "steam")
-                .info();
+            if (ReservedUsernames.isReserved(request.getUsername())) {
+                return ResponseEntity.badRequest().body("That username is reserved. Please pick another.");
+            }
+            if (userRepository.existsByUsername(request.getUsername())) {
+                return ResponseEntity.badRequest().body("Username already in use");
+            }
+            String steamId = ticket.getSubject();
+            if (userRepository.findBySteamId(steamId).isPresent()) {
+                return ResponseEntity.badRequest().body("This Steam account already has an account here.");
+            }
 
-        String jwt = jwtService.generateToken(UsrDetails.fromUser(user));
-        return rustPlusService.loginResponse(jwt, user.getUsername());
+            User user = new User();
+            user.setUsername(request.getUsername());
+            // No usable password: the credential IS Steam. A random encoded value
+            // (rather than null) keeps every password-comparing code path safe,
+            // and matches nothing anyone can type.
+            user.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
+            user.setSteamId(steamId);
+            user.setSteamName(ticket.get(TICKET_PERSONA_CLAIM, String.class));
+            user.setGrantedAuthorities(new ArrayList<>());
+            try {
+                userRepository.save(user);
+            } catch (DuplicateKeyException e) {
+                // Username OR steamId lost a creation race — either way no
+                // account was made, so the finally block hands the code back.
+                return ResponseEntity.badRequest().body("Username or Steam account already in use");
+            }
+            accountCreated = true;
+            log.info("steam register: created {} for steamId {}", user.getUsername(), steamId);
+            events.event("auth.register.ok")
+                    .with("user", user.getUsername())
+                    .with("steamId", steamId)
+                    .with("method", "steam")
+                    .info();
+
+            String jwt = jwtService.generateToken(UsrDetails.fromUser(user));
+            return rustPlusService.loginResponse(jwt, user.getUsername());
+        } finally {
+            if (!accountCreated) registerTokenService.release(request.getOneTimeToken());
+        }
     }
 
     @PostMapping("/link")
