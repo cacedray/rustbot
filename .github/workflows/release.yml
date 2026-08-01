@@ -55,8 +55,40 @@ jobs:
       - name: The downloadable extension must be built from browser-extension/
         run: python3 browser-extension/build-zip.py --check
 
+  # Prerendering made dist/index.html the landing page instead of an empty shell,
+  # and nginx answers every path without its own file from that same file. So
+  # /login, /dashboard and /admin all began arriving with the LANDING page's
+  # markup and the client hydrated onto it: a direct load or reload of /login
+  # showed the landing page, while clicking through from / worked, because
+  # client-side navigation never re-runs the boot path. `tsc`, the build and the
+  # prerender step were all green and the site was down for signed-out users.
+  # Only loading the URLs catches this class of bug, so the release loads them.
+  web-routes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      # --no-save on purpose: as a real devDependency, playwright's postinstall
+      # downloads browsers inside the web IMAGE build too, for a check that never
+      # runs there. This keeps the browser in CI and out of the Dockerfile.
+      - run: npm i --no-save playwright
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - name: Every route must render its own page
+        run: npm run check:routes
+        working-directory: web
+
   build:
-    needs: extension-artifact
+    needs: [extension-artifact, web-routes]
     runs-on: ubuntu-latest
     strategy:
       # One service failing should not hide whether the others build.
