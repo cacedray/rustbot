@@ -27,10 +27,15 @@ public class DiscordService {
     private static final int TOKEN_LEN = 8;
     private static final long TOKEN_TTL_MS = 10 * 60 * 1000;
 
-    public DiscordService(UserRepository userRepository, BotRepository botRepository, PairTokenRepository pairTokenRepository) {
+    private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
+
+    public DiscordService(UserRepository userRepository, BotRepository botRepository,
+                          PairTokenRepository pairTokenRepository,
+                          org.springframework.data.mongodb.core.MongoTemplate mongoTemplate) {
         this.userRepository = userRepository;
         this.botRepository = botRepository;
         this.pairTokenRepository = pairTokenRepository;
+        this.mongoTemplate = mongoTemplate;
     }
 
     private String randomToken() {
@@ -72,7 +77,14 @@ public class DiscordService {
             }
             return userRepository.findById(pt.getUserId()).map(user -> {
                 user.setDiscordId(discordId);
-                userRepository.save(user);
+                // One field. A whole-document save from a copy read moments ago
+                // can write back an enabled flag or tokenVersion an admin changed
+                // in between, undoing a ban or a session revocation silently.
+                mongoTemplate.updateFirst(
+                        org.springframework.data.mongodb.core.query.Query.query(
+                                org.springframework.data.mongodb.core.query.Criteria.where("_id").is(user.getId())),
+                        new org.springframework.data.mongodb.core.query.Update().set("discordId", discordId),
+                        nrck.rustplusBackend.model.User.class);
                 pairTokenRepository.delete(pt); // one-time: consume it
                 return ResponseEntity.ok(user.getUsername());
             }).orElseGet(() -> {

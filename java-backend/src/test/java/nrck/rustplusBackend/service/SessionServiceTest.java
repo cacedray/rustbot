@@ -6,11 +6,17 @@ import nrck.rustplusBackend.repo.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
+import org.mockito.ArgumentCaptor;
 
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -22,13 +28,15 @@ class SessionServiceTest {
 
     private UserRepository userRepository;
     private ApplicationEventPublisher eventPublisher;
+    private MongoTemplate mongoTemplate;
     private SessionService service;
 
     @BeforeEach
     void setUp() {
         userRepository = mock(UserRepository.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
-        service = new SessionService(userRepository, eventPublisher);
+        mongoTemplate = mock(MongoTemplate.class);
+        service = new SessionService(userRepository, eventPublisher, mongoTemplate);
     }
 
     private User user(String username) {
@@ -76,7 +84,6 @@ class SessionServiceTest {
         assertEquals(200, service.revokeSessions("nils").getStatusCode().value());
 
         assertEquals(1, user.tokenVersionOrZero());
-        verify(userRepository).save(user);
         verify(eventPublisher).publishEvent(any(SessionsRevokedEvent.class));
         assertFalse(service.isSessionCurrent("nils", 0), "the socket's snapshot is now stale");
     }
@@ -103,6 +110,56 @@ class SessionServiceTest {
         assertTrue(user.isEnabled());
         assertEquals(0, user.tokenVersionOrZero());
         verifyNoInteractions(eventPublisher);
+    }
+
+    /**
+     * A revoke used to be a whole-document save from a copy read moments before.
+     * Every other path that touches a user document did the same — and
+     * startFCMListener makes two blocking node-bot calls inside its window — so
+     * a request already in flight could finish afterwards and write back the old
+     * `enabled` and `tokenVersion`, silently undoing a ban the admin had just
+     * been told succeeded.
+     */
+    @Test
+    void aBanIsOneTargetedWriteRatherThanAWholeDocumentSave() {
+        user("nils");
+
+        service.setEnabled("nils", false);
+
+        ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
+        verify(mongoTemplate).findAndModify(any(Query.class), update.capture(),
+                any(FindAndModifyOptions.class), eq(User.class));
+        String written = update.getValue().toString();
+        assertTrue(written.contains("$inc"), written);
+        assertTrue(written.contains("tokenVersion"), written);
+        assertTrue(written.contains("enabled"), written);
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void revokingWithoutBanningLeavesTheEnabledFlagAlone() {
+        user("nils");
+
+        service.revokeSessions("nils");
+
+        ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
+        verify(mongoTemplate).findAndModify(any(Query.class), update.capture(),
+                any(FindAndModifyOptions.class), eq(User.class));
+        assertFalse(update.getValue().toString().contains("enabled"));
+    }
+
+    @Test
+    void reEnablingWritesOnlyTheEnabledFlag() {
+        user("nils");
+
+        service.setEnabled("nils", true);
+
+        ArgumentCaptor<Update> update = ArgumentCaptor.forClass(Update.class);
+        verify(mongoTemplate).updateFirst(any(Query.class), update.capture(), eq(User.class));
+        String written = update.getValue().toString();
+        assertTrue(written.contains("enabled"), written);
+        assertFalse(written.contains("tokenVersion"), written);
+        verify(userRepository, never()).save(any());
     }
 
     @Test

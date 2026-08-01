@@ -49,7 +49,8 @@ class DashboardStreamServiceTest {
         // about what a subscriber may still receive, and stubbing that answer
         // would be stubbing the thing under test.
         service = new DashboardStreamService(botRepository, userRepository, chatLogService,
-                new SessionService(userRepository, mock(ApplicationEventPublisher.class)),
+                new SessionService(userRepository, mock(ApplicationEventPublisher.class),
+                        mock(org.springframework.data.mongodb.core.MongoTemplate.class)),
                 restTemplate,
                 new BackendConfig.BotConfig("http://node:2266", "ws://node:7090/ws", "test-control-key"));
     }

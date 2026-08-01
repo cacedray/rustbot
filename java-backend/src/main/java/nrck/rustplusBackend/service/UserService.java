@@ -39,6 +39,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final RustPlusCredentialsRepository rustPlusCredentialsRepository;
     private final CacheService cacheService;
+    private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
     private final RestoreExecutor restoreExecutor;
     /**
      * Whether this stack may open FCM connections <em>on its own initiative</em>
@@ -71,7 +72,9 @@ public class UserService {
     private final boolean fcmListenByDefault;
 
     public UserService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, RegisterTokenService registerTokenService, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository, CacheService cacheService, RestoreExecutor restoreExecutor,
+                       org.springframework.data.mongodb.core.MongoTemplate mongoTemplate,
                        @Value("${app.fcm-listen-by-default:true}") boolean fcmListenByDefault) {
+        this.mongoTemplate = mongoTemplate;
         this.fcmListenByDefault = fcmListenByDefault;
         this.restoreExecutor = restoreExecutor;
         this.botConfig = botConfig;
@@ -134,13 +137,32 @@ public class UserService {
             // intent regardless of stack; whether it starts LIVE right now is
             // gated separately below (fcmListenByDefault is the stack-wide switch).
             user.setFcmListening(true);
-            userRepository.save(user);
+            // Two fields, not the whole user document. A whole-document save
+            // here is a full replace of a copy read before any of this ran, so
+            // it can write back an `enabled` or `tokenVersion` an admin changed
+            // in the meantime and quietly undo a ban.
+            setUserFields(user, "credId", credId, "fcmListening", true);
             discardSupersededCredentials(previousCredId, credId);
             if (fcmListenByDefault) {
                 restartFCMListenerOnNode(user.getId(), credentials);
             }
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
+
+    /**
+     * Targeted {@code $set} of one or two fields on a user document. Pass a null
+     * second field name to set only the first.
+     */
+    private void setUserFields(User user, String field, Object value, String field2, Object value2) {
+        org.springframework.data.mongodb.core.query.Update update =
+                new org.springframework.data.mongodb.core.query.Update().set(field, value);
+        if (field2 != null) update.set(field2, value2);
+        mongoTemplate.updateFirst(
+                org.springframework.data.mongodb.core.query.Query.query(
+                        org.springframework.data.mongodb.core.query.Criteria.where("_id").is(user.getId())),
+                update,
+                User.class);
     }
 
     /**
@@ -204,7 +226,7 @@ public class UserService {
             // restartFCMListenerOnNode below was called unconditionally — see
             // the fcmListenByDefault field doc. Fixed 2026-07-30.)
             user.setFcmListening(fcmListenByDefault);
-            userRepository.save(user);
+            setUserFields(user, "credId", credId, "fcmListening", fcmListenByDefault);
             discardSupersededCredentials(previousCredId, credId);
             if (fcmListenByDefault) {
                 restartFCMListenerOnNode(user.getId(), credentials);
@@ -266,7 +288,10 @@ public class UserService {
                     return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body("listener service unreachable");
                 }
                 user.setFcmListening(turnOn);
-                userRepository.save(user);
+                // The read above is followed by up to TWO blocking HTTP calls to
+                // node-bot, so this copy can be many seconds stale by now — the
+                // widest lost-update window in the codebase.
+                setUserFields(user, "fcmListening", turnOn, null, null);
                 if (turnOn) {
                     cacheService.addFcmUser(user.getId());
                 } else {

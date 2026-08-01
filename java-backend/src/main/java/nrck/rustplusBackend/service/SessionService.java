@@ -6,6 +6,11 @@ import nrck.rustplusBackend.repo.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -37,10 +42,13 @@ public class SessionService {
 
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final MongoTemplate mongoTemplate;
 
-    public SessionService(UserRepository userRepository, ApplicationEventPublisher eventPublisher) {
+    public SessionService(UserRepository userRepository, ApplicationEventPublisher eventPublisher,
+                          MongoTemplate mongoTemplate) {
         this.userRepository = userRepository;
         this.eventPublisher = eventPublisher;
+        this.mongoTemplate = mongoTemplate;
     }
 
     /**
@@ -77,7 +85,7 @@ public class SessionService {
      */
     public ResponseEntity<String> revokeSessions(String username) {
         return userRepository.findByUsername(username).map(user -> {
-            bump(user);
+            bump(user, true);
             log.info("sessions revoked for {} (token version now {})", username, user.tokenVersionOrZero());
             eventPublisher.publishEvent(new SessionsRevokedEvent(this, username, "sessions revoked"));
             return ResponseEntity.ok("sessions revoked");
@@ -92,18 +100,44 @@ public class SessionService {
         return userRepository.findByUsername(username).map(user -> {
             user.setEnabled(enabled);
             if (!enabled) {
-                bump(user);
+                // One document write, both fields, no read-modify-save. Every
+                // other path that touches a user document saved the WHOLE thing
+                // from a copy that could be seconds old — startFCMListener makes
+                // two blocking node-bot calls inside its window — so a ban could
+                // be reverted by an in-flight request finishing after it, writing
+                // back enabled=true and the old tokenVersion. The admin saw
+                // "account disabled" and the account was not.
+                bump(user, false);
                 eventPublisher.publishEvent(new SessionsRevokedEvent(this, username, "account disabled"));
             } else {
-                userRepository.save(user);
+                setUserField(user, "enabled", true);
             }
             log.info("account {} {}", username, enabled ? "enabled" : "disabled (sessions revoked)");
             return ResponseEntity.ok(enabled ? "account enabled" : "account disabled");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body("no such user"));
     }
 
-    private void bump(User user) {
-        user.setTokenVersion(user.tokenVersionOrZero() + 1);
-        userRepository.save(user);
+    /**
+     * {@code $inc} the token version, and optionally {@code $set enabled} in the
+     * same write. Uses findAndModify so the value logged and carried in the event
+     * is the one the database actually landed on, not a guess from a stale read —
+     * two concurrent revokes must not both report the same number.
+     */
+    private void bump(User user, boolean keepEnabled) {
+        Update update = new Update().inc("tokenVersion", 1);
+        if (!keepEnabled) update.set("enabled", false);
+        User updated = mongoTemplate.findAndModify(
+                Query.query(Criteria.where("_id").is(user.getId())),
+                update,
+                FindAndModifyOptions.options().returnNew(true),
+                User.class);
+        user.setTokenVersion(updated == null ? user.tokenVersionOrZero() + 1 : updated.tokenVersionOrZero());
+    }
+
+    private void setUserField(User user, String field, Object value) {
+        mongoTemplate.updateFirst(
+                Query.query(Criteria.where("_id").is(user.getId())),
+                new Update().set(field, value),
+                User.class);
     }
 }

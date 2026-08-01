@@ -48,6 +48,7 @@ class UserServiceTest {
     private org.springframework.web.client.RestTemplate restTemplate;
     private CacheService cacheService;
     private RestoreExecutor restoreExecutor;
+    private org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
 
     private UserService serviceWithDefault(boolean fcmListenByDefault) {
         userRepository = mock(UserRepository.class);
@@ -55,8 +56,10 @@ class UserServiceTest {
         restTemplate = mock(org.springframework.web.client.RestTemplate.class);
         cacheService = mock(CacheService.class);
         restoreExecutor = mock(RestoreExecutor.class);
+        mongoTemplate = mock(org.springframework.data.mongodb.core.MongoTemplate.class);
         return new UserService(BOT_CONFIG, restTemplate, mock(RegisterTokenService.class),
-                userRepository, credentialsRepository, cacheService, restoreExecutor, fcmListenByDefault);
+                userRepository, credentialsRepository, cacheService, restoreExecutor,
+                mongoTemplate, fcmListenByDefault);
     }
 
     private static Authentication caller(String userId) {

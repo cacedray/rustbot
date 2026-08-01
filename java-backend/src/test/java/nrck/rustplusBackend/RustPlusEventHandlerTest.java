@@ -38,7 +38,8 @@ class RustPlusEventHandlerTest {
         userRepository = mock(UserRepository.class);
         dashboardStreamService = mock(DashboardStreamService.class);
         handler = new RustPlusEventHandler(mock(ApplicationEventPublisher.class), dashboardStreamService,
-                new SessionService(userRepository, mock(ApplicationEventPublisher.class)));
+                new SessionService(userRepository, mock(ApplicationEventPublisher.class),
+                        mock(org.springframework.data.mongodb.core.MongoTemplate.class)));
     }
 
     private User user(String username) {
