@@ -115,6 +115,20 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, token: string | null)
     socket.send("refresh");
     return;
   }
+  // CONNECTING counts as busy. Only OPEN was checked, so a dial that had not
+  // finished fell straight through to `new WebSocket` below and the previous
+  // object was dropped WITHOUT close() — listeners still attached, handshake
+  // still in flight. With the reconnect loop ticking every 5s, a backend whose
+  // upgrade takes longer than that (TCP accepted, handshake stalled: exactly
+  // what a restart under load looks like) built one socket per tick. When it
+  // recovered, every queued handshake completed at once and each one replayed
+  // every dashboard subscription and stayed open forever, because only the
+  // newest is ever pinged or closed. One tab, N authenticated sessions, each
+  // with its own 30s re-verification read — a self-inflicted connection storm
+  // aimed at a backend that was already struggling.
+  if (socket && socket.readyState === WebSocket.CONNECTING) {
+    return;
+  }
 
   // A deliberate new connection cancels any previous deliberate teardown.
   intentionalClose = false;
@@ -123,6 +137,16 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, token: string | null)
   // ?token= query parameter, which landed in nginx/Cloudflare access logs.
   // The server answers "bearer" as the selected subprotocol (JWT chars are
   // all legal RFC 6455 token chars, dots included).
+  // Whatever we are replacing (CLOSING, or CLOSED but not yet cleared) goes
+  // first. The guard above means this can no longer be a live handshake, but
+  // dropping a socket without closing it is how the leak started.
+  if (socket) {
+    try {
+      socket.close();
+    } catch {
+      // Already closing or closed: nothing to do.
+    }
+  }
   socket = new WebSocket(wsURL, ["bearer", token]);
 
   socket.addEventListener("open", () => {
