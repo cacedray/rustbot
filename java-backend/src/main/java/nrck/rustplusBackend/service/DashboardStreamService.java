@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import nrck.rustplusBackend.BackendConfig;
+import nrck.rustplusBackend.JwtHandshakeInterceptor;
 import nrck.rustplusBackend.model.ChatLog;
 import nrck.rustplusBackend.model.User;
 import nrck.rustplusBackend.repo.BotRepository;
@@ -48,6 +49,7 @@ public class DashboardStreamService {
     private final BotRepository botRepository;
     private final UserRepository userRepository;
     private final ChatLogService chatLogService;
+    private final SessionService sessionService;
     private final RestTemplate restTemplate;
     private final BackendConfig.BotConfig botConfig;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -61,18 +63,19 @@ public class DashboardStreamService {
     private ScheduledFuture<?> pollTask; // guarded by this
 
     public DashboardStreamService(BotRepository botRepository, UserRepository userRepository,
-                                  ChatLogService chatLogService, RestTemplate restTemplate,
-                                  BackendConfig.BotConfig botConfig) {
+                                  ChatLogService chatLogService, SessionService sessionService,
+                                  RestTemplate restTemplate, BackendConfig.BotConfig botConfig) {
         this.botRepository = botRepository;
         this.userRepository = userRepository;
         this.chatLogService = chatLogService;
+        this.sessionService = sessionService;
         this.restTemplate = restTemplate;
         this.botConfig = botConfig;
     }
 
     public void subscribe(WebSocketSession session, String username, String botId) {
         if (botId == null || botId.isBlank()) return;
-        if (!hasDashboardAccess(username, botId)) {
+        if (!mayStream(session, username, botId)) {
             send(session, buildEnvelope(botId, null, null, "forbidden"));
             return;
         }
@@ -110,6 +113,26 @@ public class DashboardStreamService {
                 .orElse(false);
     }
 
+    /**
+     * The full gate for one socket: the SHARE must still be granted, and the
+     * ACCOUNT behind the socket must still be good. Only the first half used to
+     * be re-checked, so "log out everywhere" and an admin ban both left the live
+     * view streaming — the handshake attribute they were trusting outlives the
+     * token it came from. The token version is compared against the account's
+     * live one, so a stolen token that was revoked loses the stream even though
+     * its user document is still perfectly valid.
+     */
+    private boolean mayStream(WebSocketSession session, String username, String botId) {
+        return sessionService.isSessionCurrent(username, handshakeTokenVersion(session))
+                && hasDashboardAccess(username, botId);
+    }
+
+    private Integer handshakeTokenVersion(WebSocketSession session) {
+        Map<String, Object> attributes = session.getAttributes();
+        Object version = attributes == null ? null : attributes.get(JwtHandshakeInterceptor.TOKEN_VERSION_ATTRIBUTE);
+        return version instanceof Integer v ? v : null;
+    }
+
     private boolean isAdmin(User user) {
         return user.getGrantedAuthorities() != null && user.getGrantedAuthorities().stream()
                 .anyMatch(a -> "admin".equals(a.getAuthority()));
@@ -143,16 +166,22 @@ public class DashboardStreamService {
     // team's positions until the tab closed. Re-verify each subscriber against
     // the database every ~30s; the check reads the same repositories subscribe
     // does, so cost is a handful of indexed reads per open dashboard.
+    //
+    // Dropping the subscriber is all this does even for a revoked ACCOUNT: the
+    // socket itself belongs to RustPlusEventHandler, whose sweep closes it on
+    // the same cadence. Un-sharing one bot must not kill a session that is still
+    // legitimately watching another.
     static final int ACCESS_RECHECK_TICKS = 15;
     private int tickCount = 0;
 
-    private void tick() {
+    void tick() {
         boolean recheckAccess = ++tickCount % ACCESS_RECHECK_TICKS == 0;
         for (Map.Entry<String, Set<WebSocketSession>> e : subscribersByBot.entrySet()) {
             if (recheckAccess) {
                 e.getValue().removeIf(session -> {
-                    String username = (String) session.getAttributes().get("user");
-                    return username == null || !hasDashboardAccess(username, e.getKey());
+                    String username = (String) session.getAttributes()
+                            .get(JwtHandshakeInterceptor.USER_ATTRIBUTE);
+                    return username == null || !mayStream(session, username, e.getKey());
                 });
             }
             if (!e.getValue().isEmpty()) pushSnapshot(e.getKey(), e.getValue());

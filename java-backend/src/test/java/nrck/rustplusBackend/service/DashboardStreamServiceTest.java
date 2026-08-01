@@ -8,12 +8,15 @@ import nrck.rustplusBackend.repo.BotRepository;
 import nrck.rustplusBackend.repo.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -42,7 +45,11 @@ class DashboardStreamServiceTest {
         restTemplate = mock(RestTemplate.class);
         // Poll fetches answer "bot offline" so async pushes never explode.
         when(restTemplate.getForObject(anyString(), eq(String.class))).thenReturn("null");
+        // The real revocation read, over the same mocked repository: this test is
+        // about what a subscriber may still receive, and stubbing that answer
+        // would be stubbing the thing under test.
         service = new DashboardStreamService(botRepository, userRepository, chatLogService,
+                new SessionService(userRepository, mock(ApplicationEventPublisher.class)),
                 restTemplate,
                 new BackendConfig.BotConfig("http://node:2266", "ws://node:7090/ws", "test-control-key"));
     }
@@ -65,11 +72,25 @@ class DashboardStreamServiceTest {
         return bot;
     }
 
-    private WebSocketSession session() {
+    /** A socket as the handshake leaves it: username plus the token version it was accepted at. */
+    private WebSocketSession session(String username, Integer tokenVersion) {
         WebSocketSession session = mock(WebSocketSession.class);
         when(session.isOpen()).thenReturn(true);
         when(session.getId()).thenReturn("s-" + System.identityHashCode(session));
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put("user", username);
+        if (tokenVersion != null) attributes.put("tv", tokenVersion);
+        when(session.getAttributes()).thenReturn(attributes);
         return session;
+    }
+
+    private WebSocketSession session(String username) {
+        return session(username, 0);
+    }
+
+    /** Force the ~30s re-check without waiting for 15 real poll ticks. */
+    private void runAccessRecheck() {
+        for (int i = 0; i < DashboardStreamService.ACCESS_RECHECK_TICKS; i++) service.tick();
     }
 
     @Test
@@ -92,7 +113,7 @@ class DashboardStreamServiceTest {
     void deniedSubscribeSendsForbiddenAndRegistersNothing() throws Exception {
         bot("owner", List.of());
         user("stranger");
-        WebSocketSession session = session();
+        WebSocketSession session = session("u-stranger");
 
         service.subscribe(session, "u-stranger", BOT_ID);
 
@@ -106,8 +127,8 @@ class DashboardStreamServiceTest {
     void subscribeLifecycleArmsAndCancelsThePoll() {
         bot("owner", List.of());
         user("owner");
-        WebSocketSession a = session();
-        WebSocketSession b = session();
+        WebSocketSession a = session("u-owner");
+        WebSocketSession b = session("u-owner");
 
         service.subscribe(a, "u-owner", BOT_ID);
         service.subscribe(b, "u-owner", BOT_ID);
@@ -127,7 +148,7 @@ class DashboardStreamServiceTest {
     void dropSessionSweepsEveryBot() {
         bot("owner", List.of());
         user("owner");
-        WebSocketSession session = session();
+        WebSocketSession session = session("u-owner");
 
         service.subscribe(session, "u-owner", BOT_ID);
         assertTrue(service.isPolling());
@@ -153,6 +174,68 @@ class DashboardStreamServiceTest {
 
         String unreachable = service.buildEnvelope(BOT_ID, null, null, "node-unreachable");
         assertTrue(unreachable.contains("\"error\":\"node-unreachable\""));
+    }
+
+    /**
+     * The revocation gap: the handshake attribute outlives the token it came
+     * from, so re-checking only the SHARE let a banned account keep streaming
+     * team positions, map markers and chat for as long as it held the socket
+     * open. Every one of these is a way an account stops being allowed to hold
+     * a stream while its subscription looks untouched.
+     */
+    @Test
+    void recheckDropsSubscribersWhoseAccountWentBad() {
+        RustPlusBot bot = bot("owner", List.of("shared", "banned", "revoked"));
+        user("owner");
+        user("shared");
+        User banned = user("banned");
+        User revoked = user("revoked");
+
+        WebSocketSession ownerSession = session("u-owner");
+        WebSocketSession sharedSession = session("u-shared");
+        WebSocketSession bannedSession = session("u-banned");
+        WebSocketSession revokedSession = session("u-revoked");
+        for (WebSocketSession s : List.of(ownerSession, sharedSession, bannedSession, revokedSession)) {
+            service.subscribe(s, (String) s.getAttributes().get("user"), BOT_ID);
+        }
+        assertEquals(4, service.subscribersOf(BOT_ID).size());
+
+        banned.setEnabled(false);                          // admin ban
+        revoked.setTokenVersion(1);                        // "log out everywhere"
+        bot.setAllowedUsers(new ArrayList<>(List.of("banned", "revoked"))); // share revoked
+        runAccessRecheck();
+
+        assertEquals(1, service.subscribersOf(BOT_ID).size());
+        assertTrue(service.subscribersOf(BOT_ID).contains(ownerSession));
+    }
+
+    /** A socket that predates the token-version snapshot cannot be proven current. */
+    @Test
+    void sessionWithNoTokenVersionCannotSubscribe() {
+        bot("owner", List.of());
+        user("owner");
+        WebSocketSession session = session("u-owner", null);
+
+        service.subscribe(session, "u-owner", BOT_ID);
+        assertTrue(service.subscribersOf(BOT_ID).isEmpty());
+    }
+
+    /**
+     * Revocation also has to bite a NEW subscribe on an already-open socket —
+     * the stale token is still the only thing that socket ever presented.
+     */
+    @Test
+    void subscribeRefusedOnceTheTokenHasBeenRevoked() throws Exception {
+        bot("owner", List.of());
+        User owner = user("owner");
+        WebSocketSession session = session("u-owner", 0);
+        owner.setTokenVersion(1);
+
+        service.subscribe(session, "u-owner", BOT_ID);
+
+        assertTrue(service.subscribersOf(BOT_ID).isEmpty());
+        verify(session).sendMessage(argThat((TextMessage m) ->
+                m.getPayload().contains("\"error\":\"forbidden\"")));
     }
 
     @Test

@@ -2,12 +2,17 @@ package nrck.rustplusBackend;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import nrck.rustplusBackend.model.BotData;
 import nrck.rustplusBackend.model.ClientConnectedEvent;
+import nrck.rustplusBackend.model.SessionsRevokedEvent;
 import nrck.rustplusBackend.service.DashboardStreamService;
+import nrck.rustplusBackend.service.SessionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -17,8 +22,12 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 @Component
 public class RustPlusEventHandler extends TextWebSocketHandler {
@@ -32,12 +41,43 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
     private final Map<String, Set<WebSocketSession>> sessions = new ConcurrentHashMap<>();
     private final ApplicationEventPublisher eventPublisher;
     private final DashboardStreamService dashboardStreamService;
+    private final SessionService sessionService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    // A socket is the one credential in the system that is checked once and then
+    // trusted for hours. Logging out, revoking sessions and banning an account
+    // all bumped the document and left the stream running, so the sweep re-reads
+    // every connected account and closes what no longer authenticates. The
+    // revocation event closes it in the same second; this is the backstop for
+    // every other way an account can go bad (deletion, a direct repository
+    // write), and the reason the guarantee does not depend on remembering to
+    // publish an event.
+    static final long REVOCATION_SWEEP_MS = 30_000;
+
+    private ScheduledExecutorService sweeper;
+
     public RustPlusEventHandler(ApplicationEventPublisher eventPublisher,
-                                DashboardStreamService dashboardStreamService) {
+                                DashboardStreamService dashboardStreamService,
+                                SessionService sessionService) {
         this.eventPublisher = eventPublisher;
         this.dashboardStreamService = dashboardStreamService;
+        this.sessionService = sessionService;
+    }
+
+    @PostConstruct
+    void startRevocationSweep() {
+        sweeper = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "ws-revocation-sweep");
+            t.setDaemon(true);
+            return t;
+        });
+        sweeper.scheduleWithFixedDelay(this::sweepRevokedSessions,
+                REVOCATION_SWEEP_MS, REVOCATION_SWEEP_MS, TimeUnit.MILLISECONDS);
+    }
+
+    @PreDestroy
+    void stopRevocationSweep() {
+        if (sweeper != null) sweeper.shutdownNow();
     }
 
     @Override
@@ -49,12 +89,7 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        String user = getUser(session);
-        Set<WebSocketSession> userSessions = sessions.get(user);
-        if (userSessions != null) {
-            userSessions.remove(session);
-            if (userSessions.isEmpty()) sessions.remove(user, userSessions);
-        }
+        forget(getUser(session), session);
         dashboardStreamService.dropSession(session);
     }
 
@@ -103,6 +138,84 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
         return new ArrayList<>(sessions.keySet());
     }
 
+    /**
+     * Revocation reached us while the socket is open: close it now rather than
+     * waiting up to {@link #REVOCATION_SWEEP_MS} for the sweep to notice.
+     */
+    @EventListener
+    public void onSessionsRevoked(SessionsRevokedEvent event) {
+        closeSessionsOf(event.getUsername(), event.getReason());
+    }
+
+    /**
+     * Close every socket of an account whose token version no longer matches the
+     * one its handshake was accepted at. Sockets minted AFTER the revoke (the
+     * user logged back in on their own device) carry the new version and stay.
+     */
+    void closeSessionsOf(String username, String reason) {
+        Set<WebSocketSession> userSessions = sessions.get(username);
+        if (userSessions == null) return;
+        Optional<Integer> live = sessionService.liveTokenVersion(username);
+        for (WebSocketSession session : userSessions) {
+            if (live.filter(v -> v.equals(tokenVersionOf(session))).isEmpty()) {
+                closeRevoked(session, username, reason);
+            }
+        }
+    }
+
+    /**
+     * Every connected account, re-read. One indexed lookup per connected USER
+     * (not per socket), every 30s — the same order of cost as the dashboard
+     * stream's own access re-check.
+     */
+    void sweepRevokedSessions() {
+        try {
+            for (String username : sessions.keySet()) {
+                closeSessionsOf(username, "session revoked");
+            }
+        } catch (Exception e) {
+            // A sweep that dies takes revocation enforcement with it for the rest
+            // of the process lifetime, so it never throws into the executor.
+            log.warn("websocket revocation sweep failed: {}", e.getMessage());
+        }
+    }
+
+    private void closeRevoked(WebSocketSession session, String username, String reason) {
+        log.info("closing websocket for {} ({})", username, reason);
+        try {
+            // 1008 policy violation: the SPA already treats any close as
+            // "reconnect", and the reconnect fails its handshake because the
+            // token is stale, which is exactly the intended end state.
+            //
+            // Same per-session lock the sends take: closing underneath an
+            // in-flight push throws, and a throw here would leave the socket
+            // open — the exact outcome this method exists to prevent.
+            synchronized (session) {
+                session.close(CloseStatus.POLICY_VIOLATION.withReason(reason));
+            }
+        } catch (Exception e) {
+            log.debug("close of revoked session {} failed: {}", session.getId(), e.getMessage());
+        }
+        // afterConnectionClosed normally does this, but a socket that is already
+        // half-dead may never fire it — and leaving it in the maps would keep the
+        // dashboard poll fetching snapshots for a viewer that must not have them.
+        forget(username, session);
+        dashboardStreamService.dropSession(session);
+    }
+
+    private void forget(String username, WebSocketSession session) {
+        Set<WebSocketSession> userSessions = sessions.get(username);
+        if (userSessions == null) return;
+        userSessions.remove(session);
+        if (userSessions.isEmpty()) sessions.remove(username, userSessions);
+    }
+
+    private Integer tokenVersionOf(WebSocketSession session) {
+        Map<String, Object> attributes = session.getAttributes();
+        Object version = attributes == null ? null : attributes.get(JwtHandshakeInterceptor.TOKEN_VERSION_ATTRIBUTE);
+        return version instanceof Integer v ? v : null;
+    }
+
     private void sendToUser(String user, String payload) {
         Set<WebSocketSession> userSessions = sessions.get(user);
         if (userSessions == null || payload == null) return;
@@ -136,6 +249,6 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
     }
 
     private String getUser(WebSocketSession session) {
-        return (String) session.getAttributes().get("user");
+        return (String) session.getAttributes().get(JwtHandshakeInterceptor.USER_ATTRIBUTE);
     }
 }

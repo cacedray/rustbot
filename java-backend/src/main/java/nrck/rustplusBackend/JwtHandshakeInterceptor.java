@@ -27,6 +27,18 @@ public class JwtHandshakeInterceptor implements HandshakeInterceptor {
     // browser's "server picked one of mine" rule.
     public static final String TOKEN_SUBPROTOCOL_PREFIX = "bearer";
 
+    /** Handshake attribute: the account's HUMAN username (see below for why not the subject). */
+    public static final String USER_ATTRIBUTE = "user";
+
+    /**
+     * Handshake attribute: the account's {@code tokenVersion} at the moment this
+     * socket was accepted. A websocket outlives the single credential check at
+     * its handshake, so without this there is nothing left to compare a later
+     * revocation against — the socket is the only thing in the system that holds
+     * authority with no way to re-derive it.
+     */
+    public static final String TOKEN_VERSION_ATTRIBUTE = "tv";
+
     private final JwtService jwtService;
     private final UserDetailsService userDetailsService;
     private final SteamAuthService steamAuthService;
@@ -95,7 +107,13 @@ public class JwtHandshakeInterceptor implements HandshakeInterceptor {
                 // webSocketUpdate's findByUsername, the dashboard access check)
                 // speaks usernames. Keying the session by steamId meant a Steam
                 // user never received a single bot-list push.
-                attributes.put("user", userDetails.getUsername());
+                attributes.put(USER_ATTRIBUTE, userDetails.getUsername());
+                // Snapshot the token version so the open socket stays revocable:
+                // the periodic sweep compares this against the account's live
+                // version and closes the socket when they diverge.
+                if (userDetails instanceof UsrDetails details) {
+                    attributes.put(TOKEN_VERSION_ATTRIBUTE, details.tokenVersion());
+                }
                 return true;
             }
         } catch (Exception e) {

@@ -97,6 +97,23 @@ class JwtHandshakeInterceptorTest {
     }
 
     /**
+     * The handshake is the ONLY time this socket's token is ever checked, so it
+     * has to leave behind enough to re-check the account later. Without the
+     * version snapshot there is nothing to compare a later revoke against, and a
+     * stolen token keeps streaming after "log out everywhere" has taken it back.
+     */
+    @Test
+    void handshakeSnapshotsTheTokenVersionSoTheSocketStaysRevocable() throws Exception {
+        UsrDetails details = new UsrDetails("id-1", "Nils2", "irrelevant", List.of(), 7, true, STEAM_ID);
+        when(userDetailsService.loadUserByUsername(STEAM_ID)).thenReturn(details);
+
+        Map<String, Object> attrs = handshake(jwtService.generateToken(details));
+
+        assertEquals(Boolean.TRUE, attrs.get("__accepted"));
+        assertEquals(7, attrs.get(JwtHandshakeInterceptor.TOKEN_VERSION_ATTRIBUTE));
+    }
+
+    /**
      * The ?token= carrier is retired: a JWT in a query string is written verbatim
      * into nginx's access log, which is now rendered in the admin console. A token
      * that would otherwise be perfectly valid must be refused when it arrives that
