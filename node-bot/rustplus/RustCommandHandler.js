@@ -28,6 +28,26 @@ const BM_COMMANDS = new Set([
 // need to matter against the global ceiling.
 const BM_BUDGET = { capacity: 8, refillPerMinute: 10 };
 
+// Commands that spend the Rust+ companion socket's own allowance. That bucket is
+// enforced by the GAME SERVER — 25 tokens refilling at 3/s per player, and going
+// over drops requests and closes the socket, with reconnect loops reported to
+// extend the throttle for tens of minutes. Spending it does not degrade the
+// service, it disconnects the bot. The bot already idles at roughly half of it.
+const ENTITY_COMMANDS = new Set([
+	"!upkeep",
+	"!t",
+	"!toggle",
+	"!toggleh",
+	"!togglegroup",
+	"!devices",
+	"!add",
+	"!adddevice",
+]);
+
+// Deliberately loose: flipping switches is the product, and a base with a dozen
+// doors is a normal evening. This is a ceiling on floods, not a pacing device.
+const ENTITY_BUDGET = { capacity: 15, refillPerMinute: 30 };
+
 // The "slow down" reply costs 2 Rust+ tokens to send, so answering every refused
 // command would be the same amplification wearing a different hat. Say it once,
 // then go quiet until the sender has had time to read it.
@@ -65,6 +85,7 @@ class RustCommandHandler {
 		// gives us and it is attacker-chosen, so a per-sender budget would be
 		// bypassed by typing under a second name.
 		this.bmBudget = new TokenBucket({ ...BM_BUDGET, now });
+		this.entityBudget = new TokenBucket({ ...ENTITY_BUDGET, now });
 		// Not 0: with an injected clock that starts near zero, 0 reads as "just
 		// warned" and swallows the first notice, which is the one that matters.
 		this.lastThrottleNotice = -Infinity;
@@ -75,18 +96,22 @@ class RustCommandHandler {
 	 * per {@link THROTTLE_NOTICE_MS} and otherwise dropped in silence.
 	 */
 	allow(baseCommand) {
-		if (!BM_COMMANDS.has(baseCommand)) return true;
-		if (this.bmBudget.take()) return true;
+		let budget = null;
+		let notice = null;
+		if (BM_COMMANDS.has(baseCommand)) {
+			budget = this.bmBudget;
+			notice = "Slow down - player lookups are rate limited across all servers. Try again shortly.";
+		} else if (ENTITY_COMMANDS.has(baseCommand)) {
+			budget = this.entityBudget;
+			notice = "Slow down - too many device reads. The game server throttles the bot for this.";
+		}
+		if (!budget || budget.take()) return true;
 
 		const now = this._now();
 		if (now - this.lastThrottleNotice >= THROTTLE_NOTICE_MS) {
 			this.lastThrottleNotice = now;
-			this.rustBot.log.warn(
-				`command budget empty, refusing ${baseCommand} (BattleMetrics lookups are shared platform-wide)`,
-			);
-			this.rustBot.sendTeamMessage(
-				"Slow down - player lookups are rate limited across all servers. Try again shortly.",
-			);
+			this.rustBot.log.warn(`command budget empty, refusing ${baseCommand}`);
+			this.rustBot.sendTeamMessage(notice);
 		}
 		return false;
 	}

@@ -2867,10 +2867,48 @@ class RustPlusBot {
 		);
 	}
 
+	// One device scan, shared by everyone who wants one.
+	//
+	// scanDevices() costs one getEntityInfo per paired device, fired concurrently.
+	// That spends a bucket the GAME SERVER enforces — 25 tokens refilling at 3/s
+	// per player, and exceeding it drops requests and closes the companion socket,
+	// with hot reconnect loops reported to extend the throttle for tens of minutes
+	// (see apiLedger.js). The dashboard path was guarded; the chat path was not, so
+	// five !upkeep lines on a bot with ten devices was 50 requests in five seconds
+	// and the bot went dark.
+	//
+	// A result younger than maxAgeMs is reused, and callers that arrive while a
+	// scan is in flight await THAT scan rather than starting their own.
+	// The window is on the CLOCK, not on the result: a failed scan stamps it too,
+	// so a bot whose backend is down does not re-dial on every chat line. Callers
+	// already treat a null as "say nothing rather than guess".
+	async sharedDeviceScan(maxAgeMs = RustPlusBot.DASHBOARD_DEVICES_MS, now = Date.now()) {
+		if (now - this.deviceStatesFetchedAt <= maxAgeMs) {
+			return this.deviceStates;
+		}
+		if (this.deviceScanPromise) return this.deviceScanPromise;
+
+		this.deviceScanInflight = true;
+		this.deviceScanPromise = this.scanDevices()
+			.then((scans) => {
+				if (scans) this.deviceStates = scans;
+				return scans;
+			})
+			.catch(() => null)
+			.finally(() => {
+				this.deviceScanInflight = false;
+				this.deviceScanPromise = null;
+				// Stamped even on failure: a bot whose backend is down must not
+				// retry the scan on every chat line.
+				this.deviceStatesFetchedAt = Date.now();
+			});
+		return this.deviceScanPromise;
+	}
+
 	// Read every paired device and keep the ones that are Tool Cupboards (storage
 	// monitors with upkeep). Returns [{ id, name, payload }].
 	async collectToolCupboards() {
-		const scans = await this.scanDevices();
+		const scans = await this.sharedDeviceScan();
 		if (!scans) return [];
 		return scans.filter((m) => isToolCupboard(m.payload));
 	}
@@ -2999,22 +3037,9 @@ class RustPlusBot {
 		) {
 			return;
 		}
-		if (
-			!this.deviceScanInflight &&
-			now - this.deviceStatesFetchedAt > RustPlusBot.DASHBOARD_DEVICES_MS
-		) {
-			this.deviceScanInflight = true;
-			this.scanDevices()
-				.then((scans) => {
-					this.deviceScanInflight = false;
-					this.deviceStatesFetchedAt = Date.now();
-					if (scans) this.deviceStates = scans;
-				})
-				.catch(() => {
-					this.deviceScanInflight = false;
-					this.deviceStatesFetchedAt = Date.now();
-				});
-		}
+		// Same shared scan the chat commands take, so a viewer opening the panel
+		// while someone types !upkeep costs one scan between them, not two.
+		this.sharedDeviceScan(RustPlusBot.DASHBOARD_DEVICES_MS, now);
 		// Groups used to ride the device-scan interval, which meant a !gadd could
 		// sit invisible for a minute AND was skipped entirely whenever the scan
 		// was in flight or not yet due. This is a BACKEND read, not a Rust+ call —
@@ -3159,7 +3184,7 @@ class RustPlusBot {
 		}
 		try {
 			if (await this.checkWipe()) return;
-			const scans = await this.scanDevices();
+			const scans = await this.sharedDeviceScan();
 			if (!scans) return;
 			await this.removeDestroyedDevices(scans);
 			this.applyUpkeepAlerts(scans.filter((s) => !s.notFound));
