@@ -104,6 +104,7 @@ services:
       BOT_WS_URL: ws://rustplusapp:7090/ws
       BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
       BM_GATEWAY_URL: http://bmgateway:3000
+      BM_GATEWAY_KEY: ${BM_GATEWAY_KEY:?set BM_GATEWAY_KEY in .env - openssl rand -base64 32}
       JWT_SECRET: ${JWT_SECRET}
       REGISTER_SECRET: ${REGISTER_SECRET}
       SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}
@@ -166,6 +167,7 @@ services:
       # Unset = game-only, exactly like the old missing-DISCORD_TOKEN path.
       DISCORD_BRIDGE_URL: http://rustplusmgr:2277
       BM_GATEWAY_URL: http://bmgateway:3000
+      BM_GATEWAY_KEY: ${BM_GATEWAY_KEY:?set BM_GATEWAY_KEY in .env - openssl rand -base64 32}
       # !translate. Unset = the command replies "isn't set up" instead of erroring.
       DEEPL_API_KEY: ${DEEPL_API_KEY:-}
       FEED_STATE_FILE: /data/feedState.json
@@ -241,6 +243,7 @@ services:
       # refuses to fire it at the real API (see index.js).
       BM_BASE_URL: ${BM_BASE_URL:-https://api.battlemetrics.com}
       BM_RELAY_KEY: ${BM_RELAY_KEY:-}
+      BM_GATEWAY_KEY: ${BM_GATEWAY_KEY:?set BM_GATEWAY_KEY in .env - openssl rand -base64 32}
       BM_MAX_RPM: ${BM_MAX_RPM:-59}
       BM_BURST: ${BM_BURST:-14}
       BM_DISABLED: ${BM_DISABLED:-false}

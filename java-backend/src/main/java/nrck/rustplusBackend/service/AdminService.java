@@ -41,6 +41,9 @@ public class AdminService {
     @Value("${bm-gateway.url:}")
     private String bmGatewayUrl;
 
+    @org.springframework.beans.factory.annotation.Value("${bm-gateway.key:}")
+    private String bmGatewayKey;
+
     public AdminService(BotRepository botRepository, UserRepository userRepository,
                         RustPlusService rustPlusService, RestTemplate restTemplate,
                         BackendConfig.BotConfig botConfig, MongoTemplate mongoTemplate) {
@@ -155,12 +158,25 @@ public class AdminService {
                     .contentType(MediaType.APPLICATION_JSON)
                     .body("{\"error\":\"bm-gateway not configured (BM_GATEWAY_URL)\"}");
         }
-        return proxyJson(bmGatewayUrl + "/stats", "bm-gateway");
+        return proxyJson(bmGatewayUrl + "/stats", "bm-gateway", bmGatewayKey);
     }
 
     private ResponseEntity<String> proxyJson(String url, String what) {
+        return proxyJson(url, what, null);
+    }
+
+    /** {@code gatewayKey} is the bm-gateway shared secret; null for callers that need none. */
+    private ResponseEntity<String> proxyJson(String url, String what, String gatewayKey) {
         try {
-            String body = restTemplate.getForObject(url, String.class);
+            String body;
+            if (gatewayKey != null && !gatewayKey.isBlank()) {
+                org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+                headers.set("x-gateway-key", gatewayKey);
+                body = restTemplate.exchange(url, org.springframework.http.HttpMethod.GET,
+                        new org.springframework.http.HttpEntity<>(headers), String.class).getBody();
+            } else {
+                body = restTemplate.getForObject(url, String.class);
+            }
             return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY)

@@ -29,6 +29,10 @@ function createGatewayClient(baseUrl, fetchImpl = fetch, callerId = "") {
 			const headers = {};
 			if (body) headers["Content-Type"] = "application/json";
 			if (callerId) headers["x-caller-id"] = String(callerId);
+			// The gateway refuses anything but /health without this.
+			if (process.env.BM_GATEWAY_KEY) {
+				headers["x-gateway-key"] = process.env.BM_GATEWAY_KEY;
+			}
 			const res = await fetchImpl(url, {
 				method,
 				headers: Object.keys(headers).length ? headers : undefined,

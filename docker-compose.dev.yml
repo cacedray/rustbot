@@ -117,6 +117,7 @@ services:
       BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
       # /admin/bm proxies the gateway's stats/ban ledger into the admin panel.
       BM_GATEWAY_URL: http://bmgateway:3000
+      BM_GATEWAY_KEY: ${BM_GATEWAY_KEY:?set BM_GATEWAY_KEY in .env - openssl rand -base64 32}
       JWT_SECRET: ${JWT_SECRET}
       REGISTER_SECRET: ${REGISTER_SECRET}
       # StartupBootstrap: create-only / grant-only, both idempotent on the live DB
@@ -194,6 +195,7 @@ services:
       # All BattleMetrics traffic goes through the gateway — node-bot no longer
       # holds the BM token or talks to api.battlemetrics.com itself.
       BM_GATEWAY_URL: http://bmgateway:3000
+      BM_GATEWAY_KEY: ${BM_GATEWAY_KEY:?set BM_GATEWAY_KEY in .env - openssl rand -base64 32}
       # !translate. Unset = the command replies "isn't set up" instead of erroring.
       DEEPL_API_KEY: ${DEEPL_API_KEY:-}
       # Feed event history (!heli/!cargo "last seen", armed loot timers) — on a
@@ -258,6 +260,7 @@ services:
       BM_RELAY_KEY: ${BM_RELAY_KEY:-}
       # BM allows 60/min & 15/s — stay strictly under both. index.js also
       # hard-clamps to 59/14, so larger .env values cannot exceed them.
+      BM_GATEWAY_KEY: ${BM_GATEWAY_KEY:?set BM_GATEWAY_KEY in .env - openssl rand -base64 32}
       BM_MAX_RPM: ${BM_MAX_RPM:-59}
       BM_BURST: ${BM_BURST:-14}
       BM_DISABLED: ${BM_DISABLED:-false}

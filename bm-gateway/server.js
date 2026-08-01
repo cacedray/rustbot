@@ -11,6 +11,7 @@
 
 const express = require("express");
 const { GatewayError } = require("./lib/pipeline.js");
+const { matches: matchesGatewayKey, HEADER: GATEWAY_HEADER } = require("./lib/gatewayKey.js");
 
 // TTLs per endpoint family. Roster is the hot path: N bots polling the same
 // server collapse to one upstream call per window. Its TTL sits just under the
@@ -31,7 +32,7 @@ const NUMERIC_ID = /^\d{1,20}$/;
 // snapshot of a player.
 const PLAYER_NOTFOUND_TTL_MS = 10 * 60 * 1000;
 
-function buildApp({ pipeline, limiter, breaker, cache, ledger, callerQuota, config }) {
+function buildApp({ pipeline, limiter, breaker, cache, ledger, callerQuota, config, gatewayKey }) {
 	const app = express();
 	// (No body parser: the only POST route, /v1/players/match, went with the
 	// search/match removal — every remaining route is a GET.)
@@ -51,7 +52,20 @@ function buildApp({ pipeline, limiter, breaker, cache, ledger, callerQuota, conf
 	// itself shares one bucket (see lib/callerQuota.js).
 	const callerOf = (req) => req.get("x-caller-id") || "";
 
+	// Liveness stays open: it answers a boolean and nothing else, and a
+	// health check that needs a credential is a health check that fails for the
+	// wrong reason.
 	app.get("/health", (req, res) => res.json({ ok: true }));
+
+	// Everything below needs the shared key. /stats is the whole ledger and the
+	// /v1 routes spend a budget shared by every tenant.
+	if (gatewayKey) {
+		app.use((req, res, next) => {
+			if (matchesGatewayKey(req.get(GATEWAY_HEADER), gatewayKey)) return next();
+			console.log(`[gateway] rejected unauthenticated ${req.method} ${req.originalUrl}`);
+			res.status(401).json({ error: "gateway key required" });
+		});
+	}
 
 	app.get("/stats", (req, res) => {
 		res.json({

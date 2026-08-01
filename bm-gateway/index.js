@@ -11,6 +11,7 @@
 //   BM_RELAY_KEY    sent as x-relay-key (matches the relay's RELAY_KEY env)
 //   BM_CALLER_RPM   per-caller share of the budget, uncached requests/min
 //                   (default 15) — one bot cannot starve the others
+//   BM_GATEWAY_KEY  REQUIRED shared secret every caller presents as x-gateway-key
 //   PORT            listen port (default 3000; compose-internal only)
 
 const { Limiter } = require("./lib/limiter.js");
@@ -20,7 +21,12 @@ const { Ledger } = require("./lib/ledger.js");
 const { createBmClient } = require("./lib/bmClient.js");
 const { createPipeline } = require("./lib/pipeline.js");
 const { CallerQuota, IDLE_EVICT_MS } = require("./lib/callerQuota.js");
+const { requireGatewayKey } = require("./lib/gatewayKey.js");
 const { buildApp } = require("./server.js");
+
+// Throws when unset. The gateway holds the BM token and a fleet-wide budget;
+// listening without a credential is the state this replaces.
+const gatewayKey = requireGatewayKey();
 
 const token = process.env.BATTLEMETRICS || "";
 const disabled = String(process.env.BM_DISABLED).toLowerCase() === "true";
@@ -93,6 +99,7 @@ const app = buildApp({
 	cache,
 	ledger,
 	callerQuota,
+	gatewayKey,
 	config: { maxRpm, burst, hasToken: !!token },
 });
 

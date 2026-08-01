@@ -12,7 +12,7 @@ const { createPipeline } = require("./lib/pipeline.js");
 const { CallerQuota } = require("./lib/callerQuota.js");
 const { buildApp } = require("./server.js");
 
-function makeStack({ disabledReason = null, bmResponder, callerRpm = 0 } = {}) {
+function makeStack({ disabledReason = null, bmResponder, callerRpm = 0, gatewayKey = null } = {}) {
 	const calls = [];
 	// GET-only: the sole POST route (/v1/players/match) was removed as an
 	// unused budget drain.
@@ -47,6 +47,7 @@ function makeStack({ disabledReason = null, bmResponder, callerRpm = 0 } = {}) {
 		cache,
 		ledger,
 		callerQuota,
+		gatewayKey,
 		config: { maxRpm: 6000, burst: 100, hasToken: true },
 	});
 	return { app, calls, breaker, callerQuota };
@@ -314,4 +315,28 @@ test("the relay key is only sent to the relay", async () => {
 
 	assert.equal(seen[0]["x-relay-key"], undefined);
 	assert.equal(seen[1]["x-relay-key"], "shhh");
+});
+
+// The gateway holds the BM token and a fleet-wide budget and served its whole
+// ledger to anything that could reach the port.
+test("without the key, only /health answers", async (t) => {
+	const { app } = makeStack({ gatewayKey: "test-gateway-key-long" });
+	const base = await listen(t, app);
+
+	assert.equal((await fetch(`${base}/health`)).status, 200);
+	assert.equal((await fetch(`${base}/stats`)).status, 401);
+	assert.equal((await fetch(`${base}/v1/servers/1/roster`)).status, 401);
+	assert.equal(
+		(await fetch(`${base}/stats`, { headers: { "x-gateway-key": "wrong-key-same-length" } })).status,
+		401,
+	);
+});
+
+test("with the key, everything answers as before", async (t) => {
+	const { app } = makeStack({ gatewayKey: "test-gateway-key-long" });
+	const base = await listen(t, app);
+	const headers = { "x-gateway-key": "test-gateway-key-long" };
+
+	assert.equal((await fetch(`${base}/stats`, { headers })).status, 200);
+	assert.equal((await fetch(`${base}/v1/servers/1/roster`, { headers })).status, 200);
 });
