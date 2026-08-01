@@ -11,6 +11,7 @@ const { RustMapsOverlays, isKnownLayer } = require("./rustmapsOverlay.js");
 const { deviceRows, groupCount } = require("./devicesSnapshot.js");
 const { connectionUptime } = require("../fcm/mcsHeartbeat.js");
 const { makeLog } = require("../util/log.js");
+const { TokenBucket } = require("../util/tokenBucket.js");
 
 const log = makeLog("manager");
 
@@ -36,6 +37,11 @@ class BotManager {
 	// a map costs ONE content-CDN download ever rather than one per process. The
 	// boot prune only clears maps that have since been wiped away.
 	rustmapsOverlays = new RustMapsOverlays({ log: makeLog("rustmaps") });
+	// channelId -> traffic budget for the Discord bridge. Only ever keyed on a
+	// channel that resolves to a running bot, so it cannot be grown by a caller.
+	discordBudgets = {};
+	// channelId -> when we last told that channel it was going too fast.
+	discordThrottleNoticeAt = {};
 
 	constructor() {}
 
@@ -1047,16 +1053,64 @@ class BotManager {
 
 	// Relay a plain (non-command) Discord message into the team chat of the bot
 	// bound to that channel. No-op if the channel isn't bound to a running bot.
+	// Posting rights in a bound channel are the ONLY gate on this path, and one
+	// relayed line costs up to 6 tokens against the game server's per-player
+	// bucket: splitForChat yields up to 3 chunks and each sendTeamMessage is 2.
+	// Discord's own ceiling of ~5 messages per 5s is therefore ~30 tokens per 5s
+	// against a 15-token refill, so one channel member could empty a bucket the
+	// bot's 1.5s team poll and marker poll already idle at ~44% of. Worse, the
+	// MarkerFeed that bucket feeds is SHARED with every other tenant's bot on
+	// that game server, so heli, cargo, oil rig and death detection degrade for
+	// people who are not even in that Discord. Each relayed line also writes a
+	// chat_logs row.
+	//
+	// The identical-text suppression in _sendRaw is not a defence: it only
+	// catches a repeat of the SAME line inside 5 seconds.
+	static DISCORD_BUDGET = { capacity: 8, refillPerMinute: 30 };
+	// Long enough for any real message; splitForChat truncates to 3 chunks
+	// anyway, so past this the only thing growing is the transcript row.
+	static MAX_RELAY_CHARS = 400;
+	static DISCORD_THROTTLE_NOTICE_MS = 30_000;
+
+	/**
+	 * Spend one unit of a bound channel's traffic budget. Returns false when the
+	 * channel has run out, and says so in Discord at most once per 30s — the
+	 * notice goes to DISCORD, not in-game, because in-game is the thing being
+	 * protected and a chat send there costs 2 more tokens.
+	 */
+	allowDiscordTraffic(channelId) {
+		let bucket = this.discordBudgets[channelId];
+		if (!bucket) {
+			bucket = new TokenBucket({ ...BotManager.DISCORD_BUDGET });
+			this.discordBudgets[channelId] = bucket;
+		}
+		if (bucket.take()) return true;
+
+		const now = Date.now();
+		const lastNotice = this.discordThrottleNoticeAt[channelId] || 0;
+		if (now - lastNotice >= BotManager.DISCORD_THROTTLE_NOTICE_MS) {
+			this.discordThrottleNoticeAt[channelId] = now;
+			log.warn(`discord channel ${channelId} is over its relay budget - dropping traffic`);
+			this.sendMessageToBoundChannels(
+				channelId,
+				"Slow down - too many messages for the game server to accept. Some were not relayed.",
+			);
+		}
+		return false;
+	}
+
 	relayDiscordChat(channelId, discordUser, text) {
 		const bot = this.getBotByChannel(channelId);
 		if (!bot) return;
+		if (!this.allowDiscordTraffic(channelId)) return;
+		const line = String(text == null ? "" : text).slice(0, BotManager.MAX_RELAY_CHARS);
 		this.logChat(bot.botId, {
 			kind: "discord",
 			sender: discordUser,
 			steamId: null,
-			message: text,
+			message: line,
 		});
-		bot.relayChatToGame(discordUser, text);
+		bot.relayChatToGame(discordUser, line);
 	}
 
 	// Run a !command typed in a bound Discord channel against that channel's bot.
@@ -1064,6 +1118,10 @@ class BotManager {
 	handleDiscordCommand(channelId, commandMessage, sender) {
 		const bot = this.getBotByChannel(channelId);
 		if (!bot) return; // channel isn't bound to a running bot
+		// Same budget as the relay: !pop and !time each issue a fresh getInfo /
+		// getTime before any dedup applies, so command spam is the same shape of
+		// drain as chat spam.
+		if (!this.allowDiscordTraffic(channelId)) return;
 		this.logChat(bot.botId, {
 			kind: "discord",
 			sender,
