@@ -54,6 +54,14 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
     // publish an event.
     static final long REVOCATION_SWEEP_MS = 30_000;
 
+    // A "refresh" frame is 7 bytes to send and costs a bot-list rebuild plus a
+    // node-bot round trip to serve, so an unthrottled loop on one socket was a
+    // free lever on the whole stack. The SPA sends it on dashboard remount —
+    // human-paced, nowhere near this floor.
+    static final long REFRESH_MIN_INTERVAL_MS = 3_000;
+
+    private final Map<String, Long> lastRefreshBySession = new ConcurrentHashMap<>();
+
     private ScheduledExecutorService sweeper;
 
     public RustPlusEventHandler(ApplicationEventPublisher eventPublisher,
@@ -84,13 +92,14 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
     public void afterConnectionEstablished(WebSocketSession session) {
         String user = getUser(session);
         sessions.computeIfAbsent(user, k -> ConcurrentHashMap.newKeySet()).add(session);
-        eventPublisher.publishEvent(new ClientConnectedEvent(this, session));
+        eventPublisher.publishEvent(new ClientConnectedEvent(this, session, user));
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         forget(getUser(session), session);
         dashboardStreamService.dropSession(session);
+        lastRefreshBySession.remove(session.getId());
     }
 
     // App-level heartbeat: the SPA pings every 25s to keep NAT/proxy paths warm
@@ -107,7 +116,9 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
             return;
         }
         if ("refresh".equals(payload)) {
-            eventPublisher.publishEvent(new ClientConnectedEvent(this, session));
+            if (refreshAllowed(session)) {
+                eventPublisher.publishEvent(new ClientConnectedEvent(this, session, getUser(session)));
+            }
             return;
         }
         try {
@@ -201,6 +212,23 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
         // dashboard poll fetching snapshots for a viewer that must not have them.
         forget(username, session);
         dashboardStreamService.dropSession(session);
+    }
+
+    /**
+     * True at most once per {@link #REFRESH_MIN_INTERVAL_MS} per socket. Dropped
+     * frames are silently ignored rather than answered: a client that floods is
+     * not owed a reply, and an error frame would be the same amplification in
+     * the other direction.
+     */
+    boolean refreshAllowed(WebSocketSession session, long nowMs) {
+        Long previous = lastRefreshBySession.get(session.getId());
+        if (previous != null && nowMs - previous < REFRESH_MIN_INTERVAL_MS) return false;
+        lastRefreshBySession.put(session.getId(), nowMs);
+        return true;
+    }
+
+    private boolean refreshAllowed(WebSocketSession session) {
+        return refreshAllowed(session, System.currentTimeMillis());
     }
 
     private void forget(String username, WebSocketSession session) {

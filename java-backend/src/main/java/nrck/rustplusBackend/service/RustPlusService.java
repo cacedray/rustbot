@@ -1213,19 +1213,48 @@ public class RustPlusService {
 
     //Update All
     private void webSocketUpdate() {
+        // Every caller of this is a real state change (bot created, renamed,
+        // started, stopped), so it must not be served a cached running list.
+        invalidateRunningCache();
         final List<String> runningBots = getRunning();
         rustPlusEventHandler.getAllConnectedUsers().forEach(user ->
                 userRepository.findByUsername(user).ifPresent(userObj ->
                         rustPlusEventHandler.sendStatusUpdateToUser(user, buildBotDataForUser(userObj, runningBots))));
     }
 
+    /**
+     * A socket connecting, or asking for a refresh, is a read — it changes
+     * nothing for anyone else. This used to call {@link #webSocketUpdate()},
+     * so one client-controlled frame rebuilt and pushed the bot list for EVERY
+     * connected account; 50 sockets looping it was enough to saturate the
+     * backend and node-bot together. Now it answers only the asker.
+     */
     @EventListener
     public void handleClientConnected(ClientConnectedEvent event) {
-        this.webSocketUpdate();
+        String username = event.getUsername();
+        if (username == null) return;
+        final List<String> runningBots = getRunning();
+        userRepository.findByUsername(username).ifPresent(user ->
+                rustPlusEventHandler.sendStatusUpdateToUser(username, buildBotDataForUser(user, runningBots)));
     }
 
+    // Cheap collapse of a burst: this is a blocking cross-container GET, and
+    // the connect/refresh path can be driven by clients. State changes call
+    // invalidateRunningCache() first, so the only thing this window can make
+    // stale is a start/stop initiated by someone else in the last second.
+    static final long RUNNING_CACHE_MS = 1_000;
+    private volatile List<String> runningCache = null;
+    private volatile long runningCacheAt = 0L;
+
+    private void invalidateRunningCache() {
+        runningCache = null;
+    }
 
     private List<String> getRunning() {
+        final List<String> cached = runningCache;
+        if (cached != null && System.currentTimeMillis() - runningCacheAt < RUNNING_CACHE_MS) {
+            return cached;
+        }
         final List<String> runningBots = new ArrayList<>();
         try {
             List<String> runRes = restTemplate.exchange(
@@ -1238,8 +1267,15 @@ public class RustPlusService {
             runningBots.addAll(runRes);
         } catch (Exception e) {
             log.warn("fetching running bots from the node failed: {}", e.getMessage());
+            // A failed fetch is NOT cached: caching "nothing is running" would
+            // render every bot stopped for a second after one blip, and would
+            // hide a recovery for exactly as long.
+            return runningBots;
         }
-        return runningBots;
+        List<String> snapshot = List.copyOf(runningBots);
+        runningCacheAt = System.currentTimeMillis();
+        runningCache = snapshot;
+        return snapshot;
     }
 
     public ResponseEntity<?> updateServerName(Authentication authentication, String botId, String serverName) {

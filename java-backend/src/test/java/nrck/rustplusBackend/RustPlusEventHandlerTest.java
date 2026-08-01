@@ -125,6 +125,46 @@ class RustPlusEventHandlerTest {
     }
 
     /**
+     * "refresh" is 7 client-controlled bytes that cost a bot-list rebuild and a
+     * blocking node-bot round trip. Unthrottled, one socket in a loop was a free
+     * lever on the whole stack.
+     */
+    @Test
+    void refreshIsThrottledPerSocket() {
+        user("nils");
+        WebSocketSession session = connect("nils", 0);
+
+        assertTrue(handler.refreshAllowed(session, 10_000));
+        assertFalse(handler.refreshAllowed(session, 10_001));
+        assertFalse(handler.refreshAllowed(session, 10_000 + RustPlusEventHandler.REFRESH_MIN_INTERVAL_MS - 1));
+        assertTrue(handler.refreshAllowed(session, 10_000 + RustPlusEventHandler.REFRESH_MIN_INTERVAL_MS));
+    }
+
+    /** The budget is per socket, so one busy tab cannot mute another. */
+    @Test
+    void refreshBudgetIsNotSharedBetweenSockets() {
+        user("nils");
+        WebSocketSession first = connect("nils", 0);
+        WebSocketSession second = connect("nils", 0);
+
+        assertTrue(handler.refreshAllowed(first, 10_000));
+        assertTrue(handler.refreshAllowed(second, 10_000));
+        assertFalse(handler.refreshAllowed(first, 10_100));
+    }
+
+    /** Session ids are reused by nobody, but the map must not grow forever. */
+    @Test
+    void closingASocketForgetsItsRefreshBudget() {
+        user("nils");
+        WebSocketSession session = connect("nils", 0);
+        assertTrue(handler.refreshAllowed(session, 10_000));
+
+        handler.afterConnectionClosed(session, CloseStatus.NORMAL);
+
+        assertTrue(handler.refreshAllowed(session, 10_100));
+    }
+
+    /**
      * A sweep that throws would take revocation enforcement down for the rest of
      * the process lifetime, since the executor drops a task that raises.
      */
