@@ -134,6 +134,34 @@ The two paths that hit it answer differently on purpose:
 The dashboard header counts the account's own running bots against the limit
 ("15 servers · 2 of 4 running") off `GET /bots/limits`.
 
+## Who is looking at the site (visitor analytics)
+
+`POST /analytics/collect` is the **only public unauthenticated write** in the
+stack. The browser beacons a page view per route change and a label per click;
+the backend appends them to `visits-YYYY-MM-DD.jsonl` on the `analytics_logs`
+volume (`ANALYTICS_LOG_DIR`, unset = collection off), and `/admin/visitors`
+folds the day files back into visitors, anonymous vs signed-in, top pages, top
+clicks, and **how many visitors never tried to sign in** — the number the whole
+thing exists for.
+
+Why it is not derived from the nginx access log: an SPA route change is not an
+HTTP request, so the log cannot tell someone who read three pages from someone
+who bounced. Why it is a file and not a collection: it is public traffic,
+written far more than read, disposable, and meant to be copied off the box and
+grepped — and Mongo would put every anonymous visitor's IP in the backup.
+
+What keeps a public writer safe: append-only to a file capped at
+`ANALYTICS_MAX_MB_PER_DAY`, no read path, per-IP rate limit, every field
+length-capped and stripped of control characters, `204` whatever happens, and
+the IP and username resolved **server-side** so a beacon cannot claim to be
+someone. `ANALYTICS_RETENTION_DAYS` (30) bounds how long addresses are kept.
+
+The same pipeline feeds the admin console one `site.visit` line per visiting
+**session** — not per page view. The console's web tab hides routine traffic
+(successful assets and API calls, including the panel's own 10s poll) by
+default; every 4xx/5xx and every page load always survives, and a toggle brings
+the raw nginx tail back.
+
 ## Deployments
 
 Two environments on two machines:
