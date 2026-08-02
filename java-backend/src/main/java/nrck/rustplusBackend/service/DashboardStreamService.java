@@ -5,15 +5,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import nrck.rustplusBackend.BackendConfig;
 import nrck.rustplusBackend.JwtHandshakeInterceptor;
+import nrck.rustplusBackend.SlowClientGuard;
 import nrck.rustplusBackend.model.ChatLog;
 import nrck.rustplusBackend.model.User;
 import nrck.rustplusBackend.repo.BotRepository;
 import nrck.rustplusBackend.repo.UserRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
-import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.util.List;
@@ -40,7 +38,6 @@ import java.util.concurrent.TimeUnit;
 @Service
 public class DashboardStreamService {
 
-    private static final Logger log = LoggerFactory.getLogger(DashboardStreamService.class);
     static final long POLL_MS = 2000;
     // Chat rows attached to every envelope — enough for the Command Log panel;
     // history/paging stays an admin feature.
@@ -235,19 +232,13 @@ public class DashboardStreamService {
         return node.toString();
     }
 
-    // Sends are synchronized per session: this poller thread and the bot-list
-    // status pushes (event-handler threads) may target the same socket, and a
-    // concurrent send on one WebSocketSession throws.
+    // This is the thread that serves EVERY watched bot, so the send it makes has
+    // to be the bounded one. SlowClientGuard wraps every session on connect: a
+    // frame that cannot be written inside the send-time limit ends that socket
+    // instead of holding this thread — it used to be a raw blocking write under
+    // a per-session monitor, worth up to Tomcat's 20s default, during which no
+    // other viewer of any other bot received anything.
     private boolean send(WebSocketSession session, String payload) {
-        if (session == null || !session.isOpen()) return false;
-        try {
-            synchronized (session) {
-                session.sendMessage(new TextMessage(payload));
-            }
-            return true;
-        } catch (Exception e) {
-            log.debug("dashboard push failed for session {}: {}", session.getId(), e.getMessage());
-            return false;
-        }
+        return SlowClientGuard.send(session, payload);
     }
 }

@@ -10,8 +10,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.SessionLimitExceededException;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -237,6 +239,33 @@ class DashboardStreamServiceTest {
         assertTrue(service.subscribersOf(BOT_ID).isEmpty());
         verify(session).sendMessage(argThat((TextMessage m) ->
                 m.getPayload().contains("\"error\":\"forbidden\"")));
+    }
+
+    /**
+     * The whole point of the send guard, from this side: this tick runs on the
+     * ONE thread that serves every watched bot, so a viewer that cannot take its
+     * frame has to lose its subscription rather than hold the loop. The others
+     * are served in the same tick.
+     */
+    @Test
+    void aViewerThatCannotTakeItsFrameIsDroppedAndTheOthersStillGetTheirs() throws Exception {
+        bot("owner", List.of("friend"));
+        user("owner");
+        user("friend");
+        WebSocketSession stalled = session("u-owner");
+        WebSocketSession healthy = session("u-friend");
+        doThrow(new SessionLimitExceededException("send time exceeded", CloseStatus.SESSION_NOT_RELIABLE))
+                .when(stalled).sendMessage(any());
+
+        service.subscribe(stalled, "u-owner", BOT_ID);
+        service.subscribe(healthy, "u-friend", BOT_ID);
+        service.tick();
+
+        assertFalse(service.subscribersOf(BOT_ID).contains(stalled));
+        assertTrue(service.subscribersOf(BOT_ID).contains(healthy));
+        verify(stalled, atLeastOnce()).close(any(CloseStatus.class));
+        verify(healthy, atLeastOnce()).sendMessage(any(TextMessage.class));
+        verify(healthy, never()).close(any());
     }
 
     @Test

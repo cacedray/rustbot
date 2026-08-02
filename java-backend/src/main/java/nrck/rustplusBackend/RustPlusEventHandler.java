@@ -198,12 +198,11 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
             // "reconnect", and the reconnect fails its handshake because the
             // token is stale, which is exactly the intended end state.
             //
-            // Same per-session lock the sends take: closing underneath an
-            // in-flight push throws, and a throw here would leave the socket
-            // open — the exact outcome this method exists to prevent.
-            synchronized (session) {
-                session.close(CloseStatus.POLICY_VIOLATION.withReason(reason));
-            }
+            // No monitor around this any more: SlowClientGuard's decorator holds
+            // a close lock of its own that is independent of the flush lock, so a
+            // revocation no longer has to wait out an in-flight write to reach a
+            // socket that must be closed NOW.
+            session.close(CloseStatus.POLICY_VIOLATION.withReason(reason));
         } catch (Exception e) {
             log.debug("close of revoked session {} failed: {}", session.getId(), e.getMessage());
         }
@@ -253,18 +252,14 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
         }
     }
 
-    // Sends are synchronized per session: DashboardStreamService's poller
-    // thread may target the same socket concurrently, and one WebSocketSession
-    // does not allow interleaved sends.
+    // Interleaved sends on one WebSocketSession are illegal, and this thread and
+    // DashboardStreamService's poller may target the same socket at the same
+    // moment. That used to be a per-session monitor here, which meant a status
+    // push waited out however long the poller's write to a stalled client took.
+    // SlowClientGuard's decorator does the serialising now, by QUEUEING rather
+    // than blocking, so this path no longer waits on anyone.
     private void send(WebSocketSession session, String payload) {
-        if (session == null || !session.isOpen()) return;
-        try {
-            synchronized (session) {
-                session.sendMessage(new TextMessage(payload));
-            }
-        } catch (Exception e) {
-            log.debug("ws send to {} failed: {}", session.getId(), e.getMessage());
-        }
+        SlowClientGuard.send(session, payload);
     }
 
     private String toJson(Object value) {
