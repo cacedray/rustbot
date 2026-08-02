@@ -81,7 +81,7 @@ public class VisitCollector {
      * treated as its own arrival — that is a visitor whose browser gave us
      * nothing to correlate with, and silently dropping it would undercount.
      */
-    private boolean firstOfSession(VisitEvent event) {
+    boolean firstOfSession(VisitEvent event) {
         String sid = event.sessionId();
         if (sid == null) return true;
         synchronized (announced) {
