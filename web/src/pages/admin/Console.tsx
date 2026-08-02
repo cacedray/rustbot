@@ -30,6 +30,10 @@ const Console = () => {
   const [active, setActive] = useState<ConsoleSource>("backend");
   const [snaps, setSnaps] = useState<Partial<Record<ConsoleSource, ConsoleSnapshot | null>>>({});
   const [errorsOnly, setErrorsOnly] = useState(false);
+  // Web tab only. Off by default: nearly every line nginx writes is a successful
+  // asset fetch or API call — this panel's own 10s poll included — and a console
+  // that shows those is one nobody reads. Errors and page loads always survive.
+  const [showRoutine, setShowRoutine] = useState(false);
   const [paused, setPaused] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<number | null>(null);
   // Stick to the bottom like a terminal — until the user scrolls up to read.
@@ -40,7 +44,7 @@ const Console = () => {
     let live = true;
     const poll = async () => {
       const [backend, node, web] = await Promise.all(
-        SOURCES.map((s) => getAdminConsole(s.key, token, LINES)),
+        SOURCES.map((s) => getAdminConsole(s.key, token, LINES, s.key === "web" && showRoutine)),
       );
       if (!live) return;
       setSnaps({ backend, node, web });
@@ -55,7 +59,7 @@ const Console = () => {
       clearInterval(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paused]);
+  }, [paused, showRoutine]);
 
   // After every render with new lines: keep the view glued to the tail unless
   // the user has scrolled up (reading history beats following).
@@ -121,6 +125,16 @@ const Console = () => {
             />
             errors &amp; warnings only
           </label>
+          {active === "web" && (
+            <label className="console-toggle">
+              <input
+                type="checkbox"
+                checked={showRoutine}
+                onChange={(e) => setShowRoutine(e.target.checked)}
+              />
+              show routine requests
+            </label>
+          )}
           <button className="ghost-btn" onClick={() => setPaused((p) => !p)}>
             {paused ? "Resume" : "Pause"}
           </button>

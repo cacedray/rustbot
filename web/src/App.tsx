@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router } from 'react-router-dom';
 import AppRoutes from './routes';
 import ErrorBoundary from './components/ErrorBoundary';
+import VisitTracker from './components/VisitTracker';
 import { AuthProvider } from './context/AuthContext';
 import { BotsProvider } from './context/BotsContext';
 import './App.css'
@@ -20,6 +21,7 @@ const App: React.FC = () => {
       <BotsProvider>
         <ErrorBoundary>
           <Router>
+            <VisitTracker />
             <AppRoutes />
           </Router>
         </ErrorBoundary>

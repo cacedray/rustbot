@@ -46,6 +46,14 @@ public class SecurityConfig {
                         // Liveness only (no details without auth) — for the compose
                         // healthcheck and uptime monitors.
                         .requestMatchers("/actuator/health").permitAll()
+                        // The visitor beacon. Public BY NECESSITY: the question it
+                        // answers is "how many people look at this site and never sign
+                        // in", which no authenticated endpoint can see. It is
+                        // append-only to a size-capped file, per-IP rate limited, has
+                        // no read path, and resolves the IP and username server-side —
+                        // so the worst an anonymous caller can do is write lines about
+                        // themselves. POST only: there is nothing here to GET.
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/analytics/collect").permitAll()
                         // /dev/** was permitAll. Those endpoints create privileged
                         // accounts with known passwords and can wipe data; they were
                         // inert only because DEV_ENDPOINTS defaults to false, so one

@@ -444,6 +444,9 @@
 
 .ghost-btn:disabled { opacity: 0.5; cursor: default; }
 
+/* The selected item in a ghost-button group (the visitor window picker). */
+.ghost-btn.active { color: var(--text-primary); border-color: var(--accent); }
+
 /* Stopping a running bot is the one ghost action that should give you pause. */
 .ghost-btn.danger { color: var(--danger-bright); border-color: var(--border-danger); }
 .ghost-btn.danger:hover:not(:disabled) { color: var(--danger-bright); border-color: var(--danger); }
@@ -1209,6 +1212,19 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
 .admin-hc-state.warn { color: var(--warn); }
 .admin-hc-state.err { color: var(--danger-bright); }
 .admin-hc-state.muted { color: var(--text-muted); }
+
+/* Visitors: the per-day bar is a proportion, not a value — the number it sits
+   next to is the value, so this carries no axis and is hidden from screen
+   readers. */
+.visitor-bar {
+  height: 6px;
+  min-width: 2px;
+  background: var(--accent);
+  opacity: 0.55;
+  border-radius: 2px;
+}
+
+.data-table .muted { color: var(--text-muted); }
 
 .admin-hc-sub {
   font-family: var(--font-mono);

@@ -46,13 +46,43 @@ public class AdminService {
 
     public AdminService(BotRepository botRepository, UserRepository userRepository,
                         RustPlusService rustPlusService, RestTemplate restTemplate,
-                        BackendConfig.BotConfig botConfig, MongoTemplate mongoTemplate) {
+                        BackendConfig.BotConfig botConfig, MongoTemplate mongoTemplate,
+                        nrck.rustplusBackend.analytics.VisitLog visitLog,
+                        nrck.rustplusBackend.analytics.VisitCollector visitCollector) {
         this.botRepository = botRepository;
         this.userRepository = userRepository;
         this.rustPlusService = rustPlusService;
         this.restTemplate = restTemplate;
         this.botConfig = botConfig;
         this.mongoTemplate = mongoTemplate;
+        this.visitLog = visitLog;
+        this.visitCollector = visitCollector;
+    }
+
+    private final nrck.rustplusBackend.analytics.VisitLog visitLog;
+    private final nrck.rustplusBackend.analytics.VisitCollector visitCollector;
+
+    /** Read cap per day file, so one enormous day cannot stall the admin page. */
+    static final int SUMMARY_MAX_BYTES_PER_DAY = 8 * 1024 * 1024;
+    static final int SUMMARY_MAX_DAYS = 90;
+
+    /**
+     * The visitor picture over the last {@code days} day files.
+     *
+     * <p>Aggregated on read rather than kept as a running counter on purpose:
+     * the files are the source of truth, they are small, and a counter that
+     * drifts from the file it claims to summarise is worse than a few hundred
+     * milliseconds of folding.
+     */
+    public Map<String, Object> visitorSummary(int days) {
+        if (!visitLog.enabled()) return visitCollector.disabledSummary();
+        int window = Math.max(1, Math.min(days, SUMMARY_MAX_DAYS));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("available", true);
+        out.put("days", window);
+        out.putAll(nrck.rustplusBackend.analytics.VisitSummary.ofFiles(
+                visitLog.recentFiles(window), SUMMARY_MAX_BYTES_PER_DAY));
+        return out;
     }
 
     /**

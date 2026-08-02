@@ -151,6 +151,11 @@ services:
       FCM_LISTEN_DEFAULT: ${FCM_LISTEN_DEFAULT:-false}
       # Admin console viewer: where nginx's mirrored logs live (web_logs volume).
       WEB_LOG_DIR: /var/log/rustweb
+      # Visitor analytics (page views + clicks) as one JSONL file per UTC day.
+      # Unset would turn collection off; it is on here so the feature is exercised
+      # on dev before it ever matters on prod.
+      ANALYTICS_LOG_DIR: /var/log/analytics
+      ANALYTICS_RETENTION_DAYS: ${ANALYTICS_RETENTION_DAYS:-30}
       # Alerting. Detection is always on; these decide whether
       # anything leaves the box. Unset = alerts go to the log and /admin/alerts
       # only, which is a pull and wakes nobody. A Discord channel webhook, a
@@ -160,6 +165,8 @@ services:
       ALERT_WEBHOOK_MIN_SEVERITY: ${ALERT_WEBHOOK_MIN_SEVERITY:-WARNING}
     volumes:
       - web_logs:/var/log/rustweb:ro
+      # Writable, unlike web_logs: the backend is the writer here, not a reader.
+      - analytics_logs:/var/log/analytics
     depends_on:
       - mongodb
     ports:
@@ -414,3 +421,8 @@ volumes:
   # nginx's mirrored access/error logs, tailed by the backend for the admin
   # console viewer (size-capped by web/rotate-logs.sh inside the web container).
   web_logs:
+  # The visitor log: visits-YYYY-MM-DD.jsonl, written by the backend's public
+  # beacon endpoint and read by /admin/visitors. Its own volume so a week of
+  # traffic can be copied off (or deleted) without touching anything else, and
+  # so it never lands in the Mongo backup.
+  analytics_logs:

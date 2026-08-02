@@ -160,6 +160,16 @@ const AdminShell = () => {
       tone: consoleErrors > 0 ? "err" : "",
       active: pathname.startsWith("/admin/console"),
     },
+    {
+      // No meta count here on purpose: it would mean folding the day files on
+      // the layout's shared 10s poll, for a number nobody is watching second by
+      // second. The page reads them when it is open.
+      label: "Visitors",
+      to: "/admin/visitors",
+      meta: "",
+      tone: "",
+      active: pathname.startsWith("/admin/visitors"),
+    },
   ];
 
   return (

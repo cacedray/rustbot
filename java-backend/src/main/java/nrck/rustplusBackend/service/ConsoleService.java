@@ -62,8 +62,9 @@ public class ConsoleService {
     private static final DateTimeFormatter ERROR_TS =
             DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss");
     // nginx access log (combined): ... [26/Jul/2026:12:34:56 +0000] "GET / HTTP/1.1" 200 ...
-    private static final Pattern ACCESS_LINE =
-            Pattern.compile("\\[(\\d{2}/\\w{3}/\\d{4}:\\d{2}:\\d{2}:\\d{2} [+-]\\d{4})] \"[^\"]*\" (\\d{3}) ");
+    // Method and path are captured too — the routine/interesting split needs them.
+    private static final Pattern ACCESS_LINE = Pattern.compile(
+            "\\[(\\d{2}/\\w{3}/\\d{4}:\\d{2}:\\d{2}:\\d{2} [+-]\\d{4})] \"(\\w+) ([^ \"]*)[^\"]*\" (\\d{3}) ");
     private static final DateTimeFormatter ACCESS_TS =
             DateTimeFormatter.ofPattern("dd/MMM/yyyy:HH:mm:ss Z", Locale.ENGLISH);
 
@@ -75,11 +76,15 @@ public class ConsoleService {
     }
 
     public ResponseEntity<?> console(String source, Integer lines) {
+        return console(source, lines, true);
+    }
+
+    public ResponseEntity<?> console(String source, Integer lines, boolean includeRoutine) {
         int n = lines == null ? DEFAULT_LINES : Math.max(1, Math.min(lines, MAX_LINES));
         return switch (source) {
             case "backend" -> ResponseEntity.ok(consoleLogBuffer.snapshot(n));
             case "node" -> nodeConsole(n);
-            case "web" -> ResponseEntity.ok(webConsole(n));
+            case "web" -> ResponseEntity.ok(webConsole(n, includeRoutine));
             default -> ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body("{\"error\":\"unknown console source\"}");
@@ -100,6 +105,10 @@ public class ConsoleService {
     // ---- nginx (web) ----
 
     Map<String, Object> webConsole(int lines) {
+        return webConsole(lines, true);
+    }
+
+    Map<String, Object> webConsole(int lines, boolean includeRoutine) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("source", "web");
         if (webLogDir == null || webLogDir.isBlank()) {
@@ -120,6 +129,21 @@ public class ConsoleService {
         parseTail(error, this::parseErrorLine, merged);
         parseTail(access, this::parseAccessLine, merged);
         merged.sort(Comparator.comparingLong(e -> (long) e.get("ts")));
+
+        // Drop routine traffic BEFORE the trim, not after. Filtering the visible
+        // window would leave a handful of interesting lines out of 300; filtering
+        // first means the window holds 300 lines worth reading. This is the same
+        // reason the counts below moved inside the trim.
+        long routineHidden = 0;
+        if (!includeRoutine) {
+            int before = merged.size();
+            List<Map<String, Object>> kept = new ArrayList<>(merged.size());
+            for (Map<String, Object> entry : merged) {
+                if (!Boolean.TRUE.equals(entry.get("routine"))) kept.add(entry);
+            }
+            routineHidden = before - kept.size();
+            merged = kept;
+        }
         if (merged.size() > lines) merged = merged.subList(merged.size() - lines, merged.size());
 
         // Counted over the SAME trimmed window the lines cover. They were
@@ -138,11 +162,41 @@ public class ConsoleService {
         out.put("available", true);
         out.put("lines", merged);
         out.put("counts", Map.of("error", errors, "warn", warns));
+        out.put("routineHidden", routineHidden);
         // Unlike backend/node, the counts here cover only the visible tail,
         // not process lifetime — say so rather than imply parity.
-        out.put("note", "counts cover the visible tail only");
+        out.put("note", includeRoutine
+                ? "counts cover the visible tail only"
+                : routineHidden + " routine request(s) hidden - counts cover the visible tail only");
         return out;
     }
+
+    /**
+     * Is this line the kind nobody reads a console for?
+     *
+     * <p>Routine means: it succeeded, AND it is either a static asset or an API
+     * call. That is nearly everything nginx writes — the SPA's bundle, its
+     * icons, and the admin panel polling {@code /api/admin/overview} every ten
+     * seconds forever.
+     *
+     * <p>What survives is what the console is actually for: <b>anything that
+     * failed</b> (every 4xx and 5xx, whatever the path), and <b>page loads</b> —
+     * somebody's browser asking for a page, which is the closest nginx gets to
+     * "a person arrived". Non-routine by omission is the safe default: an
+     * unrecognised line is kept, never hidden.
+     */
+    static boolean isRoutine(String method, String path, int status) {
+        if (status >= 400) return false;
+        if (path == null) return false;
+        if (path.startsWith("/api/")) return true;
+        if (ASSET.matcher(path).find()) return true;
+        // HEAD/OPTIONS are machinery (health probes, CORS preflight), never a visit.
+        return "HEAD".equals(method) || "OPTIONS".equals(method);
+    }
+
+    private static final Pattern ASSET = Pattern.compile(
+            "\\.(js|mjs|css|map|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|eot|txt|xml|json|zip|webmanifest)$",
+            Pattern.CASE_INSENSITIVE);
 
     private static boolean isErrorLevel(String level) {
         return "error".equals(level) || "crit".equals(level) || "alert".equals(level)
@@ -178,23 +232,35 @@ public class ConsoleService {
     private Map<String, Object> parseAccessLine(String raw, long fallbackTs) {
         long ts = fallbackTs;
         String level = "info";
+        // A line this parser cannot read is never hidden — see isRoutine.
+        boolean routine = false;
         Matcher m = ACCESS_LINE.matcher(raw);
         if (m.find()) {
             try {
                 ts = OffsetDateTime.parse(m.group(1), ACCESS_TS).toInstant().toEpochMilli();
             } catch (Exception ignored) { /* keep fallback */ }
-            int status = Integer.parseInt(m.group(2));
+            String method = m.group(2);
+            String path = m.group(3);
+            int query = path.indexOf('?');
+            if (query >= 0) path = path.substring(0, query);
+            int status = Integer.parseInt(m.group(4));
             if (status >= 500) level = "error";
             else if (status >= 400) level = "warn";
+            routine = isRoutine(method, path, status);
         }
-        return entry(ts, level, raw);
+        return entry(ts, level, raw, routine);
     }
 
     private static Map<String, Object> entry(long ts, String level, String text) {
+        return entry(ts, level, text, false);
+    }
+
+    private static Map<String, Object> entry(long ts, String level, String text, boolean routine) {
         Map<String, Object> e = new LinkedHashMap<>();
         e.put("ts", ts);
         e.put("level", level);
         e.put("text", text);
+        e.put("routine", routine);
         return e;
     }
 

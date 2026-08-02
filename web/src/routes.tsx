@@ -15,6 +15,7 @@ import AdminServers from './pages/admin/Servers';
 import AdminBmGateway from './pages/admin/BmGateway';
 import AdminUsers from './pages/admin/Users';
 import AdminConsole from './pages/admin/Console';
+import AdminVisitors from './pages/admin/Visitors';
 import ServerDashboard from './pages/ServerDashboard';
 import ProtectedRoute from './components/ProtectedRoute';
 
@@ -88,6 +89,7 @@ const AppRoutes: React.FC = () => (
       <Route path="bm" element={<AdminBmGateway />} />
       <Route path="users" element={<AdminUsers />} />
       <Route path="console" element={<AdminConsole />} />
+      <Route path="visitors" element={<AdminVisitors />} />
     </Route>
   </Routes>
 );

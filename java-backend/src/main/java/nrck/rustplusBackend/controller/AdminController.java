@@ -68,10 +68,25 @@ public class AdminController {
     // Live console tail of one service: backend (this process's own log ring),
     // node (proxied from node-bot's control surface) or web (nginx logs tailed
     // from the shared web_logs volume).
+    //
+    // `routine=true` on the web source restores the raw firehose. It defaults to
+    // false because nearly every line nginx writes is a successful asset fetch or
+    // the admin panel's own 10s poll, and a console that shows those is a console
+    // nobody reads. Filtering happens on the way OUT, never on the way in: what
+    // nginx records is unchanged and complete.
     @GetMapping("/console/{source}")
     public ResponseEntity<?> console(@PathVariable String source,
-                                     @RequestParam(required = false) Integer lines) {
-        return consoleService.console(source, lines);
+                                     @RequestParam(required = false) Integer lines,
+                                     @RequestParam(required = false, defaultValue = "false") boolean routine) {
+        return consoleService.console(source, lines, routine);
+    }
+
+    // Who visited, what they clicked, and how many never tried to sign in.
+    // Reads the JSONL day files the public collector writes; see VisitLog.
+    @GetMapping("/analytics/summary")
+    public ResponseEntity<Map<String, Object>> analyticsSummary(
+            @RequestParam(required = false, defaultValue = "7") int days) {
+        return ResponseEntity.ok(adminService.visitorSummary(days));
     }
 
     // Live team roster from the node-bot's team poll (null while down/pending).

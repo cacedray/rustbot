@@ -5,6 +5,7 @@ import { renderToString } from "react-dom/server";
 import { StaticRouter } from "react-router-dom";
 import AppRoutes from "./routes";
 import ErrorBoundary from "./components/ErrorBoundary";
+import VisitTracker from "./components/VisitTracker";
 import { AuthProvider } from "./context/AuthContext";
 import { BotsProvider } from "./context/BotsContext";
 import "./App.css";
@@ -31,6 +32,9 @@ export function render(url: string): string {
 			<BotsProvider>
 				<ErrorBoundary>
 					<StaticRouter location={url}>
+						{/* Renders null and its effects never run here, but it must be
+						    present so the client hydrates against the same tree. */}
+						<VisitTracker />
 						<AppRoutes />
 					</StaticRouter>
 				</ErrorBoundary>

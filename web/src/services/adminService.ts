@@ -240,6 +240,7 @@ export interface ConsoleLine {
   ts: number;
   level: string; // error | warn | info | debug (+ nginx's crit/notice/...)
   text: string;
+  routine?: boolean; // web only: a successful asset fetch or API call
 }
 
 export interface ConsoleSnapshot {
@@ -247,11 +248,47 @@ export interface ConsoleSnapshot {
   source: string;
   lines?: ConsoleLine[];
   counts?: { error: number; warn: number };
+  routineHidden?: number;
   note?: string;
 }
 
-export const getAdminConsole = (source: ConsoleSource, token: TOKEN, lines = 300) =>
-  getJson<ConsoleSnapshot>(`/admin/console/${source}?lines=${lines}`, token);
+// `routine` applies to the web source only. Left out, the backend hides
+// successful asset fetches and API calls — which is nearly every line nginx
+// writes, the admin panel's own 10s poll included. Every 4xx/5xx and every page
+// load survives the filter, so what remains is arrivals and problems.
+export const getAdminConsole = (source: ConsoleSource, token: TOKEN, lines = 300, routine = false) =>
+  getJson<ConsoleSnapshot>(`/admin/console/${source}?lines=${lines}&routine=${routine}`, token);
+
+// ---- visitors ----
+
+export interface VisitorSummary {
+  available: boolean;
+  note?: string;
+  days?: number;
+  visitors?: number;
+  loggedIn?: number;
+  anonymous?: number;
+  neverTriedLogin?: number;
+  accounts?: number;
+  pageviews?: number;
+  clicks?: number;
+  events?: number;
+  topPages?: { name: string; count: number }[];
+  topClicks?: { name: string; count: number }[];
+  perDay?: { day: string; visitors: number; events: number }[];
+  recentVisitors?: {
+    ip: string;
+    user: string | null;
+    firstSeen: number;
+    lastSeen: number;
+    pageviews: number;
+    clicks: number;
+    pages: number;
+  }[];
+}
+
+export const getVisitorSummary = (token: TOKEN, days = 7) =>
+  getJson<VisitorSummary>(`/admin/analytics/summary?days=${days}`, token);
 
 // Grant or revoke one role on another account. Owner-only server-side; the panel
 // hides the controls from everyone else, but that is presentation — the refusal
