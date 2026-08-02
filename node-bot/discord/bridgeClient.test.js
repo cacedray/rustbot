@@ -68,17 +68,86 @@ test("a failing send never rejects", async () => {
 	assert.strictEqual(await c.sendMessageToBoundChannel("chan", "x"), false);
 });
 
-test("disabled with no bridge url, and status reflects reachability", async () => {
+test("disabled with no bridge url: sends and probes both no-op", async () => {
 	const off = new BridgeClient("", "k".repeat(16));
 	assert.deepStrictEqual(off.status(), { enabled: false, ready: false });
 	assert.strictEqual(await off.sendMessageToBoundChannel("chan", "x"), false);
+	assert.strictEqual(await off.probe(), false);
+});
 
+// Readiness is what the bridge's /healthz says about the Discord session — a
+// quiet stack that never sends anything must still read as connected. Learned
+// on prod 2026-08-01: send-derived readiness reported a working bot as down for
+// 13 hours after a redeploy, because nothing had been sent since boot.
+const healthzFetch = (answer) => async (url) => {
+	assert.ok(String(url).endsWith("/healthz"), `expected a /healthz GET, got ${url}`);
+	return { ok: true, status: 200, json: async () => answer };
+};
+
+test("readiness comes from the healthz probe, with zero sends", async () => {
+	const c = client();
+	// Boot, nothing probed yet: enabled but not ready (the monitor's grace
+	// period covers this window).
+	assert.deepStrictEqual(c.status(), { enabled: true, ready: false });
+
+	global.fetch = healthzFetch({ ok: true, gateway: true, ready: true });
+	assert.strictEqual(await c.probe(), true);
+	assert.deepStrictEqual(c.status(), { enabled: true, ready: true });
+
+	// A connected gateway process whose session dropped reads as down.
+	global.fetch = healthzFetch({ ok: true, gateway: true, ready: false });
+	await c.probe();
+	assert.deepStrictEqual(c.status(), { enabled: true, ready: false });
+});
+
+test("a successful send proves nothing — the bridge 202s with a dead session", async () => {
 	global.fetch = async () => ({ ok: true, status: 202 });
-	const on = client();
-	// null until something has actually been tried — "not asked yet" is not "down".
-	assert.deepStrictEqual(on.status(), { enabled: true, ready: false });
-	await on.sendMessageToBoundChannel("chan", "x");
-	assert.deepStrictEqual(on.status(), { enabled: true, ready: true });
+	const c = client();
+	assert.strictEqual(await c.sendMessageToBoundChannel("chan", "x"), true);
+	assert.deepStrictEqual(c.status(), { enabled: true, ready: false });
+});
+
+test("a tokenless bridge (dev stack) reads as not configured, not as down", async () => {
+	global.fetch = healthzFetch({ ok: true, gateway: false, ready: false });
+	const c = client();
+	await c.probe();
+	assert.deepStrictEqual(c.status(), { enabled: false, ready: false });
+});
+
+test("an unreachable bridge reads as down until it answers again", async () => {
+	const c = client();
+	global.fetch = healthzFetch({ ok: true, gateway: true, ready: true });
+	await c.probe();
+	assert.deepStrictEqual(c.status(), { enabled: true, ready: true });
+
+	global.fetch = async () => { throw new Error("bridge down"); };
+	assert.strictEqual(await c.probe(), false);
+	assert.deepStrictEqual(c.status(), { enabled: true, ready: false });
+
+	global.fetch = healthzFetch({ ok: true, gateway: true, ready: true });
+	await c.probe();
+	assert.deepStrictEqual(c.status(), { enabled: true, ready: true });
+});
+
+test("startProbing arms one timer, probes immediately, and is stoppable", async () => {
+	let calls = 0;
+	global.fetch = async (url) => {
+		assert.ok(String(url).endsWith("/healthz"));
+		calls += 1;
+		return { ok: true, status: 200, json: async () => ({ ok: true, gateway: true, ready: true }) };
+	};
+	const c = client();
+	c.startProbing();
+	const timer = c.probeTimer;
+	assert.ok(timer, "timer should be armed");
+	c.startProbing(); // idempotent: must not stack a second timer
+	assert.strictEqual(c.probeTimer, timer);
+	c.stopProbing();
+	assert.strictEqual(c.probeTimer, null);
+	// let the immediate probe settle: exactly one, from the first startProbing
+	await new Promise((r) => setTimeout(r, 5));
+	assert.strictEqual(calls, 1);
+	assert.deepStrictEqual(c.status(), { enabled: true, ready: true });
 });
 
 test("the panel path is queued on the same channel chain as chat", async () => {

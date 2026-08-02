@@ -19,6 +19,16 @@ const log = makeLog("bridge");
 const MAX_QUEUED = 50;
 const TIMEOUT_MS = 8000;
 
+// "Is the Discord bot connected" is answered by polling the bridge's /healthz,
+// which carries the gateway process's actual client.isReady(). It used to be
+// inferred from the last send's outcome, which lied in both directions: a quiet
+// stack sends nothing, so after a redeploy the answer stayed "down" forever and
+// the health monitor alarmed on a working bot (13 hours on prod, 2026-08-01);
+// and the bridge answers 202 before discord.js does anything, so a "successful"
+// send never proved the session was alive either.
+const PROBE_INTERVAL_MS = 60_000;
+const PROBE_TIMEOUT_MS = 5000;
+
 class BridgeClient {
 	constructor(baseUrl, controlKey) {
 		this.baseUrl = (baseUrl || "").replace(/\/$/, "");
@@ -26,9 +36,11 @@ class BridgeClient {
 		// channelId -> tail of that channel's send chain
 		this.chains = new Map();
 		this.queued = new Map();
-		// What getRuntimeStats reports. Starts null = "nothing tried yet", which
-		// reads differently from false = "tried and failed".
-		this.lastOk = null;
+		// Last /healthz answer from the bridge, or null when it has not answered
+		// one yet (boot, or bridge unreachable). `gateway` is whether that process
+		// holds a token at all; `ready` is discord.js's isReady() over there.
+		this.health = null;
+		this.probeTimer = null;
 	}
 
 	get enabled() {
@@ -79,16 +91,59 @@ class BridgeClient {
 				body: JSON.stringify(body),
 				signal: ctrl.signal,
 			});
-			this.lastOk = res.ok;
 			if (!res.ok) log.warn(`bridge ${path} answered HTTP ${res.status}`);
 			return res.ok;
 		} catch (err) {
-			this.lastOk = false;
 			log.warn(`bridge ${path} failed: ${err && err.message}`);
 			return false;
 		} finally {
 			clearTimeout(timer);
 		}
+	}
+
+	// Ask the bridge how the Discord session is actually doing. /healthz sits
+	// before the bridge's auth gate, so no control key is needed. Never rejects.
+	async probe() {
+		if (!this.enabled) return false;
+		const ctrl = new AbortController();
+		const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
+		try {
+			const res = await fetch(`${this.baseUrl}/healthz`, { signal: ctrl.signal });
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			const body = await res.json();
+			const prev = this.health;
+			this.health = { gateway: !!body.gateway, ready: !!body.ready };
+			if (!prev || prev.ready !== this.health.ready) {
+				log.info(
+					`bridge gateway ${
+						this.health.ready ? "ready" : this.health.gateway ? "not ready" : "disabled (no token)"
+					}`,
+				);
+			}
+			return true;
+		} catch (err) {
+			// One warning per outage: repeat failures land here with health already
+			// cleared and stay quiet.
+			if (this.health) log.warn(`bridge /healthz failed: ${err && err.message}`);
+			this.health = null;
+			return false;
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	// One immediate probe plus a repeat every minute, unref'd so the timer never
+	// holds the process open. Idempotent; a stack with no bridge URL never arms it.
+	startProbing() {
+		if (!this.enabled || this.probeTimer) return;
+		this.probe();
+		this.probeTimer = setInterval(() => this.probe(), PROBE_INTERVAL_MS);
+		this.probeTimer.unref();
+	}
+
+	stopProbing() {
+		if (this.probeTimer) clearInterval(this.probeTimer);
+		this.probeTimer = null;
 	}
 
 	// Named exactly as DiscordBot's method was, so BotManager.setDiscord takes
@@ -102,9 +157,16 @@ class BridgeClient {
 	}
 
 	// Shape kept identical to the old in-process answer so /admin/runtime and the
-	// admin panel render unchanged.
+	// admin panel render unchanged. `enabled` folds in what the bridge knows: a
+	// tokenless bridge (the dev stack) means Discord is not configured, which the
+	// health monitor treats as fine rather than down. `ready` is the probed
+	// session state — never inferred from send outcomes (see PROBE_INTERVAL_MS).
 	status() {
-		return { enabled: this.enabled, ready: this.lastOk === true };
+		const h = this.health;
+		return {
+			enabled: this.enabled && (h ? h.gateway : true),
+			ready: !!(h && h.gateway && h.ready),
+		};
 	}
 }
 

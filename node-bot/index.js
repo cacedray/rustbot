@@ -43,6 +43,10 @@ log.info(
 		? `Discord bridge at ${process.env.DISCORD_BRIDGE_URL}`
 		: "Discord disabled: no DISCORD_BRIDGE_URL set",
 );
+// The health monitor's "is Discord connected" answer rides this probe (see
+// BridgeClient.status()). Armed here, once, so tests constructing clients
+// never spin timers.
+bridge.startProbing();
 
 process.on("unhandledRejection", (reason) => {
 	// Log the actual reason — "typeof reason" hid a fleet of real errors (e.g. sends
