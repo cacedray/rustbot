@@ -10,8 +10,9 @@
 //     RustCommandHandler's table, reply lines from what the bot actually sends.
 //     Nothing here is invented to sound good: no user counts, no uptime figures,
 //     no testimonials, no comparisons to other people's software.
-//   * No em dashes in anything a visitor reads (house rule), EXCEPT the three
-//     strings the site owner specified verbatim, which are marked where used.
+//   * No em dashes in anything a visitor reads (house rule). There is no longer
+//     an exception: the three owner-specified strings that used to carry one
+//     were repunctuated 2026-08-03, words unchanged.
 
 export type Block =
     | { kind: "p"; text: string }
@@ -48,10 +49,16 @@ export const PUBLIC_PAGES: PublicPage[] = [
     {
         slug: "",
         navLabel: "Home",
-        // Specified verbatim by the site owner, em dash included.
-        title: "Rustbot — free hosted Rust+ Discord bot, no self-hosting",
+        // These two are the link unfurl. They are what Discord prints as the
+        // headline and the blurb when somebody pastes rustbot.ccdray.com into a
+        // channel, so they get read far more often than the page itself, by
+        // people deciding in two seconds whether this is worth a click. Rewritten
+        // by the site owner 2026-08-03: the old pair opened on an em dash, which
+        // is the single loudest "written by a machine" tell there is, and no
+        // amount of accurate copy after it buys the credibility back.
+        title: "Rustbot: a hosted Rust+ and Discord bot, free during beta",
         description:
-            "Free hosted Rust+ bot: shop prices, heli and cargo alerts, upkeep, player tracking, live map. No Node.js, no VPS. In beta — join the Discord for access.",
+            "Free while it is in beta: a hosted Rust+ bot with a live dashboard, around 40 commands in team chat, and a Discord bridge. Join the Discord for an invite code.",
         kind: "landing",
     },
 

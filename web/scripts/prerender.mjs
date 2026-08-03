@@ -76,7 +76,9 @@ const jsonLd = (page) =>
     operatingSystem: "Web",
     url: `${ORIGIN}/`,
     description: page.description,
-    image: `${ORIGIN}/og-cover.jpg`,
+    // Same ?v= as og:image in index.html. Bump both together whenever
+    // scripts/og-cover.mjs regenerates the card.
+    image: `${ORIGIN}/og-cover.jpg?v=2`,
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
   });
 

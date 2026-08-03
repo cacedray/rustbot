@@ -49,13 +49,14 @@ const Landing: React.FC = () => {
                             switches individually or as groups straight from the browser. Track
                             players and see when they were last online.
                         </p>
-                        {/* Verbatim, as specified by the site owner, em dash included
-                            (the house no-em-dash rule is waived for the strings they
-                            wrote themselves). It is also the acceptance test for the
-                            whole prerender: "no Node.js" has to appear in the RAW
-                            response of "/", which it cannot in a client-rendered SPA. */}
+                        {/* The site owner's own words. The em dash that used to sit
+                            after "beta" is gone (2026-08-03): the waiver for strings
+                            they wrote themselves is withdrawn, the words are not
+                            touched. It is also the acceptance test for the whole
+                            prerender: "no Node.js" has to appear in the RAW response
+                            of "/", which it cannot in a client-rendered SPA. */}
                         <p className="lp-lead lp-claim">
-                            Rustbot is hosted and free during beta — no Node.js, no VPS, no
+                            Rustbot is hosted and free during beta. No Node.js, no VPS, no
                             self-hosting.
                         </p>
                         <div className="lp-hero-actions">
@@ -384,7 +385,7 @@ const Landing: React.FC = () => {
                     <div className="lp-pricing">
                         <p>
                             Free during beta, and staying free for the next several months while
-                            we scale. Paid plans will come eventually — beta users will get
+                            we scale. Paid plans will come eventually, and beta users will get
                             advance notice before anything changes.
                         </p>
                         <p>

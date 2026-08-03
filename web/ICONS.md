@@ -35,18 +35,40 @@ drift.
 
 ## Open Graph tags
 
-They describe a SIGN-IN BOX, because that is what `/` is: it bounces to `/login`
-while the landing page sits unrouted (see `App.tsx`). They used to describe the
-landing page, headline and all, which meant posting the link anywhere unfurled a
-marketing card for a page nobody could reach.
+They describe the LANDING PAGE, which is what `/` has served since the landing
+page shipped. (For a while before that they described the sign-in box, because
+`/` bounced to `/login` and unfurling a marketing card for a page nobody could
+reach was worse than a dull card. That is history now.)
+
+The strings live in `src/marketing/pages.tsx`, in the `slug: ""` entry, and
+`index.html` carries a copy because it is also the shell for every route the
+prerenderer does not bake. **Change both or the unfurl and the page disagree.**
+
+They are the most-read copy on the site. A link pasted into a Discord channel is
+seen by everyone in it; the page behind it is opened by a few. Two rules follow:
+no em dash (2026-08-03: one in the title was the whole reason this section got
+rewritten), and the description leads with "free" and ends with the Discord,
+because those are the two things a stranger is deciding on.
 
 `og:image` / `og:url` must be ABSOLUTE (Discord and Twitter will not resolve a
 relative one), so they name the prod host even when served from dev.
 
-`og-cover.jpg` is deliberately no longer referenced. It is the landing page's
-card and belongs with it; the small logo is the honest unfurl for a closed beta.
-Both files are still in `public/` ready for the landing page to ship.
+`og-cover.jpg` is the 1200x630 card, and `twitter:card` is `summary_large_image`
+to match: at that size the image is a banner above the text rather than a
+thumbnail beside it. **Do not hand-edit the jpg** — `node scripts/og-cover.mjs`
+builds it from the design tokens and the same map render the landing hero uses.
+The first cover was hand-drawn and then advertised a headline the page had
+dropped two rewrites earlier, unnoticed for months, because the only place it
+renders is somebody else's Discord.
 
-`twitter:card` is `summary`, not `summary_large_image`: a large card is mostly
-empty space around a 512px logo, and there is no longer a 1200x630 image to fill
-it.
+The `?v=` on `og:image` is the same cache-buster as the favicons and it is not
+optional. Discord re-serves the image through `media.discordapp.net` keyed on
+the source URL, and Cloudflare edge-caches the jpg; with the same URL both keep
+showing the old card long after the deploy, which looks exactly like a failed
+deploy. The version appears twice: `index.html` and the JSON-LD block in
+`scripts/prerender.mjs`. Bump both.
+
+Discord also caches the *unfurl itself* per URL for hours. After a release, a
+posted link may still show the old card even once the image URL has changed;
+posting `https://rustbot.ccdray.com/?x=1` once is the quickest way to see the
+new one.
