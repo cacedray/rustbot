@@ -9,7 +9,6 @@ import { useAuth } from '../context/AuthContext';
 import { initWebSocket } from '../backendConnection/websocket';
 import { getBotLimits } from '../services/botservices';
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 
 // This is the "add the bot to MY server" invite, not the community server the
 // header links to. Both URLs live in links.ts.
@@ -20,7 +19,6 @@ const openDiscordInvite = () => {
 const Dashboard = () => {
   const { bots, botsLoaded, applyBotList, toggleBot, setSettingsState, systemStatus } = useBots();
   const { token, getBotsFromLogin } = useAuth();
-  const navigate = useNavigate();
 
   useEffect(() => {
     // Seed from the login payload only when it HAS something: on a remount
