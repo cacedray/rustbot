@@ -157,11 +157,20 @@ server {
         try_files $uri $uri/index.html /index.html;
     }
 
-    # Browsers still probe /favicon.ico even when a <link rel="icon"> points at an
-    # SVG. The SPA fallback above answered that probe with index.html — a 200 of
-    # text/html that the icon pipeline then has to reject. Fail it honestly instead.
+    # Browsers and crawlers probe /favicon.ico by convention, without reading the
+    # <link rel="icon"> tags, so the file has to exist at exactly this path. It
+    # does now (scripts/favicon-ico.mjs builds it from favicon.svg); before it
+    # did, this block returned a hard 404, and that was still the right answer,
+    # because the SPA fallback above was otherwise handing back index.html and a
+    # 200 of text/html is a worse lie than a miss.
+    #
+    # try_files with an =404 keeps that guarantee: serve the real icon, and if it
+    # is ever missing from the image, fail rather than fall through to the shell.
+    # Google Search Console logged the old 404 as the site's only crawl error.
     location = /favicon.ico {
-        return 404;
+        root /usr/share/nginx/html;
+        try_files $uri =404;
+        access_log off;
     }
 
     # Host must be $http_host (KEEPS the port), not $host (drops it): the

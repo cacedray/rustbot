@@ -33,6 +33,23 @@ that will not take an SVG icon: Safari's tab bar, pinned tiles, Discord/Slack
 link unfurls. Generate them from the same SVG through Chromium so they cannot
 drift.
 
+## favicon.ico
+
+Not referenced from the markup, and that is the point: `/favicon.ico` is fetched
+by URL convention by clients that never parse the HTML. Googlebot is one, and its
+404 was the only crawl error Search Console had on the site (fixed 2026-08-03).
+
+`node scripts/favicon-ico.mjs` builds it from `favicon.svg`: one container with
+16, 32 and 48px PNG frames. nginx serves it from an exact-match location with
+`try_files $uri =404` so a missing file can never fall through to the SPA shell
+and answer an icon request with `text/html`.
+
+**The R in the mark is never Archivo, for anyone.** An SVG loaded as an image is
+sandboxed and cannot fetch a webfont, and a favicon is always an image, so the
+letterform resolves down the fallback chain written into the file. The generator
+renders under that same condition on purpose. Loading Archivo into it would make
+the `.ico` disagree with the `.svg` beside it in the same `<head>`.
+
 ## Open Graph tags
 
 They describe the LANDING PAGE, which is what `/` has served since the landing
