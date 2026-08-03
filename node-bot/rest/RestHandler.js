@@ -10,6 +10,7 @@ const {
 const addServerRoute = require("./routes/bots");
 const addUserRoute = require("./routes/user");
 const addDiscordRoute = require("./routes/discord");
+const addCameraRoute = require("./routes/camera");
 
 const username = process.env.BACKEND_USERNAME;
 const password = process.env.BACKEND_PASSWORD;
@@ -94,6 +95,8 @@ class RestHandler {
 
 		this.app.use("/bots", addServerRoute(this.botManager));
 		this.app.use("/user", addUserRoute(this.botManager));
+		// Rust+ camera PoC (/camtest on the web side). Same control-key gate.
+		this.app.use("/camera", addCameraRoute(this.botManager));
 		// The Discord bridge container's side of the split — behind the same
 		// control-key gate as everything else on this port.
 		this.app.use("/discord", addDiscordRoute(this.botManager));

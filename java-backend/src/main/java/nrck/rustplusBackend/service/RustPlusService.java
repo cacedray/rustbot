@@ -1322,6 +1322,88 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
+    // ---- Rust+ camera PoC (/camtest) -------------------------------------------
+    // The node-bot answers an ordinary refusal (bot not running, unknown camera id,
+    // pairing rejected) as 409 with the reason in the body, and that reason IS the
+    // page — finding out which cameras answer is the whole point of the PoC. So the
+    // body is passed through rather than collapsed into a bare status code.
+    private ResponseEntity<String> cameraPost(String path, Map<String, Object> payload) {
+        try {
+            String body = restTemplate.postForObject(botConfig.REST_URL() + path, payload, String.class);
+            return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
+        } catch (HttpClientErrorException e) {
+            return ResponseEntity.status(e.getStatusCode())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(e.getResponseBodyAsString());
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"error\":\"node-bot unreachable\"}");
+        }
+    }
+
+    public ResponseEntity<String> cameraSubscribe(Authentication auth, String botId, String cameraId) {
+        return hasBotAccessNew(auth, botId)
+                .map(bot -> cameraPost("/camera/subscribe", Map.of("botId", botId, "cameraId", cameraId)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    public ResponseEntity<String> cameraInput(Authentication auth, String botId, Map<String, Object> body) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            // HashMap, not Map.of: every one of these is optional (a look-only input
+            // sends no buttons, a button-only input no deltas) and Map.of rejects
+            // nulls. The node-bot clamps and validates them anyway.
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("botId", botId);
+            payload.put("buttons", body == null ? null : body.get("buttons"));
+            payload.put("x", body == null ? null : body.get("x"));
+            payload.put("y", body == null ? null : body.get("y"));
+            return cameraPost("/camera/input", payload);
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    public ResponseEntity<String> cameraUnsubscribe(Authentication auth, String botId) {
+        return hasBotAccessNew(auth, botId)
+                .map(bot -> cameraPost("/camera/unsubscribe", Map.of("botId", botId)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    public ResponseEntity<String> cameraStatus(Authentication auth, String botId) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            try {
+                String body = restTemplate.getForObject(
+                        botConfig.REST_URL() + "/camera/status?botId=" + botId, String.class);
+                return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
+            } catch (Exception e) {
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"node-bot unreachable\"}");
+            }
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
+    // No ETag/If-None-Match hop, unlike the map JPEG: every poll wants the NEWEST
+    // frame, so a 304 here would just freeze the picture.
+    public ResponseEntity<byte[]> cameraFrame(Authentication auth, String botId) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            try {
+                ResponseEntity<byte[]> upstream = restTemplate.exchange(
+                        botConfig.REST_URL() + "/camera/frame?botId=" + botId,
+                        HttpMethod.GET, new HttpEntity<>(new HttpHeaders()), byte[].class);
+                HttpHeaders out = new HttpHeaders();
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.CONTENT_TYPE);
+                out.set(HttpHeaders.CACHE_CONTROL, "no-store");
+                return ResponseEntity.status(upstream.getStatusCode()).headers(out).body(upstream.getBody());
+            } catch (HttpClientErrorException e) {
+                // 404 = "no frame yet", the normal first ~0.5s after subscribing (the
+                // decoder needs 11 ray broadcasts before it can draw one).
+                return passThroughError(e, "cameraFrame", botId);
+            } catch (Exception e) {
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY).<byte[]>build();
+            }
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
     //Update All
     private void webSocketUpdate() {
         // Every caller of this is a real state change (bot created, renamed,

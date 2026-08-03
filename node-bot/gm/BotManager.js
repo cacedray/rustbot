@@ -1,6 +1,7 @@
 const path = require("path");
 const RustPlusBot = require("../rustplus/RustPlusBot.js");
 const MarkerFeed = require("./MarkerFeed.js");
+const CameraHub = require("./CameraHub.js");
 const FeedStateStore = require("./feedStateStore.js");
 const {
 	buildDashboardSnapshot,
@@ -42,6 +43,10 @@ class BotManager {
 	discordBudgets = {};
 	// channelId -> when we last told that channel it was going too fast.
 	discordThrottleNoticeAt = {};
+	// Rust+ camera sessions (PoC, /camtest — see gm/CameraHub.js). One per bot,
+	// because the protocol's cameraUnsubscribe carries no id and a connection can
+	// therefore hold only one subscription.
+	cameraHub = new CameraHub(this);
 
 	constructor() {}
 
@@ -290,6 +295,9 @@ class BotManager {
 	// instead of zombie sessions that linger into the next container's start.
 	shutdown() {
 		log.info("shutting down: stopping all bots and FCM listeners");
+		// Drop any camera subscription first: while one is live the game server is
+		// streaming rays at 20Hz, and a redeploy should not leave that running.
+		if (this.cameraHub) void this.cameraHub.stop();
 		// A debounced feed-state write may still be pending — land it now, this
 		// is exactly the restart the persistence exists for.
 		if (this.feedStore) this.feedStore.flush();

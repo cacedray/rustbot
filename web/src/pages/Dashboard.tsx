@@ -9,6 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { initWebSocket } from '../backendConnection/websocket';
 import { getBotLimits } from '../services/botservices';
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 // This is the "add the bot to MY server" invite, not the community server the
 // header links to. Both URLs live in links.ts.
@@ -19,6 +20,7 @@ const openDiscordInvite = () => {
 const Dashboard = () => {
   const { bots, botsLoaded, applyBotList, toggleBot, setSettingsState, systemStatus } = useBots();
   const { token, getBotsFromLogin } = useAuth();
+  const navigate = useNavigate();
 
   useEffect(() => {
     // Seed from the login payload only when it HAS something: on a remount
@@ -74,6 +76,9 @@ const Dashboard = () => {
           </span>
         }
         actions={
+          // The rail (.hdr-rail.left) is a flex column, so these stack: the invite
+          // first, the camera test under it.
+          <>
           <button
             id='discord-invite'
             className='ghost-btn'
@@ -89,6 +94,18 @@ const Dashboard = () => {
                 server": in this UI a server is a RUST server, everywhere else. */}
             <span>Add bot to your Discord</span>
           </button>
+          {/* Its own page rather than a dashboard panel on purpose: cameras are
+              still a proof of concept and may not survive the test. */}
+          <button
+            id='camtest-link'
+            className='ghost-btn'
+            type='button'
+            onClick={() => navigate('/camtest')}
+            title='Experimental: view a Rust+ camera or drone through a running bot'
+          >
+            Camera test
+          </button>
+          </>
         }
       />
       <main className="page-main">

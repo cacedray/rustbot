@@ -17,6 +17,7 @@ import AdminUsers from './pages/admin/Users';
 import AdminConsole from './pages/admin/Console';
 import AdminVisitors from './pages/admin/Visitors';
 import ServerDashboard from './pages/ServerDashboard';
+import CamTest from './pages/CamTest';
 import ProtectedRoute from './components/ProtectedRoute';
 
 // The route table, split out of App.tsx so the SAME element tree can be
@@ -56,6 +57,17 @@ const AppRoutes: React.FC = () => (
       element={
         <ProtectedRoute>
           <ServerDashboard />
+        </ProtectedRoute>
+      }
+    />
+    {/* Rust+ camera proof of concept. Deliberately its own route rather than a
+        dashboard panel: it exists to find out whether cameras are worth a product
+        surface at all, and nothing users depend on gets rearranged until it is. */}
+    <Route
+      path="/camtest"
+      element={
+        <ProtectedRoute>
+          <CamTest />
         </ProtectedRoute>
       }
     />

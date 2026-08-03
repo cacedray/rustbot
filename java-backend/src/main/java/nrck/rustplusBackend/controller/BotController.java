@@ -183,6 +183,39 @@ public class BotController {
                 String.valueOf(name), String.valueOf(bmId));
     }
 
+    // Rust+ camera PoC (/camtest). Its own namespace rather than /dashboard/**,
+    // because it is deliberately not part of the dashboard yet — see the node-bot's
+    // gm/CameraHub.js. Access is the same owner/shared/admin check as everything else.
+    @PostMapping("/camera/subscribe")
+    public ResponseEntity<String> cameraSubscribe(Authentication authentication, @RequestParam String botId,
+                                                  @RequestBody java.util.Map<String, Object> body) {
+        Object cameraId = body.get("cameraId");
+        if (cameraId == null) return ResponseEntity.badRequest().build();
+        return rustplusService.cameraSubscribe(authentication, botId, String.valueOf(cameraId));
+    }
+
+    @PostMapping("/camera/input")
+    public ResponseEntity<String> cameraInput(Authentication authentication, @RequestParam String botId,
+                                              @RequestBody java.util.Map<String, Object> body) {
+        return rustplusService.cameraInput(authentication, botId, body);
+    }
+
+    @PostMapping("/camera/unsubscribe")
+    public ResponseEntity<String> cameraUnsubscribe(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.cameraUnsubscribe(authentication, botId);
+    }
+
+    @GetMapping("/camera/status")
+    public ResponseEntity<String> cameraStatus(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.cameraStatus(authentication, botId);
+    }
+
+    // The reconstructed frame, polled by the page. Never cached anywhere on the way.
+    @GetMapping("/camera/frame")
+    public ResponseEntity<byte[]> cameraFrame(Authentication authentication, @RequestParam String botId) {
+        return rustplusService.cameraFrame(authentication, botId);
+    }
+
     @PostMapping("/addDevice")
     public ResponseEntity<?> addDevice(Authentication authentication, @RequestParam String botId, @RequestBody RustDevice device) {
         return rustplusService.addDevice(authentication, botId, device);
