@@ -112,15 +112,48 @@ function allowInput(lastInputAt, now, minGapMs = MIN_INPUT_GAP_MS) {
 	return now - lastInputAt >= minGapMs;
 }
 
+// Errors that mean the SERVER no longer has our session, so our side is stale and
+// must stop rather than keep sending. Found live 2026-08-03: raising
+// `camerarenderer.samplesperrender` past its valid range made the game server's
+// CameraRenderer throw mid-render and leave a task allocated, which killed the
+// camera session — and the bot went on posting input at ~12/s, each one a refused
+// AppRequest still costing a Rust+ token, because nothing told it to stop.
+const SESSION_DEAD_ERRORS = new Set(["no_camera", "not_found", "access_denied", "player_online"]);
+
+/** True when a Rust+ error means the subscription is gone server-side. */
+function isSessionDead(error) {
+	if (typeof error !== "string") return false;
+	return SESSION_DEAD_ERRORS.has(error.trim().toLowerCase());
+}
+
+// Frames arrive at the server's renderinterval (20Hz by default) and the decoder
+// needs 11 broadcasts for its first picture, so ~1s of nothing is normal at the
+// start. Well past that, silence means the render pipeline stopped.
+const STALL_AFTER_MS = 8000;
+
+/**
+ * Has a subscribed session gone quiet? Measured from the last frame, or from the
+ * subscribe if none ever arrived (so a camera that never renders is reported too).
+ */
+function isStalled(lastFrameAt, subscribedAt, now, stallMs = STALL_AFTER_MS) {
+	const since = Number.isFinite(lastFrameAt) ? lastFrameAt : subscribedAt;
+	if (!Number.isFinite(since)) return false;
+	return now - since >= stallMs;
+}
+
 module.exports = {
 	BUTTONS,
 	CONTROL_FLAGS,
 	MAX_MOUSE_DELTA,
 	MIN_INPUT_GAP_MS,
 	IDLE_TIMEOUT_MS,
+	STALL_AFTER_MS,
+	SESSION_DEAD_ERRORS,
 	buttonsFromNames,
 	describeControlFlags,
 	clampDelta,
 	shouldExpire,
 	allowInput,
+	isSessionDead,
+	isStalled,
 };

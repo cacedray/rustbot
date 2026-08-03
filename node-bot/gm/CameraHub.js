@@ -7,6 +7,8 @@ const {
 	clampDelta,
 	shouldExpire,
 	allowInput,
+	isSessionDead,
+	isStalled,
 	IDLE_TIMEOUT_MS,
 	MIN_INPUT_GAP_MS,
 } = require("../rustplus/cameraInput.js");
@@ -73,6 +75,7 @@ class CameraHub {
 			session.frame = png;
 			session.frameSeq += 1;
 			session.framesRendered += 1;
+			session.lastFrameAt = Date.now();
 		});
 		this.cameras.set(botId, { camera, rustplus: bot.rustplus });
 		return camera;
@@ -123,6 +126,7 @@ class CameraHub {
 			subscribedAt: now,
 			lastActivityAt: now,
 			lastInputAt: null,
+			lastFrameAt: null,
 		};
 		this.sessions.set(botId, session);
 
@@ -176,6 +180,16 @@ class CameraHub {
 			return { ok: true, throttled: false };
 		} catch (err) {
 			const detail = err?.error || err?.message || String(err);
+			// The server has forgotten this subscription, so our side is stale. Drop
+			// it instead of carrying on: without this the page keeps reporting a live
+			// camera and the pump re-sends at ~10/s, each a refused AppRequest that
+			// still spends a Rust+ token. Seen for real on 2026-08-03 when a bad
+			// camerarenderer convar killed the game server's renderer.
+			if (isSessionDead(detail)) {
+				log.warn(`camera session for bot ${botId} is gone server-side (${detail}), dropping it`);
+				await this.unsubscribe(botId, `server said ${detail}`);
+				return { ok: false, error: detail, sessionDead: true };
+			}
 			log.warn(`camera input failed for bot ${botId}: ${detail}`);
 			return { ok: false, error: detail };
 		}
@@ -215,6 +229,10 @@ class CameraHub {
 			framesRendered: session.framesRendered,
 			subscribedAt: session.subscribedAt,
 			idleTimeoutMs: IDLE_TIMEOUT_MS,
+			// Subscribed but the rays stopped. The session is still valid as far as
+			// both sides know, so there is no error to report — without this the page
+			// just shows a frozen picture and no reason for it.
+			stalled: isStalled(session.lastFrameAt, session.subscribedAt, Date.now()),
 		};
 	}
 

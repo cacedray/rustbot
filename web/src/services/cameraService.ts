@@ -46,6 +46,10 @@ export interface CameraStatus {
   framesRendered?: number;
   subscribedAt?: number;
   idleTimeoutMs?: number;
+  // Subscribed, but no rays have arrived for a while. Both sides still consider
+  // the session valid, so there is no error to show — this is the only signal
+  // that the game server's render pipeline stopped.
+  stalled?: boolean;
 }
 
 export interface CameraResult extends CameraStatus {

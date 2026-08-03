@@ -148,10 +148,14 @@ const CamTest = () => {
     const timer = setInterval(async () => {
       const next = await getCameraStatus(botId, token);
       if (!active || !next) return;
-      // The node-bot drops an idle session on its own; reflect that rather than
-      // leaving the page claiming to be live.
+      // The node-bot drops an idle session on its own, and drops it outright if the
+      // server says the subscription is gone. Reflect that rather than leaving the
+      // page claiming to be live.
       setStatus(next);
-      if (!next.subscribed) swapFrame(null);
+      if (!next.subscribed) {
+        swapFrame(null);
+        setError('the camera session ended, subscribe again');
+      }
     }, STATUS_POLL_MS);
     return () => {
       active = false;
@@ -304,6 +308,7 @@ const CamTest = () => {
                   display: 'grid',
                   placeItems: 'center',
                   overflow: 'hidden',
+                  position: 'relative',
                 }}
               >
                 {frameUrl ? (
@@ -317,6 +322,18 @@ const CamTest = () => {
                   />
                 ) : (
                   <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>waiting for the first frame...</span>
+                )}
+                {status?.stalled && (
+                  // The picture may still be on screen and simply frozen, so this
+                  // has to say so rather than leaving a stale frame looking live.
+                  <span
+                    style={{
+                      position: 'absolute', margin: 12, padding: '4px 8px', borderRadius: 4,
+                      background: 'rgba(0,0,0,0.75)', color: 'var(--warn)', fontSize: 12,
+                    }}
+                  >
+                    no frames from the server
+                  </span>
                 )}
               </div>
               <div style={{ marginTop: 8, color: 'var(--text-muted)', fontSize: 12 }}>

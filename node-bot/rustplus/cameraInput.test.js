@@ -8,6 +8,8 @@ const {
 	clampDelta,
 	shouldExpire,
 	allowInput,
+	isSessionDead,
+	isStalled,
 } = require("./cameraInput.js");
 
 test("buttonsFromNames ORs the named buttons together", () => {
@@ -84,4 +86,42 @@ test("allowInput lets the first send through and then rate limits", () => {
 	assert.equal(allowInput(null, 1000, 100), true);
 	assert.equal(allowInput(1000, 1050, 100), false);
 	assert.equal(allowInput(1000, 1100, 100), true);
+});
+
+test("isSessionDead catches the errors that mean the server dropped our subscription", () => {
+	// The one seen live on 2026-08-03 when a bad convar killed the game server's
+	// renderer: the bot kept sending input into a session that no longer existed.
+	assert.equal(isSessionDead("no_camera"), true);
+	assert.equal(isSessionDead("not_found"), true);
+	assert.equal(isSessionDead("access_denied"), true);
+	assert.equal(isSessionDead("player_online"), true);
+});
+
+test("isSessionDead ignores errors worth retrying, and junk", () => {
+	assert.equal(isSessionDead("rate_limit"), false);
+	assert.equal(isSessionDead("wrong_type"), false);
+	assert.equal(isSessionDead(""), false);
+	assert.equal(isSessionDead(undefined), false);
+	assert.equal(isSessionDead(null), false);
+	assert.equal(isSessionDead(404), false);
+});
+
+test("isSessionDead is case- and whitespace-insensitive", () => {
+	assert.equal(isSessionDead(" No_Camera "), true);
+});
+
+test("isStalled measures from the last frame once one has arrived", () => {
+	assert.equal(isStalled(10000, 1000, 10000 + 7999, 8000), false);
+	assert.equal(isStalled(10000, 1000, 10000 + 8000, 8000), true);
+});
+
+test("isStalled falls back to the subscribe time when no frame ever arrived", () => {
+	// A camera that never renders at all has to be reported too, not sit forever
+	// looking healthy because lastFrameAt is null.
+	assert.equal(isStalled(null, 1000, 1000 + 8000, 8000), true);
+	assert.equal(isStalled(null, 1000, 1000 + 500, 8000), false);
+});
+
+test("isStalled says no when there is no session to judge", () => {
+	assert.equal(isStalled(null, null, 50000, 8000), false);
 });
