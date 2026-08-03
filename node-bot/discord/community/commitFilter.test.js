@@ -44,6 +44,18 @@ test("isRustPlusRelated survives missing fields", () => {
 	assert.equal(isRustPlusRelated({ message: 5, branch: null }), false);
 });
 
+test("isRustPlusRelated survives being passed straight to Array.filter", () => {
+	// filter calls it as (item, index, array), so the index lands in the keywords
+	// slot. Caught for real while checking the module against the live feed.
+	const page = [commit(1, "companion fix"), commit(2, "sort sprays"), commit(3, "rust+ tweak")];
+	assert.deepEqual(page.filter(isRustPlusRelated).map((c) => c.changeset), [1, 3]);
+});
+
+test("isRustPlusRelated still honours an explicit keyword list", () => {
+	assert.equal(isRustPlusRelated(commit(1, "banana"), ["banana"]), true);
+	assert.equal(isRustPlusRelated(commit(1, "companion"), ["banana"]), false);
+});
+
 test("newCommitsSince returns only newer commits, OLDEST first", () => {
 	// The API answers newest-first; posting in that order reads backwards.
 	const page = [commit(105, "c"), commit(104, "b"), commit(103, "a")];

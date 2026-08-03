@@ -32,11 +32,19 @@ function commitText(commit) {
 	return `${message} ${branch}`.toLowerCase();
 }
 
-/** Does this commit look like Rust+ / companion-server work? */
-function isRustPlusRelated(commit, keywords = RUSTPLUS_KEYWORDS) {
+/**
+ * Does this commit look like Rust+ / companion-server work?
+ *
+ * `keywords` falls back to the default whenever it is not an array rather than
+ * relying on the parameter default, because the obvious way to call this is
+ * `commits.filter(isRustPlusRelated)` — and filter passes (item, INDEX, array), so
+ * a plain default would receive the index and throw on `.some`.
+ */
+function isRustPlusRelated(commit, keywords) {
+	const words = Array.isArray(keywords) ? keywords : RUSTPLUS_KEYWORDS;
 	const text = commitText(commit);
 	if (!text.trim()) return false;
-	return keywords.some((word) => text.includes(word));
+	return words.some((word) => text.includes(word));
 }
 
 /** Changeset as a number, or null when the field is missing or junk. */
