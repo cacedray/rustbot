@@ -209,6 +209,17 @@ const LAYOUT = {
 			channels: [
 				{ name: "staff-chat", topic: "Private." },
 				{
+					name: "rust-commits",
+					topic: "New commits on Facepunch's rust_reboot/main, polled hourly. "
+						+ "Anything Rust+ shaped is tagged [RUST+] and pings.",
+					// The watcher's ONLY state store, same trick as the queue below:
+					// the highest #changeset already posted here IS the watermark. So
+					// clearing this channel makes it silently adopt the current feed
+					// head rather than replay history.
+					// See discord/community/commitWatcher.js.
+					botAccess: "community",
+				},
+				{
 					name: "beta-requests",
 					topic: "The beta-access queue. One card per request: ✅ approves, DMs "
 						+ "the sign-up link and grants Beta Tester. ❌ denies.",

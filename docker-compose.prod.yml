@@ -375,6 +375,13 @@ services:
       # Origin baked into the invite links it DMs. Must be reachable from the
       # invited person's browser, so it is the public host and never a container name.
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://rustbot.ccdray.com}
+      # Facepunch commit watcher -> #rust-commits (staff only). Hourly, and the
+      # watcher clamps anything under 15min: this reads someone else's public site
+      # and we have already been IP-banned once by an upstream for hammering.
+      COMMIT_WATCH_INTERVAL_SECONDS: ${COMMIT_WATCH_INTERVAL_SECONDS:-3600}
+      # Discord user id pinged when a commit looks Rust+ shaped. Unset = it still
+      # posts, just without the ping.
+      COMMIT_WATCH_PING_USER_ID: ${COMMIT_WATCH_PING_USER_ID:-}
     depends_on:
       - backend
 

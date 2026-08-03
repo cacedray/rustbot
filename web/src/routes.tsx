@@ -60,9 +60,20 @@ const AppRoutes: React.FC = () => (
         </ProtectedRoute>
       }
     />
-    {/* Rust+ camera proof of concept. Deliberately its own route rather than a
-        dashboard panel: it exists to find out whether cameras are worth a product
-        surface at all, and nothing users depend on gets rearranged until it is. */}
+    {/* SHELVED 2026-08-04, kept deliberately reachable at /camtest by direct URL
+        only: there is no link to it anywhere in the UI.
+
+        The PoC works. What killed it is that every camerarenderer.* convar is
+        SERVER side, so on a server we do not own we get 320x180 / 3000 samples
+        forever, and admins have a reason to keep it there (maxraysperframe/
+        samplesperrender is roughly the concurrent-viewer budget, ~33 at defaults).
+        Add that to `player_online` refusing a subscription while the paired
+        account is in game and the honest pitch was "the phone app's camera, in a
+        browser, same quality". Not worth a surface.
+
+        Left whole rather than deleted because the verdict flips on one number: if
+        Facepunch ever raise the defaults, re-add a link here and it works as is.
+        Full findings in the camera memory note. */}
     <Route
       path="/camtest"
       element={

@@ -14,6 +14,7 @@ const { BackendClient } = require("./backendClient.js");
 const { StatusPresence } = require("./presence.js");
 const { BetaAccess } = require("./betaAccess.js");
 const { Announcements } = require("./announcements.js");
+const { CommitWatcher } = require("./commitWatcher.js");
 
 consoleBuffer.install();
 const log = makeLog("community");
@@ -49,10 +50,16 @@ const backend = new BackendClient({
 	password: process.env.BACKEND_PASSWORD,
 });
 
+// Facepunch commit watcher. Hourly by default and clamped to a 15min floor in the
+// watcher itself, so a bad env value cannot turn this into a scraper.
+const COMMIT_INTERVAL_MS = Number(process.env.COMMIT_WATCH_INTERVAL_SECONDS || 3600) * 1000;
+const COMMIT_PING_USER_ID = process.env.COMMIT_WATCH_PING_USER_ID || "";
+
 let client = null;
 let presence = null;
 let beta = null;
 let betaReady = false;
+let commits = null;
 
 if (!TOKEN) {
 	// Not an error, and the same rule the Discord bridge follows: the dev stack
@@ -91,6 +98,19 @@ if (!TOKEN) {
 				await new Announcements(client, beta.guild).run();
 			} catch (err) {
 				log.error(`announcements failed: ${err.message}`);
+			}
+
+			// Guarded on its own for the same reason as the two above: a missing
+			// #rust-commits channel, or a Facepunch outage, must not cost the status
+			// light or the beta queue.
+			try {
+				commits = new CommitWatcher(client, beta.guild, {
+					intervalMs: COMMIT_INTERVAL_MS,
+					pingUserId: COMMIT_PING_USER_ID,
+				});
+				await commits.start();
+			} catch (err) {
+				log.error(`commit watcher failed to start: ${err.message}`);
 			}
 		}
 	});
@@ -158,6 +178,7 @@ const shutdown = (sig) => {
 	log.info(`${sig} received, shutting down`);
 	server.close();
 	if (presence) presence.stop();
+	if (commits) commits.stop();
 	if (client) {
 		try {
 			client.destroy();
