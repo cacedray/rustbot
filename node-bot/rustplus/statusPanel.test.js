@@ -6,6 +6,7 @@ const {
 	eventLine,
 	FOOTER_TAG,
 } = require("./statusPanel.js");
+const { MARKERS_SHELVED } = require("./shelvedCommands.js");
 
 const NOW = 1_000_000_000_000;
 const minsAgoTs = (m) => NOW - m * 60000;
@@ -28,7 +29,7 @@ test("eventLine covers active / left / spawned / called / never", () => {
 	assert.equal(eventLine("Cargo", { spawnedAt: 0 }, NOW), "Cargo: not seen");
 });
 
-test("buildStatusEmbed renders population, time, teammates, events", () => {
+test("buildStatusEmbed renders population, time, teammates and the event field", () => {
 	const embed = buildStatusEmbed(
 		{
 			serverName: "Rusticated",
@@ -51,10 +52,17 @@ test("buildStatusEmbed renders population, time, teammates, events", () => {
 	assert.equal(field(embed, "Time").value, "14:30");
 	assert.equal(field(embed, "Teammates online").name, "Teammates online (2)");
 	assert.equal(field(embed, "Teammates online").value, "Alice, Bob");
-	assert.equal(
-		field(embed, "Recent events").value,
-		"Heli: in G12\nCargo: left 8m ago\nLarge Oil: 2m ago\nSmall Oil: not seen",
-	);
+	// The event field is shelved while Rust+ sends no event markers: every line
+	// would read "not seen" forever in a message that re-edits itself every 60s.
+	// The line renderer itself is still covered by the eventLine test above.
+	if (MARKERS_SHELVED) {
+		assert.equal(field(embed, "Recent events"), undefined);
+	} else {
+		assert.equal(
+			field(embed, "Recent events").value,
+			"Heli: in G12\nCargo: left 8m ago\nLarge Oil: 2m ago\nSmall Oil: not seen",
+		);
+	}
 	assert.equal(embed.footer.text, FOOTER_TAG);
 });
 

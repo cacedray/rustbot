@@ -105,27 +105,19 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
         <section id="commands" className="docs-section">
           <h2>Commands</h2>
 
-          <h3>Server &amp; events</h3>
+          {/*
+            The event rows (!heli !cargo !small !large) and the whole Shops
+            table stood here until 2026-08-04. A Rust update stopped Rust+
+            sending vending-machine and event map markers, so the commands are
+            shelved in node-bot/rustplus/shelvedCommands.js. Restore both
+            blocks in the same change that empties that set.
+          */}
+          <h3>Server</h3>
           <CmdTable
             rows={[
               { cmd: "!pop", desc: "How many players are online (current / max)." },
               { cmd: "!time", desc: "In-game clock, plus minutes until sunset or sunrise." },
               { cmd: "!wipe", desc: "When the server last wiped and the next scheduled wipe." },
-              { cmd: "!heli", desc: "Patrol helicopter: current grid, or how long since it left." },
-              { cmd: "!cargo", desc: "Cargo ship: current grid, or how long since it left." },
-              { cmd: "!small", alt: "!large", desc: "Minutes since the oil rig was last called." },
-            ]}
-          />
-
-          <h3>Shops</h3>
-          <CmdTable
-            rows={[
-              { cmd: '!price "item"', desc: "Shops selling the item, any currency." },
-              { cmd: '!price "currency" "item"', desc: "Shops selling it for that currency, with prices." },
-              { cmd: '!find "item"', desc: "The 5 best buying options: price, currency and grid." },
-              { cmd: '!compete "item"', desc: "The selling side of !find: the price to beat, per currency, with the grid it's in." },
-              { cmd: '!watch "item"', desc: "Announce whenever the item is newly listed or restocked." },
-              { cmd: '!unwatch "item"', alt: "!watchlist", desc: "Stop watching an item / list what's watched." },
             ]}
           />
 
@@ -252,10 +244,9 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
           </p>
           <ul className="docs-alerts">
             <li>
-              <strong>Live map</strong>: teammates (with grid positions),
-              patrol heli, cargo, heli crash sites, oil rig calls, monuments
-              and shops. Click a shop dot for its current sell orders; stacked
-              shops open as a list.
+              <strong>Live map</strong>: teammates with their grid positions
+              on the real server map, monuments, and optional overlays for ore
+              nodes, water wells and god rocks.
             </li>
             <li>
               <strong>Tracked panel</strong>: every track group and tracked
@@ -292,11 +283,6 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
               <strong>Raid alarms</strong>: a triggered Smart Alarm posts
               “Raid Alert” with your alarm's title and message, in team chat
               and Discord. Works even while the bot hibernates.
-            </li>
-            <li>
-              <strong>Map events</strong>: patrol heli and cargo arriving,
-              leaving or going down (with grid), oil rig calls, and new
-              vending machines.
             </li>
             <li>
               <strong>Deaths</strong>: a teammate dying is announced with the
@@ -348,7 +334,7 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
             <em>name: text</em>, and every <code className="docs-cmd">!command</code>{" "}
             works from Discord too. The common ones also exist as slash
             commands (<code className="docs-cmd">/pop</code>,{" "}
-            <code className="docs-cmd">/price</code>,{" "}
+            <code className="docs-cmd">/upkeep</code>,{" "}
             <code className="docs-cmd">/track</code> …), in a bound channel and
             only there.
           </p>

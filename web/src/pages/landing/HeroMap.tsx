@@ -7,41 +7,32 @@ import {
   UNDERWATER_LAB_NAME,
 } from "../../utils/monumentNames";
 import {
-  HERO_CARGO,
   HERO_GRID,
   HERO_GROUP,
-  HERO_HELI,
   HERO_IMAGE_PX,
   HERO_META,
   HERO_ROCKS,
   HERO_TEAM,
-  HERO_VENDYS,
 } from "./heroSnapshot";
 
 // The hero map: the live dashboard's map view, frozen.
 //
 // It draws the same layers in the same order (monuments under map features
-// under shops under events under teammates), through the same worldToImage
-// geometry and the same .mm-* marker classes from App.css. The differences are
-// deliberate and small:
+// under teammates), through the same worldToImage geometry and the same .mm-*
+// marker classes from App.css. The differences are deliberate and small:
 //
 //   * No pan, no zoom, no wheel handler. The hero is a picture, and a map that
 //     ate the scroll wheel would trap anyone reading the page.
 //   * Positions are percentages of the square scene instead of pixels inside a
 //     transformed world, so the whole thing scales with the viewport.
-//   * Shops stack by a fixed image-space radius rather than by live zoom.
 //   * --zoom-scale is ~1 rather than the 0.5 the live map uses at fit zoom.
 //     On the dashboard you zoom in to read a monument name; here there is no
 //     zoom, so the names have to be legible as drawn.
+//
+// The shop and event layers came out on 2026-08-04 with the rest of the marker
+// shelving; HERO_VENDYS / HERO_HELI / HERO_CARGO are still in heroSnapshot.ts.
 
 const pct = (v: number, of: number) => `${(v / of) * 100}%`;
-
-// The live map stacks shops within 22 screen px of each other. The hero renders
-// the map render at roughly a fifth of its pixel size, so the same rule in
-// image space is about 2% of the image width, which is what collapses a mall's
-// machines into one counted dot. Written as a ratio, not a constant, because
-// the map render's resolution is the server's and changes with the map size.
-const CLUSTER_IMAGE_PX = HERO_META.imageWidth * 0.02;
 
 const HeroGrid: React.FC = () => {
   const { mapSize, oceanMargin, imageWidth, imageHeight } = HERO_META;
@@ -114,24 +105,12 @@ const HeroMap: React.FC = () => {
       out.push({ key: `rock-${i}`, kind: "rock", label: f.label, ...place(f) });
     });
 
-    // Shops, greedily stacked in image space the way the live map stacks them
-    // in screen space.
-    const pts = HERO_VENDYS.map((v) => ({ id: v.id, ...place(v) }));
-    const stacks: { x: number; y: number; count: number; id: number }[] = [];
-    for (const p of pts) {
-      const near = stacks.find((s) => Math.hypot(s.x - p.x, s.y - p.y) < CLUSTER_IMAGE_PX);
-      if (near) near.count += 1;
-      else stacks.push({ ...p, count: 1 });
-    }
-    stacks.forEach((s) =>
-      out.push({
-        key: `shop-${s.id}`,
-        kind: s.count > 1 ? "vendy-cluster" : "vendy",
-        label: s.count > 1 ? String(s.count) : undefined,
-        x: s.x,
-        y: s.y,
-      }),
-    );
+    // The shop stacks and the HELI / CARGO markers were drawn here until
+    // 2026-08-04. This map is a promise about what the dashboard shows, and
+    // Rust+ stopped sending vending and event markers, so the dashboard shows
+    // none of them (MARKERS_SHELVED in ServerDashboard.tsx). The captured data
+    // is still in heroSnapshot.ts, and the stacking maths is preserved below
+    // the fold in git; put both back when the markers come back.
 
     out.push({
       key: "group",
@@ -139,8 +118,6 @@ const HeroMap: React.FC = () => {
       label: HERO_GRID.group,
       ...place(HERO_GROUP),
     });
-    out.push({ key: "heli", kind: "event-heli", label: "HELI", ...place(HERO_HELI) });
-    out.push({ key: "cargo", kind: "event-cargo", label: "CARGO", ...place(HERO_CARGO) });
 
     HERO_TEAM.forEach((m) =>
       out.push({

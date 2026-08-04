@@ -2608,6 +2608,13 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   align-items: stretch;
 }
 
+/* Events is shelved while Rust+ sends no event map markers (MARKERS_SHELVED in
+   ServerDashboard.tsx). Two panels in a three-column grid would leave a hole on
+   the right, so the row drops to two equal columns for as long as that lasts. */
+.lv-row-top.no-events {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
 /* The row owns its height so the rail can NEVER stretch it: with an auto row,
    ten switches grew the panel, which grew the row, which pushed the map down
    the page. Now the rail gets exactly the map's height and its panels scroll

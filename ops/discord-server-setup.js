@@ -638,29 +638,18 @@ function commandDocBlocks(channelIds) {
 			],
 		},
 		{
-			title: "Server & events",
+			// The event rows (!heli !cargo !small !large) and the whole Shops
+			// field used to live in this embed. A Rust update stopped Rust+
+			// carrying vending and event map markers, so those commands are
+			// shelved (node-bot/rustplus/shelvedCommands.js). Put them back
+			// here in the same move that empties that set.
+			title: "Server",
 			color: BRAND,
 			description: lines(
 				"`!pop` players online, current and max",
 				"`!time` in-game clock, plus the minutes left until sunset or sunrise",
 				"`!wipe` when the server last wiped, and the next scheduled wipe",
-				"`!heli` patrol helicopter: current grid, or how long since it left",
-				"`!cargo` cargo ship: current grid, or how long since it left",
-				"`!small` `!large` minutes since that oil rig was last called",
 			),
-			fields: [
-				{
-					name: "Shops",
-					value: lines(
-						"`!price \"item\"` shops selling the item, any currency",
-						"`!price \"currency\" \"item\"` shops selling it for that currency, with prices",
-						"`!find \"item\"` the 5 best buying options: price, currency and grid",
-						"`!compete \"item\"` the price to beat if you want to sell it, per currency",
-						"`!watch \"item\"` announce whenever the item is newly listed or restocked",
-						"`!unwatch \"item\"` `!watchlist` stop watching an item / list what is watched",
-					),
-				},
-			],
 		},
 		{
 			title: "Smart devices",
@@ -749,9 +738,8 @@ function commandDocBlocks(channelIds) {
 				"Every running server has a live map page. Click the server's name on the " +
 					"dashboard to open it; it updates itself every couple of seconds.",
 				"",
-				"- **Live map:** teammates with grid positions, patrol heli, cargo, heli crash " +
-					"sites, oil rig calls, monuments and shops. Click a shop dot for its current " +
-					"sell orders; stacked shops open as a list.",
+				"- **Live map:** teammates with grid positions, monuments, and the RustMaps " +
+					"ore, well and rock overlays on the real server map.",
 				"- **Tracked panel:** every track group and tracked player in one place, with an " +
 					"ALL / ONLINE filter. Group cards show who is on, offline entries show when " +
 					"they were last seen.",
@@ -772,8 +760,6 @@ function commandDocBlocks(channelIds) {
 				"",
 				"- **Raid alarms:** a triggered Smart Alarm posts \"Raid Alert\" with your alarm's " +
 					"title and message, in team chat and Discord. Works even while the bot hibernates.",
-				"- **Map events:** patrol heli and cargo arriving, leaving or going down (with grid), " +
-					"oil rig calls, and new vending machines.",
 				"- **Deaths:** a teammate dying is announced with the grid it happened in.",
 				"- **Join / leave:** teammates going online or offline are posted to the bound Discord channel.",
 				"- **Upkeep:** \"LOW UPKEEP\" when a monitored TC drops under an hour, \"UPKEEP EXPIRED\" " +
@@ -795,7 +781,7 @@ function commandDocBlocks(channelIds) {
 				"One server per channel; `!switch <server>` rebinds a busy one. Once bound, chat " +
 					"flows both ways: team chat mirrors into the channel, plain Discord messages are " +
 					"relayed into team chat as *name: text*, and every `!command` works from Discord " +
-					"too. The slash versions (`/pop`, `/price`, `/track`, …) work in a bound channel " +
+					"too. The slash versions (`/pop`, `/upkeep`, `/track`, …) work in a bound channel " +
 					"as well, and only there.",
 				"",
 				"Something not working, or missing from this list? Ask in #support.",

@@ -7,6 +7,7 @@ const {
 const { isOffMap } = require("../rustplus/mapCoords.js");
 const { mapImageCache } = require("./mapImageCache.js");
 const { makeLog } = require("../util/log.js");
+const { MARKERS_SHELVED } = require("../rustplus/shelvedCommands.js");
 
 // Rust marker type 1 is a PLAYER — a team's live positions. This feed is SHARED
 // by every bot on the game server, so a type-1 marker that reaches latestMarkers
@@ -120,6 +121,11 @@ class MarkerFeed {
 		this.mapGeometryRetryAt = 0; // no geometry getMap before this (MAP_GEOMETRY_RETRY_MS)
 		this.latestMarkers = null; // last snapshot, type-1 filtered (for !price/!find/!watch)
 		this.initialized = false; // seed pass done
+		// Whether tick() still asks the game server for map markers. OFF in
+		// production since 2026-08-04 — see the comment in tick(). Per instance
+		// rather than a module constant so the diff/event machinery below stays
+		// end-to-end testable through tick() while the real poll is stopped.
+		this.pollMarkers = !MARKERS_SHELVED;
 		this.interval = null;
 		this.delegateId = null; // botId that polled last (admin /stats)
 		this.mapSize = null; // world size, read from the delegate's serverInfo (off-map checks)
@@ -401,6 +407,21 @@ class MarkerFeed {
 			}
 		}
 
+		// THE MARKER POLL IS STOPPED. Rust+ no longer sends vending or event map
+		// markers (rust_reboot/main #159958), measured empty on three consecutive
+		// polls against a live server on 2026-08-04 while the world held fourteen
+		// NPC vending machines. Every response would be an empty list.
+		//
+		// This was the single largest standing cost in the bot: one call every
+		// 1.5s is ~40 tokens/min of the GAME SERVER's ~180/min per-player budget,
+		// per game server, forever, for no data at all.
+		//
+		// The tick itself keeps running because the getMap geometry retry above
+		// rides it, and that is still live: monuments, map dimensions and the
+		// background colour all still arrive. Once `this.map` is set the tick
+		// makes no Rust+ call whatsoever. handleMarkers, the diff logic and the
+		// event state are all untouched, so un-shelving is this guard alone.
+		if (!this.pollMarkers) return;
 		try {
 			bot.rustplus.getMapMarkers((message) => this.handleMarkers(message));
 		} catch (err) {

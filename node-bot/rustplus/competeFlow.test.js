@@ -2,12 +2,18 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const RustPlusBot = require("./RustPlusBot.js");
 const RustCommandHandler = require("./RustCommandHandler.js");
+const { SHELVED_NOTICE } = require("./shelvedCommands.js");
 const allItems = require("../rustItems.json");
 const paymentItems = require("../paymentIds.json");
 
-// !compete from the chat dispatch down, against the REAL item + payment tables
-// and the marker shape the feed actually holds — only the chat sink is a fake.
-// (Object.create skips the constructor, which would dial a websocket.)
+// !compete against the REAL item + payment tables and the marker shape the feed
+// actually holds — only the chat sink is a fake. (Object.create skips the
+// constructor, which would dial a websocket.)
+//
+// The CHAT ROUTE to !compete is shelved: Rust+ stopped sending the vending
+// markers every one of these reads (rustplus/shelvedCommands.js). The logic is
+// untouched and still locked down here, driven the way the command table drives
+// it; the last test covers the shelf itself.
 
 const MP5 = 1318558775; // matchItemId("mp5a4"), see rustItems.json
 const SCRAP = "-932201673";
@@ -25,12 +31,18 @@ function makeBot(markers) {
 	return bot;
 }
 
-function dispatch(bot, line) {
-	const handler = new RustCommandHandler(null, bot, {
+function handlerFor(bot) {
+	return new RustCommandHandler(null, bot, {
 		logChat() {},
 		sendMessageToBoundChannels() {},
 	});
-	handler.dispatch(line, "Nils");
+}
+
+// Split and rejoin exactly as RustCommandHandler.dispatch does before it calls
+// competePrices, so the argument these see is the argument chat would produce.
+function dispatch(bot, line) {
+	const [, ...rest] = line.split(/\s+/);
+	bot.competePrices(rest.join(" "));
 }
 
 function vendy(orders, id = 1) {
@@ -86,4 +98,13 @@ test("!compete reads the shared feed snapshot — no Rust+ call of its own", () 
 	};
 	dispatch(bot, "!compete mp5a4");
 	assert.match(bot.sent[0], /MP5A4 - 1 shop selling/);
+});
+
+test("!compete is shelved from chat, and says why once", () => {
+	const bot = makeBot([vendy([order()])]);
+	bot.log.info = () => {};
+	const handler = handlerFor(bot);
+	handler.dispatch("!compete mp5a4", "Nils");
+	// The shop answer would have been the FIRST line; it is not sent at all.
+	assert.deepEqual(bot.sent, [SHELVED_NOTICE]);
 });

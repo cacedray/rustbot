@@ -204,9 +204,11 @@ export const HERO_CARGO = { x: 4304, y: 3964 };
 // pinned in, so the label is derived rather than typed.
 export const HERO_GROUP = { x: 3860, y: 2620, online: 4, total: 6 };
 
-// A real player shop, quoted by the !find answer in the demo section. A single
-// machine out on the map rather than one of a safe-zone row, which is what that
-// line claims.
+// A real player shop, once quoted by the !find answer in the demo section. That
+// answer came out on 2026-08-04 with the rest of the marker shelving, so nothing
+// reads HERO_GRID.findShop today. Kept, like HERO_VENDYS / HERO_HELI /
+// HERO_CARGO below, because re-pulling this snapshot means running a bot against
+// a stranger's live server (see the real-map-snapshot-pull note).
 const HERO_FIND_SHOP = { x: 2367, y: 2651 };
 
 const at = (p: { x: number; y: number }) => gridRef(p.x, p.y, HERO_META.mapSize);

@@ -5,6 +5,8 @@
 // The footer carries FOOTER_TAG so DiscordBot can find & reuse the existing pinned panel
 // across restarts instead of posting a new one each time.
 
+const { MARKERS_SHELVED } = require("./shelvedCommands.js");
+
 const FOOTER_TAG = "rustplus-live-status";
 
 function minsAgo(ts, now) {
@@ -61,19 +63,28 @@ function buildStatusEmbed(data, now = Date.now()) {
 		eventLine("Small Oil", events.small, now),
 	].join("\n");
 
+	// This panel re-edits itself every 60s in a pinned message. With Rust+ no
+	// longer sending event markers, every one of those four lines would read
+	// "not seen" forever — a permanently dead block that makes the whole panel
+	// look stale. Dropped while shelved, not deleted: eventLine and eventsText
+	// above still work, and the field comes back with the markers.
+	const fields = [
+		{ name: "Population", value: popText, inline: true },
+		{ name: "Time", value: timeText || "unknown", inline: true },
+		{
+			name: `Teammates online (${onlineNames.length})`,
+			value: onlineText,
+			inline: false,
+		},
+	];
+	if (!MARKERS_SHELVED) {
+		fields.push({ name: "Recent events", value: eventsText, inline: false });
+	}
+
 	return {
 		title: `📊 ${serverName || "Rust server"}`,
 		color: 0xcd412b,
-		fields: [
-			{ name: "Population", value: popText, inline: true },
-			{ name: "Time", value: timeText || "unknown", inline: true },
-			{
-				name: `Teammates online (${onlineNames.length})`,
-				value: onlineText,
-				inline: false,
-			},
-			{ name: "Recent events", value: eventsText, inline: false },
-		],
+		fields,
 		footer: { text: FOOTER_TAG },
 		timestamp: new Date(now).toISOString(),
 	};

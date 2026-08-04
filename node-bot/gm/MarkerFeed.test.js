@@ -37,6 +37,12 @@ function makeFeed() {
 	const feed = new MarkerFeed("1.2.3.4:28082");
 	// Tests drive tick() manually — never let the real interval race them.
 	feed.subscribeQuiet = (bot) => feed.subscribers.add(bot);
+	// The real poll is STOPPED in production (Rust+ stopped sending markers, see
+	// tick()), but the diff, event and persistence machinery underneath it is
+	// unchanged and this suite is the only thing that proves it. Turn the poll
+	// back on for the fake bot so those paths keep being exercised; the shelf
+	// itself is covered by the last test in this file.
+	feed.pollMarkers = true;
 	return feed;
 }
 
@@ -176,6 +182,7 @@ test("unsubscribe to zero stops the interval; one failing subscriber can't starv
 		throw new Error("boom");
 	};
 	const feed = new MarkerFeed("k");
+	feed.pollMarkers = true; // see makeFeed(): the real poll is stopped
 	feed.subscribe(a);
 	feed.subscribe(b);
 	assert.ok(feed.interval, "interval running with subscribers");
@@ -552,6 +559,7 @@ test("wipe and last-unsubscribe drop pending loot timers", () => {
 
 	const b = fakeBot("B", () => [heliAt(9, 500, 500)]);
 	const feed2 = new MarkerFeed("k2");
+	feed2.pollMarkers = true; // see makeFeed(): the real poll is stopped
 	feed2.subscribe(b);
 	feed2.tick();
 	feed2.tick();
@@ -615,6 +623,7 @@ function makeFeedWithCapture(markersRefBot, restore) {
 		onEventState: (s) => captured.push(JSON.parse(JSON.stringify(s))),
 	});
 	feed.subscribeQuiet = (bot) => feed.subscribers.add(bot);
+	feed.pollMarkers = true; // see makeFeed(): the real poll is stopped
 	if (markersRefBot) feed.subscribeQuiet(markersRefBot);
 	return { feed, captured };
 }
@@ -1004,4 +1013,25 @@ test("fetchMapImage: a failed fetch backs off briefly, not for the full cooldown
 		waited <= MarkerFeed.MAP_IMAGE_RETRY_MS + 50,
 		`failure backoff should be ~${MarkerFeed.MAP_IMAGE_RETRY_MS}ms, got ${waited}ms`,
 	);
+});
+
+test("the marker poll is stopped by default, and the map geometry still is not", () => {
+	// A feed built the way production builds it: no test override.
+	const feed = new MarkerFeed("1.2.3.4:28082");
+	feed.subscribers.add(fakeBot("A", () => [vending(1)], [{ token: "oil_rig_small", x: 0, y: 0 }]));
+
+	let mapCalls = 0;
+	const bot = [...feed.subscribers][0];
+	const realGetMap = bot.rustplus.getMap;
+	bot.rustplus.getMap = (cb) => {
+		mapCalls++;
+		return realGetMap(cb);
+	};
+
+	feed.tick();
+
+	assert.equal(bot.markerCalls, 0, "getMapMarkers must not be called");
+	assert.equal(feed.latestMarkers, null, "no snapshot without a poll");
+	assert.equal(mapCalls, 1, "the map geometry fetch still runs");
+	assert.ok(feed.map, "monuments/geometry retained");
 });

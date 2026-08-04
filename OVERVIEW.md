@@ -86,10 +86,18 @@ sequenceDiagram
 
 ## Shared per-server polling (MarkerFeed)
 
+> ⚠️ **The marker poll is STOPPED since 2026-08-04.** Facepunch stopped sending
+> vending-machine and event map markers over Rust+ (`rust_reboot/main` #159958),
+> measured empty against a live server. `MarkerFeed.tick()` no longer calls
+> `getMapMarkers`; it still fetches the map GEOMETRY (monuments, dimensions,
+> background), which is what the dashboard map needs and which still arrives.
+> Everything below describes what the feed does when the markers come back, and
+> what the code still contains — see `node-bot/rustplus/shelvedCommands.js`.
+
 ```mermaid
 flowchart TB
     subgraph Server["Game server 1.2.3.4:28082"]
-        MF["MarkerFeed (one per server)<br/>1/s getMapMarkers via delegate socket<br/>heli/cargo/vending/oil state"]
+        MF["MarkerFeed (one per server)<br/>getMapMarkers via delegate socket (STOPPED, see above)<br/>heli/cargo/vending/oil state"]
         B1["Bot A (team 1)"]
         B2["Bot B (team 2)"]
     end

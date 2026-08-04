@@ -103,11 +103,11 @@ export const PUBLIC_PAGES: PublicPage[] = [
             {
                 kind: "ul",
                 items: [
-                    "Around 40 in-game commands in team chat, from shop lookups to smart switches.",
+                    "Around 30 in-game commands in team chat, from upkeep to smart switches.",
                     "Four bots running at the same time on one account. Pair as many servers as you like and choose which are on.",
-                    "The live dashboard: map, teammates, events, tracked players, switches, chat.",
+                    "The live dashboard: map, teammates, tracked players, switches, chat.",
                     "The Discord bridge: team chat mirrored into a channel, commands usable from there.",
-                    "Raid alarms through the Rust+ companion push, and event alerts in chat.",
+                    "Raid alarms through the Rust+ companion push, and upkeep warnings in chat.",
                 ],
             },
             { kind: "note", text: CTA_NOTE },
@@ -152,12 +152,12 @@ export const PUBLIC_PAGES: PublicPage[] = [
                 kind: "table",
                 head: ["Thing", "What it does"],
                 rows: [
-                    ["Shop lookups", "Search every vending machine on the map from chat, by item or by the currency you want to pay in."],
-                    ["Event alerts", "Patrol helicopter, cargo ship and oil rig calls, announced with the grid they are in."],
                     ["Upkeep alerts", "A warning before a tool cupboard runs dry, and again when it has."],
                     ["Player tracking", "Join and leave notices for players you name, plus when they were last seen."],
-                    ["Smart devices", "Switches, alarms and storage monitors, flipped from chat or from the dashboard."],
-                    ["Live map", "Teammates, events and shops on the real server map, in a browser tab."],
+                    ["Raid alarms", "A Smart Alarm going off reaches team chat and Discord, with the title you gave it."],
+                    ["Smart devices", "Switches flipped from chat or from the dashboard, one at a time or as a group."],
+                    ["Live map", "Teammates on the real server map with their grid positions, in a browser tab."],
+                    ["Team notices", "Deaths with the grid, and teammates going online or offline."],
                     ["Discord bridge", "Team chat mirrored into a channel, and commands usable from there."],
                 ],
             },
@@ -165,112 +165,17 @@ export const PUBLIC_PAGES: PublicPage[] = [
         ],
     },
 
-    {
-        slug: "rust-shop-prices",
-        navLabel: "Shop prices",
-        title: "Rust shop prices from team chat | Rustbot",
-        description:
-            "Search every vending machine on the server from Rust team chat. Ask what an item costs, who is selling it and what to price against, without opening shops one by one.",
-        h1: "Shop prices, without the walk",
-        intro: "Every vending machine on the map, searched from team chat.",
-        kind: "blocks",
-        blocks: [
-            {
-                kind: "p",
-                text:
-                    "Rust gives you no way to search the shops. The map shows you where they are, but working out who is selling rockets, and for how much, means opening them one at a time and reading every list. Rustbot searches all of them at once and answers in team chat with the price and the grid.",
-            },
-            { kind: "h", text: "Ask what it costs" },
-            {
-                kind: "chat",
-                rows: [
-                    {
-                        who: "jonte",
-                        said: '!find "rocket"',
-                        reply: ["Rocket: 380 Scrap in Y11", "Rocket: 1200 Sulfur in S11"],
-                    },
-                    {
-                        who: "kez",
-                        said: '!price scrap "garage door"',
-                        reply: "Garage Door: 75 Scrap in O15",
-                    },
-                ],
-            },
-            {
-                kind: "p",
-                text:
-                    "!find lists up to five buying options for an item, whatever the seller is asking to be paid in. !price narrows that to one currency, for when you know what you are carrying.",
-            },
-            { kind: "h", text: "Price your own shop" },
-            {
-                kind: "p",
-                text:
-                    "!compete answers the other side of the question: what is the going rate, so what do I have to beat. It gives the cheapest listing per main currency, with the grid it is in.",
-            },
-            {
-                kind: "p",
-                text:
-                    "Prices are compared per item, so a shop selling two for 300 competes at 150 rather than at 300. Undercutting the printed number would have put you above them.",
-            },
-            { kind: "h", text: "Watch for a listing" },
-            {
-                kind: "p",
-                text:
-                    "!watch names an item you want and the bot tells you when one shows up in a shop, so you can stop checking. !watchlist shows what you are watching and !unwatch drops it. The list survives restarts.",
-            },
-            { kind: "note", text: CTA_NOTE },
-        ],
-    },
-
-    {
-        slug: "rust-heli-cargo-timers",
-        navLabel: "Heli and cargo",
-        title: "Rust heli and cargo timers in team chat | Rustbot",
-        description:
-            "Patrol helicopter and cargo ship announced in Rust team chat with the grid they are in, plus oil rig calls and a heads-up when the crates are lootable.",
-        h1: "Heli, cargo and oil rig, announced",
-        intro: "Where it is, when it left, and when the crates open.",
-        kind: "blocks",
-        blocks: [
-            {
-                kind: "p",
-                text:
-                    "Server events are the things you find out about too late. Rustbot watches the map for them and says so in team chat, with the grid, while you are still doing something else.",
-            },
-            { kind: "h", text: "While it is happening" },
-            {
-                kind: "chat",
-                rows: [
-                    { who: "Rustbot", said: "Patrol Helicopter is in D8." },
-                    { who: "Rustbot", said: "Cargo Ship is in R4." },
-                    { who: "Rustbot", said: "Large Oil Rig has been called." },
-                ],
-            },
-            {
-                kind: "p",
-                text:
-                    "Ask at any time instead: !heli and !cargo answer with the current grid, or how long ago it left if it is gone. !small and !large answer how long since that rig was last called.",
-            },
-            { kind: "h", text: "When the loot is actually worth walking to" },
-            {
-                kind: "p",
-                text:
-                    "Rust gives no event for a crate unlocking, so Rustbot times it from the thing it can see. An oil rig call means the crate is lootable a set time later, and it says so when that moment arrives. A helicopter shot down over the map means crates once the fire burns out, and it says that too.",
-            },
-            {
-                kind: "p",
-                text:
-                    "It announces how the heli ended, too: shot down, with the grid the crash site is in, or despawned when it left without anything to collect.",
-            },
-            { kind: "h", text: "New shops, as they appear" },
-            {
-                kind: "p",
-                text:
-                    "A vending machine appearing is announced with its grid, so a restock near you is not something you find next time you happen to run past.",
-            },
-            { kind: "note", text: CTA_NOTE },
-        ],
-    },
+    // TWO PAGES WERE REMOVED FROM HERE on 2026-08-04: "rust-shop-prices"
+    // (/rust-shop-prices) and "rust-heli-cargo-timers" (/rust-heli-cargo-timers).
+    //
+    // Both were built entirely on Rust+ map markers, and a Rust update stopped
+    // Rust+ sending them (rust_reboot/main #159958, measured empty against a live
+    // server on 2026-08-04). Every claim on both pages had become false: shop
+    // search, price comparison, the watchlist, heli and cargo grids, oil rig
+    // calls, new-vending announcements. This list drives the router, the footer,
+    // sitemap.xml and the prerenderer, so removing the entries takes both URLs
+    // off the site in one edit. Their copy is in git, at the commit that removed
+    // them, if the markers ever come back.
 
     {
         slug: "rust-upkeep-alerts",
@@ -393,7 +298,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
         navLabel: "Live map",
         title: "Live Rust map in your browser | Rustbot",
         description:
-            "A live map of your Rust server in a browser tab: teammates, patrol heli, cargo, vending machines and monuments, next to your switches, chat and tracked players.",
+            "A live map of your Rust server in a browser tab: teammates, monuments, ore and well overlays, next to your switches, chat and tracked players.",
         h1: "Your server, live, in a browser tab",
         intro: "The map the game does not give you, on a second screen.",
         kind: "blocks",
@@ -408,9 +313,8 @@ export const PUBLIC_PAGES: PublicPage[] = [
                 kind: "ul",
                 items: [
                     "Your teammates, live, with who is offline and for how long.",
-                    "Patrol helicopter and cargo ship while they are on the map.",
-                    "Vending machines, with the sell orders of any one you click.",
                     "Monuments, labelled, and the grid under everything.",
+                    "Ore node heat, water wells and god rocks, each its own toggle.",
                     "Tracked players and your map groups, with who is online right now.",
                 ],
             },
@@ -421,7 +325,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
                     "Smart switches and switch groups, flipped from the page.",
                     "Tool cupboard upkeep, with what is left in each.",
                     "Team chat, readable and writable from the browser.",
-                    "The event history: what happened, where, and how long ago.",
+                    "The team roster, with the grid each teammate is standing in.",
                 ],
             },
             { kind: "h", text: "Open it with your team" },
@@ -439,7 +343,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
         navLabel: "Commands",
         title: "Rust+ bot commands: the full list | Rustbot",
         description:
-            "Every Rustbot command for Rust team chat and Discord: shop prices, heli and cargo, upkeep, tracking, smart switches, groups, translation. Around 40 of them.",
+            "Every Rustbot command for Rust team chat and Discord: upkeep, player tracking, smart switches, device and track groups, team tools, translation.",
         kind: "docs",
     },
 ];

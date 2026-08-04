@@ -4,6 +4,7 @@
 // prefer the device).
 const { timeLine } = require("./gameClock.js");
 const { TokenBucket } = require("../util/tokenBucket.js");
+const { isShelved, SHELVED_NOTICE } = require("./shelvedCommands.js");
 
 const HIDDEN_FROM_HELP = new Set(["!adddevice", "!groupadd", "!togglegroup"]);
 
@@ -112,6 +113,10 @@ class RustCommandHandler {
 			// Not 0: with an injected clock that starts near zero, 0 reads as
 			// "just warned" and swallows the first notice, the one that matters.
 			lastThrottleNotice: -Infinity,
+			// Its own stamp, not lastThrottleNotice's: a budget refusal and a
+			// shelved command say different things, and sharing one stamp would
+			// let either swallow the other's first, most useful line.
+			lastShelvedNotice: -Infinity,
 		};
 	}
 
@@ -157,6 +162,27 @@ class RustCommandHandler {
 			this.rustBot.sendTeamMessage(notice);
 		}
 		return false;
+	}
+
+	/**
+	 * True when the command is shelved, i.e. Rust+ no longer carries the data it
+	 * reads. The command STAYS in the table below (see shelvedCommands.js — this
+	 * is meant to be one edit away from coming back); it is hidden from !help and
+	 * intercepted here instead.
+	 *
+	 * Throttled like the budget notice and for the same reason: every send costs
+	 * 2 Rust+ tokens, so answering a spammed !price line for line would be the
+	 * amplification the budgets exist to prevent.
+	 */
+	refuseShelved(baseCommand) {
+		if (!isShelved(baseCommand)) return false;
+		const now = this._now();
+		if (now - this.budgets.lastShelvedNotice >= THROTTLE_NOTICE_MS) {
+			this.budgets.lastShelvedNotice = now;
+			this.rustBot.log.info(`shelved command refused: ${baseCommand}`);
+			this.rustBot.sendTeamMessage(SHELVED_NOTICE);
+		}
+		return true;
 	}
 
 	handleTeamMessage(message, discordChannel) {
@@ -266,7 +292,9 @@ class RustCommandHandler {
 				// in game. Same split rule as !upkeep's overview.
 				for (const line of chunkList(
 					"Available commands:",
-					Object.keys(commands).filter((c) => !HIDDEN_FROM_HELP.has(c)),
+					Object.keys(commands).filter(
+						(c) => !HIDDEN_FROM_HELP.has(c) && !isShelved(c),
+					),
 				)) {
 					this.rustBot.sendTeamMessage(line);
 				}
@@ -409,6 +437,10 @@ class RustCommandHandler {
 		});
 
 		if (!commands[baseCommand]) return;
+		// Before the budgets: a shelved command reaches nothing, so charging it
+		// against the BM or entity allowance would spend a scarce bucket on a
+		// request that is never made.
+		if (this.refuseShelved(baseCommand)) return;
 		if (!this.allow(baseCommand)) return;
 		commands[baseCommand](args.join(" "), sender);
 	}

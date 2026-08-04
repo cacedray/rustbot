@@ -79,6 +79,23 @@ interface TeamSample {
 // (ids.length 1) or a whole clicked stack, or a clicked group's member editor.
 type MapPanel = { kind: "vendy"; ids: number[] } | { kind: "group"; name: string } | null;
 
+/**
+ * Rust+ stopped sending vending-machine and event map markers (rust_reboot/main
+ * #159958), measured empty against a live server on 2026-08-04. The panels and
+ * layers that read them would render "waiting for the marker poll…" forever, so
+ * they are hidden rather than shown empty.
+ *
+ * Everything behind this flag is LEFT INTACT: the layer builders still run, the
+ * snapshot still carries the fields, and the components are still imported.
+ * Flipping this to false brings the Events panel, the Shops and Events chips and
+ * both map layers back exactly as they were. The in-game half of the same shelf
+ * is node-bot/rustplus/shelvedCommands.js; the two move together.
+ *
+ * Typed `boolean` on purpose: as a `true` literal, TypeScript narrows the other
+ * branch away and stops type-checking the code we intend to restore.
+ */
+const MARKERS_SHELVED: boolean = true;
+
 interface LayerPrefs {
   grid: boolean;
   monuments: boolean;
@@ -118,18 +135,21 @@ const loadLayerPrefs = (): LayerPrefs => {
   }
 };
 
-// "wipe day 4 · map 4500 · seed 2085918973" — from snapshot fields only.
+// "wipe day 4 · map 4500" — from snapshot fields only.
+//
+// The seed used to be the third part, read off mapVersion's first segment.
+// Rust+ stopped sending it (rust_reboot/main #160075, measured absent on the
+// wire 2026-08-04), so that segment is now always "0" and printing it would be
+// worse than printing nothing. mapVersion itself stays: it is still the map
+// image's cache key, it just has one fewer component that means anything.
 const identSub = (
   wipeTime: number | null | undefined,
   mapSize: number | null | undefined,
-  mapVersion: string | null,
   now: number,
 ) => {
   const parts: string[] = [];
   if (wipeTime) parts.push(`wipe day ${Math.floor((now - wipeTime) / 86_400_000) + 1}`);
   if (mapSize) parts.push(`map ${mapSize}`);
-  const seed = mapVersion?.split(":")[0];
-  if (seed && seed !== "?") parts.push(`seed ${seed}`);
   return parts.join(" · ");
 };
 
@@ -418,7 +438,7 @@ const ServerDashboard = () => {
         mapSize ? ` (${positionLabel(p.x, p.y, mapSize)})` : "";
       list.push({
         id: "vendys",
-        visible: layerPrefs.vendys,
+        visible: layerPrefs.vendys && !MARKERS_SHELVED,
         cluster: true,
         items: snapshot.vendys.map((v) => ({
           id: String(v.id),
@@ -484,7 +504,11 @@ const ServerDashboard = () => {
           title: `Cargo Ship${at(snapshot.events.cargo.active)}`,
         });
       }
-      list.push({ id: "events", visible: layerPrefs.events, items: events });
+      list.push({
+        id: "events",
+        visible: layerPrefs.events && !MARKERS_SHELVED,
+        items: events,
+      });
       if (snapshot.team) {
         const prev = prevTeamRef.current;
         list.push({
@@ -640,7 +664,7 @@ const ServerDashboard = () => {
     <div className="content">
       <AppHeader
         identName={serverName}
-        // Pop meter first, then the wipe/map/seed line — one mono subline
+        // Pop meter first, then the wipe/map line — one mono subline
         // under the server name. A stopped bot says SO, right here: it is not
         // "waiting for server info", it is waiting to be turned on. The
         // status caption stays the shared SERVICE pill (AppHeader default) —
@@ -662,12 +686,8 @@ const ServerDashboard = () => {
               {(players !== null && maxPlayers !== null ? "· " : "") +
                 (botOff
                   ? "bot is off, hit Start bot to bring it up"
-                  : identSub(
-                      snapshot?.server?.wipeTime,
-                      mapSize,
-                      snapshot?.mapVersion ?? null,
-                      now,
-                    ) || "waiting for server info…")}
+                  : identSub(snapshot?.server?.wipeTime, mapSize, now) ||
+                    "waiting for server info…")}
             </span>
           </>
         }
@@ -690,13 +710,15 @@ const ServerDashboard = () => {
       />
 
       <main className="page-main wide">
-        <div className="lv-row-top">
-          <section className="panel">
-            <div className="panel-head">
-              <span className="panel-title">Events</span>
-            </div>
-            <EventStatus events={snapshot?.events ?? null} mapSize={mapSize} now={now} />
-          </section>
+        <div className={`lv-row-top${MARKERS_SHELVED ? " no-events" : ""}`}>
+          {!MARKERS_SHELVED && (
+            <section className="panel">
+              <div className="panel-head">
+                <span className="panel-title">Events</span>
+              </div>
+              <EventStatus events={snapshot?.events ?? null} mapSize={mapSize} now={now} />
+            </section>
+          )}
 
           <section className="panel">
             <div className="panel-head">
@@ -764,8 +786,8 @@ const ServerDashboard = () => {
               <div className="live-layer-toggles">
                 {chip("grid", "Grid")}
                 {chip("monuments", "Monuments")}
-                {chip("vendys", "Shops")}
-                {chip("events", "Events")}
+                {!MARKERS_SHELVED && chip("vendys", "Shops")}
+                {!MARKERS_SHELVED && chip("events", "Events")}
                 {chip("nodes", "Nodes", layerPrefs.nodes && !overlayUrl)}
                 {chip("wells", "Wells", layerPrefs.wells && !features)}
                 {chip("rocks", "God rocks", layerPrefs.rocks && !features)}

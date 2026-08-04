@@ -45,9 +45,9 @@ const Landing: React.FC = () => {
                             in one dashboard.
                         </h1>
                         <p className="lp-lead">
-                            See teammates, events and vending machines on a live map. Flip
-                            switches individually or as groups straight from the browser. Track
-                            players and see when they were last online.
+                            See where your teammates are on a live map of the real server.
+                            Flip switches individually or as groups straight from the
+                            browser. Track players and see when they were last online.
                         </p>
                         {/* The site owner's own words. The em dash that used to sit
                             after "beta" is gone (2026-08-03): the waiver for strings
@@ -77,17 +77,13 @@ const Landing: React.FC = () => {
                                 <i className="round" />
                                 Your team
                             </span>
-                            <span style={{ color: "var(--danger-bright)" }}>
-                                <i className="diamond" />
-                                Patrol heli
-                            </span>
+                            {/* Patrol heli, Cargo and Shops sat here until
+                                2026-08-04. Rust+ stopped sending those markers,
+                                so the hero map no longer draws them and the
+                                legend must not claim them. */}
                             <span style={{ color: "var(--warn)" }}>
                                 <i />
-                                Cargo
-                            </span>
-                            <span style={{ color: "var(--ok)" }}>
-                                <i className="round" />
-                                Shops
+                                Tracked group
                             </span>
                             <span style={{ color: "#ece7dd" }}>
                                 <i className="pentagon" />
@@ -124,31 +120,34 @@ const Landing: React.FC = () => {
                     </div>
 
                     <div className="lp-cards">
+                        {/* The Shop search card stood here, and the Watchlist and
+                            Selling cards below, until 2026-08-04. All three read
+                            vending-machine map markers, which Rust+ stopped
+                            sending. Replaced with things the bot still does; the
+                            old copy is in git at the commit that removed it. */}
                         <article className="lp-card wide">
                             <div className="lp-card-body">
-                                <div className="lp-card-tag">Shop search</div>
-                                <h3>Find who is selling it, without the walk</h3>
+                                <div className="lp-card-tag">Upkeep</div>
+                                <h3>Find out before the base decays, not after</h3>
                                 <p>
-                                    Every vending machine on the map, searched from chat. Ask
-                                    what a thing costs and where, or name the currency you want
-                                    to pay in.
+                                    Put a storage monitor on each tool cupboard and the bot
+                                    watches all of them. One warning under an hour, one more
+                                    when it runs dry, and nothing in between.
                                 </p>
                             </div>
                             <div className="lp-proof lp-chat">
                                 <div>
                                     <span className="lp-chat-who">jonte</span>{" "}
-                                    <span className="lp-chat-said">!find "rocket"</span>
+                                    <span className="lp-chat-said">!upkeep</span>
                                 </div>
-                                {/* One reply line per option, up to five: that is what
-                                    findItem sends, and the currencies differ per shop. */}
-                                <div className="lp-chat-reply">Rocket: 380 Scrap in Y11</div>
-                                <div className="lp-chat-reply">Rocket: 1200 Sulfur in S11</div>
-                                <div>
-                                    <span className="lp-chat-who">kez</span>{" "}
-                                    <span className="lp-chat-said">!price scrap "garage door"</span>
+                                {/* upkeepInfo's overview format (upkeepHoursCompact),
+                                    then the alert applyUpkeepAlerts actually sends:
+                                    "LOW UPKEEP <name> - " + upkeepMessage(). */}
+                                <div className="lp-chat-reply">
+                                    main - 41hr00min, farm - 9hr00min, comp - 38min
                                 </div>
                                 <div className="lp-chat-reply">
-                                    Garage Door: 75 Scrap in O15
+                                    LOW UPKEEP comp - Upkeep: 38m left | Wood 12000, Stones 4000
                                 </div>
                             </div>
                         </article>
@@ -189,41 +188,47 @@ const Landing: React.FC = () => {
 
                         <article className="lp-card third">
                             <div className="lp-card-body">
-                                <div className="lp-card-tag">Watchlist</div>
-                                <h3>Tell me when it shows up</h3>
+                                <div className="lp-card-tag">Tracking</div>
+                                <h3>Know when they log on</h3>
                                 <p>
-                                    Put an item on watch and the bot shouts the moment a shop
-                                    lists it.
+                                    Name the neighbours once and the whole team hears it the
+                                    moment they come back. Tracked by player, so a rename does
+                                    not shake it off.
                                 </p>
                             </div>
                             <div className="lp-proof lp-chat">
                                 <div>
                                     <span className="lp-chat-who">sil</span>{" "}
-                                    <span className="lp-chat-said">!watch "rocket"</span>
+                                    <span className="lp-chat-said">!track wickedlad</span>
                                 </div>
                                 <div className="lp-chat-reply">
-                                    Watching "rocket" - will alert on new listings.
+                                    Now tracking wickedlad (1420331), currently online.
                                 </div>
+                                <div className="lp-chat-reply">wickedlad joined the server.</div>
                             </div>
                         </article>
 
                         <article className="lp-card third">
                             <div className="lp-card-body">
-                                <div className="lp-card-tag">Selling</div>
-                                <h3>The price to beat</h3>
+                                <div className="lp-card-tag">Switches</div>
+                                <h3>Flip the base from chat</h3>
                                 <p>
-                                    Before you list something, ask what the rest of the map is
-                                    charging for it.
+                                    Name a smart switch once, then flip it by name. Put several
+                                    in a group and one command sets all of them the same way.
                                 </p>
                             </div>
                             <div className="lp-proof lp-chat">
                                 <div>
                                     <span className="lp-chat-who">mira</span>{" "}
-                                    <span className="lp-chat-said">!compete mp5</span>
+                                    <span className="lp-chat-said">!t lights</span>
+                                </div>
+                                <div className="lp-chat-reply">lights is now turned on</div>
+                                <div>
+                                    <span className="lp-chat-who">kez</span>{" "}
+                                    <span className="lp-chat-said">!t base</span>
                                 </div>
                                 <div className="lp-chat-reply">
-                                    MP5A4 - 2 shops selling. Cheapest each: 118 scrap (S11), 450
-                                    sulfur (AA9)
+                                    Group "base" is now OFF - 4 set.
                                 </div>
                             </div>
                         </article>

@@ -25,10 +25,10 @@ type DemoChatRow = { t: string; who: string; bot: boolean; msg: string };
 const SEED_CHAT: DemoChatRow[] = [
   { t: "18:02", who: "jonte", bot: false, msg: "!pop" },
   { t: "18:02", who: "BOT", bot: true, msg: "Currently 187 out of 250 playing." },
-  { t: "18:04", who: "kez", bot: false, msg: "!heli" },
-  { t: "18:04", who: "BOT", bot: true, msg: `Patrol Helicopter is in ${HERO_GRID.heli}.` },
-  { t: "18:07", who: "mira", bot: false, msg: '!find "sulfur"' },
-  { t: "18:07", who: "BOT", bot: true, msg: `Sulfur: 20 Scrap in ${HERO_GRID.findShop}` },
+  { t: "18:04", who: "kez", bot: false, msg: "!upkeep" },
+  { t: "18:04", who: "BOT", bot: true, msg: "main - 41hr00min, farm - 9hr00min, comp - 38min" },
+  { t: "18:07", who: "mira", bot: false, msg: "!online" },
+  { t: "18:07", who: "BOT", bot: true, msg: "Online now: wickedlad, dex - 2 of 6 tracked." },
   { t: "18:09", who: "sil", bot: false, msg: "anyone got meds?" },
 ];
 
@@ -40,14 +40,16 @@ const DEMO_REPLIES: Record<string, string> = {
   // Real shape, from timeFormat.wipeMessage: two halves joined by a pipe, and
   // no map size or seed (!wipe has never answered with those).
   "!wipe": "Last wipe 29d 4h ago | next in 1d 20h",
-  "!heli": `Patrol Helicopter is in ${HERO_GRID.heli}.`,
-  "!cargo": `Cargo Ship is in ${HERO_GRID.cargo}.`,
-  "!upkeep": "main 41h · farm 9h · comp LOW 38m",
-  "!online": "4 of 6 tracked online: benzo, dex, kruger, wickedlad.",
+  // !heli and !cargo used to sit here. Rust+ stopped sending event map
+  // markers, so both are shelved and the demo must not teach them.
+  // upkeepInfo's real overview format, not the old prettified one.
+  "!upkeep": "main - 41hr00min, farm - 9hr00min, comp - 38min",
+  // trackedOnline's real wording: the names, then the count, one line.
+  "!online": "Online now: wickedlad, dex - 2 of 6 tracked.",
   "!devices": "6 devices: base (3), sam site, heater, neon sign.",
-  // 40 is what !help actually lists: every key in RustCommandHandler's table
-  // minus the three in HIDDEN_FROM_HELP.
-  "!help": "40 commands: !pop !time !wipe !heli !cargo !price !find !track …",
+  // 30 is what !help lists now: every key in RustCommandHandler's table minus
+  // the three in HIDDEN_FROM_HELP and the ten in SHELVED_COMMANDS.
+  "!help": "30 commands: !pop !time !wipe !upkeep !t !track !online !tgnew …",
 };
 
 const demoReply = (text: string): string =>
@@ -407,55 +409,11 @@ const TeamDemo: React.FC = () => (
   </section>
 );
 
-const EventsDemo: React.FC = () => (
-  <section className="panel">
-    <div className="panel-head">
-      <span className="panel-title">Events</span>
-    </div>
-    <div className="lv-ev-grid" style={{ paddingBottom: 12 }}>
-      <div className="lv-ev-row active">
-        <span className="lv-ev-bar" />
-        <div className="lv-ev-body">
-          <div className="lv-ev-title">Patrol Helicopter</div>
-          <div className="lv-ev-detail">on map · {HERO_GRID.heli}</div>
-        </div>
-        <span className="lv-ev-time">LIVE</span>
-      </div>
-      <div className="lv-ev-row active">
-        <span className="lv-ev-bar" />
-        <div className="lv-ev-body">
-          <div className="lv-ev-title">Cargo Ship</div>
-          <div className="lv-ev-detail">on map · {HERO_GRID.cargo}</div>
-        </div>
-        <span className="lv-ev-time">LIVE</span>
-      </div>
-      <div className="lv-ev-row stale">
-        <span className="lv-ev-bar" />
-        <div className="lv-ev-body">
-          <div className="lv-ev-title">Large Oil crate</div>
-          <div className="lv-ev-detail">crate called</div>
-        </div>
-        <span className="lv-ev-time">47m ago</span>
-      </div>
-      <div className="lv-ev-row never">
-        <span className="lv-ev-bar" />
-        <div className="lv-ev-body">
-          <div className="lv-ev-title">Small Oil crate</div>
-          <div className="lv-ev-detail">not called yet</div>
-        </div>
-        <span className="lv-ev-time">—</span>
-      </div>
-      <div className="lv-ev-row never">
-        <span className="lv-ev-bar" />
-        <div className="lv-ev-body">
-          <div className="lv-ev-title">Deepsea</div>
-          <div className="lv-ev-detail">closed</div>
-        </div>
-        <span className="lv-ev-time">—</span>
-      </div>
-    </div>
-  </section>
-);
+// EventsDemo lived here until 2026-08-04. It rendered the dashboard Events
+// panel with the hero snapshot's heli and cargo positions. Rust+ stopped
+// sending event map markers, the real panel is hidden (MARKERS_SHELVED in
+// ServerDashboard.tsx), and tsc -b refuses an unused component, so the markup
+// went with it. It is in git at the commit that removed it.
 
 const UpkeepDemo: React.FC = () => (
   <section className="panel">
@@ -554,7 +512,7 @@ const DEMOS: Demo[] = [
       <>
         Everything said in team chat and every bot reply lands here, and the input sends
         straight back into the game. Type <code style={{ fontFamily: "var(--font-mono)" }}>!pop</code>,{" "}
-        <code style={{ fontFamily: "var(--font-mono)" }}>!heli</code> or{" "}
+        <code style={{ fontFamily: "var(--font-mono)" }}>!online</code> or{" "}
         <code style={{ fontFamily: "var(--font-mono)" }}>!upkeep</code> below, the demo bot
         answers with the same strings the real one uses.
       </>
@@ -573,17 +531,9 @@ const DEMOS: Demo[] = [
     ),
     panel: <TeamDemo />,
   },
-  {
-    tag: "Events",
-    title: "Heli and cargo, with memory",
-    body: (
-      <>
-        Live events say LIVE and where. Everything else keeps a last-seen clock, so logging in
-        at 3am still tells you what you missed and how long ago it happened.
-      </>
-    ),
-    panel: <EventsDemo />,
-  },
+  // The Events demo was listed here until
+  // 2026-08-04. Rust+ stopped sending event map markers, so the dashboard no
+  // longer renders that panel and the preview must not promise it.
   {
     tag: "Upkeep",
     title: "TC and storage",

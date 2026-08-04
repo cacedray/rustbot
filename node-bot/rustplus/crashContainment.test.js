@@ -1,7 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const RustPlusBot = require("./RustPlusBot.js");
-const RustCommandHandler = require("./RustCommandHandler.js");
 
 // One Node process hosts every tenant's bot, and index.js treats an
 // uncaughtException as fatal (process.exit(1)) — correctly, but it means any
@@ -31,12 +30,10 @@ test("!heli on a bot with no serverInfo answers instead of killing the process",
 		feed: { lastHeli: Date.now(), heliMarker: { x: 1000, y: 2000 } },
 	});
 
-	const handler = new RustCommandHandler(null, bot, {
-		logChat() {},
-		sendMessageToBoundChannels() {},
-	});
-
-	assert.doesNotThrow(() => handler.dispatch("!heli", "Nils"));
+	// Chat can no longer reach !heli (rustplus/shelvedCommands.js — Rust+ stopped
+	// sending event markers), so this drives the method the command table points
+	// at. The crash it guards against is in heliInfo, not in the dispatch.
+	assert.doesNotThrow(() => bot.heliInfo(""));
 	assert.equal(bot.sent.length, 1);
 	assert.match(bot.sent[0], /Patrol helicopter is currently in unknown/);
 });
