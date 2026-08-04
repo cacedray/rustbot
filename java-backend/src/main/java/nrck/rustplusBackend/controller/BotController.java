@@ -126,6 +126,17 @@ public class BotController {
         return rustplusService.dashboardRustmapsMonuments(authentication, botId, ifNoneMatch);
     }
 
+    // The rustmaps.com link for this server's current map (the button under the
+    // live map). Replaces the two overlay routes above in practice: this stack no
+    // longer fetches anything FROM rustmaps.com, so those two now always 404 and
+    // this one links out instead. Costs no RustMaps request either — the map id
+    // comes out of the BattleMetrics payload node-bot already has.
+    @GetMapping("/dashboard/rustmapsUrl")
+    public ResponseEntity<byte[]> dashboardRustmapsUrl(Authentication authentication, @RequestParam String botId,
+                                                       @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch) {
+        return rustplusService.dashboardRustmapsUrl(authentication, botId, ifNoneMatch);
+    }
+
     // One vending machine's sell orders (map panel click); 404 = marker gone.
     @GetMapping("/dashboard/vendyDetail")
     public ResponseEntity<String> dashboardVendyDetail(Authentication authentication, @RequestParam String botId,

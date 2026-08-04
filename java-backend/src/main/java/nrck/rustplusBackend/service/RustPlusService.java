@@ -1166,6 +1166,39 @@ public class RustPlusService {
      * byte-for-byte proxied like the other two so the node's ETag (the wipe
      * fingerprint) answers 304 end to end and the body passes through untouched.
      */
+    /**
+     * The rustmaps.com page for this server's current map, for the button under
+     * the live map.
+     *
+     * Same proxy shape as the two overlay reads above, and deliberately so: the
+     * node caches the map id per wipe and ETags on the wipe fingerprint, so a
+     * page refresh is a 304 and a wipe busts it. 404 is a NORMAL answer here,
+     * not a fault: BattleMetrics may not list the server at all, or its listing
+     * may describe a different Rust world on the same IP, and either way the
+     * dashboard just renders no button.
+     */
+    public ResponseEntity<byte[]> dashboardRustmapsUrl(Authentication auth, String botId, String ifNoneMatch) {
+        return hasBotAccessNew(auth, botId).map(bot -> {
+            try {
+                HttpHeaders headers = new HttpHeaders();
+                if (ifNoneMatch != null) headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
+                ResponseEntity<byte[]> upstream = restTemplate.exchange(
+                        botConfig.REST_URL() + "/bots/rustmapsUrl?botId=" + botId,
+                        HttpMethod.GET, new HttpEntity<>(headers), byte[].class);
+                HttpHeaders out = new HttpHeaders();
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.CONTENT_TYPE);
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.ETAG);
+                copyHeader(upstream.getHeaders(), out, HttpHeaders.CACHE_CONTROL);
+                return ResponseEntity.status(upstream.getStatusCode()).headers(out).body(upstream.getBody());
+            } catch (HttpClientErrorException e) {
+                return passThroughError(e, "rustmapsUrl", botId);
+            } catch (Exception e) {
+                log.warn("rustmapsUrl proxy to node-bot failed for bot {}: {}", botId, e.toString());
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY).<byte[]>build();
+            }
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
+    }
+
     public ResponseEntity<byte[]> dashboardRustmapsMonuments(Authentication auth, String botId, String ifNoneMatch) {
         return hasBotAccessNew(auth, botId).map(bot -> {
             try {
