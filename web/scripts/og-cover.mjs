@@ -185,7 +185,7 @@ const html = `<!doctype html>
       </p>
 
       <div class="strip">
-        <span class="hot">Free during beta</span><s>/</s>
+        <span class="hot">Invite only</span><s>/</s>
         <span>Live map</span><s>/</s>
         <span>30 commands</span><s>/</s>
         <span>Discord bridge</span>

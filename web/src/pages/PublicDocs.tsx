@@ -1,10 +1,8 @@
 import React from "react";
-import { Link } from "react-router-dom";
 import { DocsBody } from "./Docs";
 import { PublicBar, PublicFoot } from "../marketing/PublicChrome";
 import { useSeoHead } from "../marketing/MarketingPage";
 import { PUBLIC_PAGES } from "../marketing/pages";
-import { DISCORD_COMMUNITY_URL } from "../links";
 import "../landing.css";
 
 // The command reference, public and prerendered, at /rust-plus-bot-commands.
@@ -28,29 +26,9 @@ const PublicDocs: React.FC = () => {
                 <DocsBody />
             </main>
 
-            <section className="lp-cta">
-                <div className="lp-wrap lp-cta-inner">
-                    <h2>Get access</h2>
-                    <p>
-                        Every command above is free during beta. Join the community Discord
-                        and ask for access, and you will be approved.
-                    </p>
-                    <div className="lp-cta-actions">
-                        <a
-                            className="lp-btn accent"
-                            href={DISCORD_COMMUNITY_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            Join the Discord
-                        </a>
-                        <Link className="lp-btn" to="/">
-                            See what it does
-                        </Link>
-                    </div>
-                </div>
-            </section>
-
+            {/* No "Get access" call to action: this is a command reference, and
+                Rustbot is invite only (2026-08-04). The list is useful to someone
+                who already has an account and honest to someone who does not. */}
             <PublicFoot />
         </div>
     );

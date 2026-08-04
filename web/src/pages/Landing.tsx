@@ -1,9 +1,7 @@
 import React from "react";
-import { Link } from "react-router-dom";
 import HeroMap from "./landing/HeroMap";
 import LiveDemos from "./landing/LiveDemos";
 import { PublicBar, PublicFoot } from "../marketing/PublicChrome";
-import { DISCORD_COMMUNITY_URL } from "../links";
 import "../landing.css";
 
 // The public front door at "/". Everything else in the app is behind
@@ -56,18 +54,13 @@ const Landing: React.FC = () => {
                             prerender: "no Node.js" has to appear in the RAW response
                             of "/", which it cannot in a client-rendered SPA. */}
                         <p className="lp-lead lp-claim">
-                            Rustbot is hosted and free during beta. No Node.js, no VPS, no
+                            Rustbot is hosted and invite only. No Node.js, no VPS, no
                             self-hosting.
                         </p>
+                        {/* The invite CTA that used to sit here is gone (2026-08-04).
+                            Rustbot is not taking signups, so the only action offered
+                            is reading on. */}
                         <div className="lp-hero-actions">
-                            <a
-                                className="lp-btn accent"
-                                href={DISCORD_COMMUNITY_URL}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                Get a beta invite
-                            </a>
                             <a className="lp-btn" href="#live">
                                 Preview the dashboard
                             </a>
@@ -366,60 +359,29 @@ const Landing: React.FC = () => {
                 </div>
             </section>
 
-            {/* Pricing and access, as its own section rather than a line in the
-                CTA: "is this actually free" is the question a stranger arrives
-                with, and it deserves an answer they can link to. Both paragraphs
-                are verbatim from the site owner. */}
-            <section className="lp-section" id="pricing">
+            {/* Access, as its own section. It used to be a pricing pitch ("no
+                card, no trial clock, no feature held back behind an upgrade
+                button") answering the stranger's "is this actually free". There
+                is no stranger to answer any more: Rustbot is invite only and is
+                not being offered publicly, so this states the position once and
+                stops. The closing "Get started" CTA that followed it is gone for
+                the same reason. */}
+            <section className="lp-section" id="access">
                 <div className="lp-wrap">
                     <div className="lp-head">
-                        <h2>Free during beta.</h2>
-                        <p>
-                            No card, no trial clock, and no feature held back behind an upgrade
-                            button.
-                        </p>
+                        <h2>Invite only.</h2>
+                        <p>There is no public sign-up.</p>
                     </div>
                     <div className="lp-pricing">
                         <p>
-                            Free during beta, and staying free for the next several months while
-                            we scale. Paid plans will come eventually, and beta users will get
-                            advance notice before anything changes.
+                            Rustbot runs for a small group of people who were invited to it
+                            directly. Accounts are not open, and this page is here to describe
+                            what the bot does rather than to sell it.
                         </p>
                         <p>
-                            Access is by invite during beta: join the Discord and you'll be
-                            approved.
+                            If you already have an account, log in. If you do not, there is
+                            nothing to sign up for.
                         </p>
-                    </div>
-                </div>
-            </section>
-
-            <section className="lp-cta">
-                <div className="lp-wrap lp-cta-inner">
-                    <span className="lp-eyebrow accent">Free during beta</span>
-                    <h2>Get started</h2>
-                    <p>
-                        Join the community Discord and ask for access. Approval hands you a
-                        sign-up link.
-                    </p>
-                    <div className="lp-cta-actions">
-                        <a
-                            className="lp-btn accent"
-                            href={DISCORD_COMMUNITY_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            Get your beta link
-                        </a>
-                        <Link className="lp-btn" to="/login">
-                            I have a code
-                        </Link>
-                    </div>
-                    <div className="lp-cta-meta">
-                        <span>4 concurrent bots</span>
-                        <i>·</i>
-                        <span>Discord bot</span>
-                        <i>·</i>
-                        <span>Player tracking</span>
                     </div>
                 </div>
             </section>

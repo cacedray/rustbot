@@ -1,7 +1,5 @@
 import React, { useEffect } from "react";
-import { Link } from "react-router-dom";
 import { PublicBar, PublicFoot } from "./PublicChrome";
-import { DISCORD_COMMUNITY_URL } from "../links";
 import type { Block, PublicPage } from "./pages";
 import "../landing.css";
 
@@ -104,7 +102,7 @@ const MarketingPage: React.FC<{ page: PublicPage }> = ({ page }) => {
                     <div className="mk-head">
                         <span className="lp-eyebrow accent">
                             <i className="lp-dot live" />
-                            Free during beta
+                            Invite only
                         </span>
                         <h1>{page.h1}</h1>
                         {page.intro && <p className="lp-lead">{page.intro}</p>}
@@ -118,29 +116,11 @@ const MarketingPage: React.FC<{ page: PublicPage }> = ({ page }) => {
                 </div>
             </main>
 
-            <section className="lp-cta">
-                <div className="lp-wrap lp-cta-inner">
-                    <h2>Get access</h2>
-                    <p>
-                        Rustbot is free during beta. Join the community Discord and ask for
-                        access, and you will be approved.
-                    </p>
-                    <div className="lp-cta-actions">
-                        <a
-                            className="lp-btn accent"
-                            href={DISCORD_COMMUNITY_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            Join the Discord
-                        </a>
-                        <Link className="lp-btn" to="/">
-                            See what it does
-                        </Link>
-                    </div>
-                </div>
-            </section>
-
+            {/* The "Get access" call to action that closed every one of these
+                pages is gone (2026-08-04). Rustbot is invite only and is not
+                being offered publicly, so these pages describe it and stop.
+                PublicFoot still links them to each other, which is navigation
+                rather than persuasion. */}
             <PublicFoot />
         </div>
     );

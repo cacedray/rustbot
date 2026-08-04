@@ -42,8 +42,11 @@ export type PublicPage = {
     blocks?: Block[];
 };
 
-const CTA_NOTE =
-    "Free during beta. Join the Discord and ask for access, and you will be approved.";
+// This used to be called CTA_NOTE, and it was one: "Join the Discord and ask
+// for access, and you will be approved." Renamed and rewritten 2026-08-04, when
+// Rustbot stopped being offered publicly. It states the position instead of
+// soliciting, which is the whole difference between a description and an advert.
+const ACCESS_NOTE = "Rustbot is invite only. There is no public sign-up.";
 
 export const PUBLIC_PAGES: PublicPage[] = [
     {
@@ -56,50 +59,51 @@ export const PUBLIC_PAGES: PublicPage[] = [
         // by the site owner 2026-08-03: the old pair opened on an em dash, which
         // is the single loudest "written by a machine" tell there is, and no
         // amount of accurate copy after it buys the credibility back.
-        title: "Rustbot: a hosted Rust+ and Discord bot, free during beta",
+        //
+        // Rewritten again 2026-08-04. The old pair sold the thing ("free while it
+        // is in beta", "Join the Discord for an invite code") and the invitation
+        // at the end was the part that had to go: an unfurl is exactly where a
+        // stranger meets this, so a solicitation there reaches the widest and
+        // least intended audience of any string in the product.
+        title: "Rustbot: a hosted Rust+ and Discord bot",
         description:
-            "Free while it is in beta: a hosted Rust+ bot with a live dashboard, around 30 commands in team chat, and a Discord bridge. Join the Discord for an invite code.",
+            "A hosted Rust+ bot with a live dashboard, around 30 commands in team chat, and a Discord bridge. Invite only, with no public sign-up.",
         kind: "landing",
     },
 
     {
+        // Was the "Free access" / pricing page, and it was the most sales-shaped
+        // page on the site: what it costs, how to get in, and a queue that "moves".
+        // Rewritten 2026-08-04 into a plain statement of how access works, because
+        // there is nothing on offer. The slug is kept rather than changed: the URL
+        // is already linked and indexed, and a rename would trade a truthful page
+        // for a 404.
         slug: "free-rust-plus-discord-bot",
-        navLabel: "Free access",
-        title: "Free Rust+ Discord bot, hosted for you | Rustbot",
+        navLabel: "Access",
+        title: "Access and hosting | Rustbot",
         description:
-            "Rustbot is a free Rust+ Discord bot. We host it, so there is no Node.js, no VPS and no self-hosting. Free during beta: join the Discord and ask for access.",
-        h1: "A free Rust+ Discord bot, hosted for you",
-        intro: "What free means here, and how to get in.",
+            "Rustbot is a hosted Rust+ Discord bot: no Node.js, no VPS and no self-hosting. It is invite only, with no public sign-up.",
+        h1: "How access and hosting work",
+        intro: "Who it runs for, and what hosted means.",
         kind: "blocks",
         blocks: [
             {
                 kind: "p",
                 text:
-                    "Rustbot is free. Rustbot is hosted: it runs on our servers, not yours. There is nothing to self-host, which means no Node.js, no VPS, no Docker and no process of yours to keep alive. You sign in with Steam, pair your server from inside the game, and the bot is in your team chat.",
+                    "Rustbot is hosted: it runs on our servers, not yours. There is nothing to self-host, which means no Node.js, no VPS, no Docker and no process of yours to keep alive. An account holder signs in with Steam, pairs a server from inside the game, and the bot is in their team chat.",
             },
-            { kind: "h", text: "What it costs" },
+            { kind: "h", text: "Who it runs for" },
             {
                 kind: "p",
                 text:
-                    "Free during beta, and staying free for the next several months while we scale. Paid plans will come eventually. Beta users will get advance notice before anything changes.",
-            },
-            {
-                kind: "p",
-                text:
-                    "There is no card to enter, no trial clock and no feature held back behind a placeholder upgrade button. Everything on this site is what a beta account gets today.",
-            },
-            { kind: "h", text: "How to get access" },
-            {
-                kind: "p",
-                text:
-                    "Access is by invite during beta: join the Discord and you will be approved. Approval hands you a sign-up link; you sign in through Steam and you are in.",
+                    "Rustbot is invite only. It runs for a small group of people who were invited to it directly, and it is not open for sign-ups. There is no waiting list and no request to make.",
             },
             {
                 kind: "p",
                 text:
-                    "Invites are how a beta stays a beta: we would rather bring people in at a pace where problems get fixed than open the doors and disappoint everybody at once. It is a queue, not a filter, and it moves.",
+                    "That is a deliberate limit rather than a temporary one. Everything the bot does egresses a single connection, and a handful of accounts is the size it is built to serve well.",
             },
-            { kind: "h", text: "What free covers" },
+            { kind: "h", text: "What an account covers" },
             {
                 kind: "ul",
                 items: [
@@ -110,7 +114,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
                     "Raid alarms through the Rust+ companion push, and upkeep warnings in chat.",
                 ],
             },
-            { kind: "note", text: CTA_NOTE },
+            { kind: "note", text: ACCESS_NOTE },
         ],
     },
 
@@ -119,7 +123,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
         navLabel: "Why Rustbot",
         title: "Hosted Rust+ bot: nothing to run, nothing to update | Rustbot",
         description:
-            "A hosted Rust+ bot built fresh: one bot for the whole team, alerts in team chat, a live map in the browser. Nothing to install, nothing to keep alive. Free during beta.",
+            "A hosted Rust+ bot built fresh: one bot for the whole team, alerts in team chat, a live map in the browser. Nothing to install, nothing to keep alive.",
         h1: "A hosted Rust+ bot, built fresh",
         intro: "Why it works the way it does, and what you get for it.",
         kind: "blocks",
@@ -161,7 +165,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
                     ["Discord bridge", "Team chat mirrored into a channel, and commands usable from there."],
                 ],
             },
-            { kind: "note", text: CTA_NOTE },
+            { kind: "note", text: ACCESS_NOTE },
         ],
     },
 
@@ -226,7 +230,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
                 text:
                     "Stock lists only the four things that actually pay upkeep, wood, stone, metal fragments and high quality metal, in build order. Tools you happen to be storing in the cupboard are not enumerated at you.",
             },
-            { kind: "note", text: CTA_NOTE },
+            { kind: "note", text: ACCESS_NOTE },
         ],
     },
 
@@ -288,7 +292,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
                 kind: "note",
                 text:
                     "Tracking depends on the server publishing its player list. Servers that hide it, which includes Facepunch official servers, cannot be tracked by anyone. " +
-                    CTA_NOTE,
+                    ACCESS_NOTE,
             },
         ],
     },
@@ -334,7 +338,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
                 text:
                     "Share a server with a teammate's account and they get the same page: the same map, the same switches, the same chat. Everyone can have it open at once.",
             },
-            { kind: "note", text: CTA_NOTE },
+            { kind: "note", text: ACCESS_NOTE },
         ],
     },
 

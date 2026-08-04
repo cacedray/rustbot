@@ -43,7 +43,7 @@ export const PublicBar: React.FC<{ sectionLinks?: boolean }> = ({ sectionLinks =
                         <>
                             <Link to="/">Home</Link>
                             <Link to="/rust-plus-bot-commands">Commands</Link>
-                            <Link to="/free-rust-plus-discord-bot">Pricing</Link>
+                            <Link to="/free-rust-plus-discord-bot">Access</Link>
                         </>
                     )}
                     {/* Same treatment as the signed-in header's nav: the mark
@@ -61,24 +61,19 @@ export const PublicBar: React.FC<{ sectionLinks?: boolean }> = ({ sectionLinks =
                 </nav>
                 <div className="lp-bar-spacer" />
                 <div className="lp-bar-actions">
+                    {/* No sign-up call to action here. Rustbot is invite only and
+                        is not taking public signups, so the bar offers the one
+                        thing a visitor can actually do: log in if they already
+                        have an account. A button inviting a stranger to ask for
+                        access would be advertising something that is closed. */}
                     {isAuthenticated ? (
                         <Link className="lp-btn accent sm" to="/dashboard">
                             Open dashboard
                         </Link>
                     ) : (
-                        <>
-                            <Link className="lp-bar-signin" to="/login">
-                                Log in
-                            </Link>
-                            <a
-                                className="lp-btn accent sm"
-                                href={DISCORD_COMMUNITY_URL}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                Get an invite
-                            </a>
-                        </>
+                        <Link className="lp-bar-signin" to="/login">
+                            Log in
+                        </Link>
                     )}
                 </div>
             </div>

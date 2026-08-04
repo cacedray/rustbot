@@ -63,10 +63,23 @@ if (!template.includes(ROOT_MARKER)) {
 const attr = (value) =>
   String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+// The og:image version, read out of the template rather than repeated here.
+// It used to be a second hardcoded "?v=2" with a comment saying "bump both
+// together" — which is precisely what did not happen: index.html reached ?v=3
+// while this block still advertised ?v=2, so the JSON-LD pointed at a cached
+// older card. Deriving it makes the drift impossible rather than forbidden.
+const ogImage =
+  template.match(/og:image" content="([^"]+)"/)?.[1] ?? `${ORIGIN}/og-cover.jpg`;
+
 // The one structured-data block, on the landing page only. Google reads this to
-// understand what the site IS: an application, free, in a browser. offers with a
-// price of 0 is what makes "free" a machine-readable claim rather than an
-// adjective in a paragraph.
+// understand what the site IS: an application, in a browser.
+//
+// It used to carry `offers: {price: "0"}`, which is how you make "free" a
+// machine-readable claim. That was removed 2026-08-04 along with the rest of the
+// marketing surface: Rustbot is invite only and is not on offer, and an Offer in
+// structured data is a literal advertisement, the kind search engines render as
+// a price on a result card. There is nothing being sold, so nothing here says
+// there is.
 const jsonLd = (page) =>
   JSON.stringify({
     "@context": "https://schema.org",
@@ -76,10 +89,7 @@ const jsonLd = (page) =>
     operatingSystem: "Web",
     url: `${ORIGIN}/`,
     description: page.description,
-    // Same ?v= as og:image in index.html. Bump both together whenever
-    // scripts/og-cover.mjs regenerates the card.
-    image: `${ORIGIN}/og-cover.jpg?v=2`,
-    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    image: ogImage,
   });
 
 /**
