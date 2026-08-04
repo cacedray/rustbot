@@ -1,4 +1,4 @@
-import type { DashboardVendy, MapMeta, RustmapsMonument } from "../../services/dashboardService";
+import type { DashboardVendy, MapMeta } from "../../services/dashboardService";
 import { gridRef } from "../../utils/mapMath";
 
 // The frozen snapshot the landing hero draws.
@@ -31,6 +31,13 @@ import { gridRef } from "../../utils/mapMath";
 // Nothing here moves. A patrol heli over the forest and a cargo ship out in the
 // north-east water are both ordinary sights, and a still frame cannot put
 // either one somewhere it could not be.
+//
+// ⚠️ 2026-08-04: HeroMap now draws only the monuments, the tracked group and the
+// team. The shops and the heli/cargo went when Rust+ stopped sending those map
+// markers; the god rocks went when this stack stopped calling rustmaps.com at
+// all. Every one of those arrays is still below, unchanged, because re-pulling
+// this snapshot means running a bot against a stranger's live server and
+// posting a line in their team chat.
 
 export const HERO_META: MapMeta = {
   mapVersion: "hero",
@@ -166,7 +173,19 @@ const ROCK_POINTS: [string, number, number][] = [
   ["Large God Rock", 1969, 1120],
 ];
 
-export const HERO_ROCKS: RustmapsMonument[] = ROCK_POINTS.map(([label, x, y]) => ({
+// Shape was `RustmapsMonument` from dashboardService until 2026-08-04. That
+// type went with the RustMaps integration (this stack makes no request to
+// rustmaps.com any more), so the snapshot owns it now. The DATA stays for the
+// same reason HERO_VENDYS does: re-pulling it means running a bot against a
+// stranger's live server.
+export interface HeroRock {
+  kind: "godrock";
+  label: string;
+  x: number;
+  y: number;
+}
+
+export const HERO_ROCKS: HeroRock[] = ROCK_POINTS.map(([label, x, y]) => ({
   kind: "godrock" as const,
   label,
   x,

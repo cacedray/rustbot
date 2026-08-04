@@ -85,10 +85,6 @@ const Landing: React.FC = () => {
                                 <i />
                                 Tracked group
                             </span>
-                            <span style={{ color: "#ece7dd" }}>
-                                <i className="pentagon" />
-                                Rocks
-                            </span>
                         </div>
                     </div>
                 </div>
@@ -114,7 +110,7 @@ const Landing: React.FC = () => {
                         <p>
                             Rustbot is your Rust+ app with extras. It sits in your team chat and
                             answers commands there, so the things the game makes you go and look
-                            up arrive while you are still holding the gun. Around 40 of them.
+                            up arrive while you are still holding the gun. Around 30 of them.
                             Here are a few.
                         </p>
                     </div>

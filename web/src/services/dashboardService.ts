@@ -522,54 +522,28 @@ export const fetchMapImage = async (
 // available yet (BM has no map for this server, or serverInfo not landed).
 // One extra map feature: a water well or a god rock, in the SAME world
 // coordinate space as MapMeta.monuments (the node does the centring transform).
-export interface RustmapsMonument {
-  kind: "waterwell" | "godrock";
-  label: string;
-  x: number;
-  y: number;
-}
-
-// Water wells + god rocks. Neither Rust+ nor BattleMetrics carries their
-// positions, so the node resolves them from the RustMaps v4 API and caches them
-// by map id. null = no API key on this stack, or not resolvable yet; the caller
-// simply draws no extra markers. Plain JSON, so unlike the overlay there is no
-// blob URL to own.
-export const fetchRustmapsMonuments = async (
+// The rustmaps.com page for this map, or null.
+//
+// This stack no longer fetches anything FROM rustmaps.com (see
+// node-bot/gm/rustmapsOverlay.js): the node-spawn heatmap and the water-well /
+// god-rock markers are gone, and the map links out instead. The id behind this
+// URL is read out of BattleMetrics' own payload and cached per wipe, so the
+// call is cheap and answers 404 whenever BM has no listing for the server.
+export const fetchRustmapsUrl = async (
   botId: string,
-  token: TOKEN,
-  mapVersion?: string | null,
-): Promise<RustmapsMonument[] | null> => {
-  try {
-    const res = await authedFetch(
-      `/bots/dashboard/rustmapsMonuments?botId=${enc(botId)}${cacheBust(mapVersion)}`,
-      token,
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    return Array.isArray(data) ? (data as RustmapsMonument[]) : null;
-  } catch (err) {
-    console.error("GET rustmapsMonuments failed:", err);
-    return null;
-  }
-};
-
-export const fetchRustmapsOverlay = async (
-  botId: string,
-  layer: string,
   token: TOKEN,
   mapVersion?: string | null,
 ): Promise<string | null> => {
   try {
     const res = await authedFetch(
-      `/bots/dashboard/rustmapsLayer?botId=${enc(botId)}&layer=${encodeURIComponent(layer)}` +
-        cacheBust(mapVersion),
+      `/bots/dashboard/rustmapsUrl?botId=${enc(botId)}${cacheBust(mapVersion)}`,
       token,
     );
     if (!res.ok) return null;
-    const blob = await res.blob();
-    return URL.createObjectURL(blob);
+    const data = await res.json();
+    return typeof data?.url === "string" ? data.url : null;
   } catch (err) {
-    console.error("GET rustmapsOverlay failed:", err);
+    console.error("GET rustmapsUrl failed:", err);
     return null;
   }
 };

@@ -82,7 +82,7 @@ test("parseRustMapsRef: world guard fails CLOSED on missing/partial fields", () 
 
 test("getLayer: a wrong-world ref is never cached, and no image is fetched", async () => {
 	let cdnCalls = 0;
-	const ov = new RustMapsOverlays({
+	const ov = new RustMapsOverlays({ fetchShelved: false,
 		disk: null, // in-memory only: these assert CDN call counts (see below)
 		negativeMs: 0, // re-resolve immediately so we can prove it isn't sticky
 		fetchImage: async () => {
@@ -120,7 +120,7 @@ test("layerUrl / isKnownLayer: allowlist only", () => {
 test("getLayer: one BM call + one CDN GET per wipe, then cached", async () => {
 	let bmCalls = 0;
 	let cdnCalls = 0;
-	const ov = new RustMapsOverlays({
+	const ov = new RustMapsOverlays({ fetchShelved: false,
 		disk: null, // in-memory only: these assert CDN call counts (see below)
 		fetchImage: async () => {
 			cdnCalls++;
@@ -148,7 +148,7 @@ test("getLayer: one BM call + one CDN GET per wipe, then cached", async () => {
 
 test("getLayer: concurrent callers share one in-flight fetch", async () => {
 	let cdnCalls = 0;
-	const ov = new RustMapsOverlays({
+	const ov = new RustMapsOverlays({ fetchShelved: false,
 		disk: null, // in-memory only: these assert CDN call counts (see below)
 		fetchImage: async () => {
 			cdnCalls++;
@@ -163,7 +163,7 @@ test("getLayer: concurrent callers share one in-flight fetch", async () => {
 
 test("getLayer: null when the server has no BM rust_maps (negative-cached)", async () => {
 	let bmCalls = 0;
-	const ov = new RustMapsOverlays({
+	const ov = new RustMapsOverlays({ fetchShelved: false,
 		disk: null, // in-memory only: these assert CDN call counts (see below)
 		fetchImage: async () => Buffer.from([1]),
 	});
@@ -181,7 +181,7 @@ test("getLayer: null when the server has no BM rust_maps (negative-cached)", asy
 
 test("getLayer: unknown layer is refused without any fetch", async () => {
 	let touched = false;
-	const ov = new RustMapsOverlays({
+	const ov = new RustMapsOverlays({ fetchShelved: false,
 		disk: null, // in-memory only: these assert CDN call counts (see below)
 		fetchImage: async () => {
 			touched = true;
@@ -204,7 +204,7 @@ test("getLayer: a failing CDN fetch is negative-cached, not retried every reques
 	// retry loop for as long as the page stayed open — and silently.
 	let cdnCalls = 0;
 	const warnings = [];
-	const ov = new RustMapsOverlays({
+	const ov = new RustMapsOverlays({ fetchShelved: false,
 		disk: null, // in-memory only: these assert CDN call counts (see below)
 		log: { warn: (m) => warnings.push(m) },
 		fetchImage: async () => {
@@ -222,4 +222,83 @@ test("getLayer: a failing CDN fetch is negative-cached, not retried every reques
 	assert.equal(await ov.getLayer("nodes", ctx), null);
 	assert.equal(cdnCalls, 1, "one attempt, then backed off");
 	assert.match(warnings.join(" "), /ECONNRESET/, "and it is diagnosable from the log");
+});
+
+// ---- the shelf (2026-08-04) ----------------------------------------------
+// Everything above opts back IN with `fetchShelved: false`, because production
+// is shelved. These prove the default, and that the one thing still allowed to
+// resolve — the link-out — does not become collateral damage.
+
+test("shelved by default: neither the CDN nor the v4 API is ever called", async () => {
+	let cdnCalls = 0;
+	let apiCalls = 0;
+	const ov = new RustMapsOverlays({
+		disk: null,
+		apiKey: "a-key-that-must-not-be-used",
+		fetchImage: async () => { cdnCalls++; return Buffer.from([1]); },
+		fetchMonumentsJson: async () => { apiCalls++; return { data: { monuments: [] } }; },
+	});
+	let bmCalls = 0;
+	const ctx = {
+		wipeVersion: "764813198:4500:1",
+		expected: { seed: 764813198, size: 4500 },
+		fetchServerDetail: async () => {
+			bmCalls++;
+			return bmBody(THUMB, URL_, { seed: 764813198, size: 4500 });
+		},
+	};
+
+	assert.equal(ov.fetchShelved, true, "production default is shelved");
+	assert.equal(await ov.getLayer("nodes", ctx), null);
+	assert.equal(await ov.getMonuments(ctx), null);
+	assert.equal(cdnCalls, 0, "no request to content.rustmaps.com");
+	assert.equal(apiCalls, 0, "no request to api.rustmaps.com");
+	// Short-circuited BEFORE resolveRef, so a shelved layer costs no BM call
+	// either — the ref is only paid for when something actually wants it.
+	assert.equal(bmCalls, 0, "a shelved layer must not spend a BattleMetrics call");
+});
+
+test("getMapUrl still resolves, off the BM payload, with no rustmaps request", async () => {
+	let cdnCalls = 0;
+	let bmCalls = 0;
+	const ov = new RustMapsOverlays({
+		disk: null,
+		fetchImage: async () => { cdnCalls++; return Buffer.from([1]); },
+	});
+	const ctx = {
+		wipeVersion: "764813198:4500:1",
+		expected: { seed: 764813198, size: 4500 },
+		fetchServerDetail: async () => {
+			bmCalls++;
+			return bmBody(THUMB, URL_, { seed: 764813198, size: 4500 });
+		},
+	};
+
+	assert.equal(
+		await ov.getMapUrl(ctx),
+		"https://rustmaps.com/map/11aff637284446358a3754554564b59a",
+	);
+	assert.equal(cdnCalls, 0, "the link costs nothing at rustmaps.com");
+	assert.equal(bmCalls, 1);
+
+	// Cached by wipeVersion: a second viewer is free.
+	assert.equal(
+		await ov.getMapUrl(ctx),
+		"https://rustmaps.com/map/11aff637284446358a3754554564b59a",
+	);
+	assert.equal(bmCalls, 1, "one BM call per wipe, not per viewer");
+});
+
+test("getMapUrl: null (no button) when BM describes a DIFFERENT world", async () => {
+	const ov = new RustMapsOverlays({ disk: null, negativeMs: 0 });
+	assert.equal(
+		await ov.getMapUrl({
+			wipeVersion: "764813198:4500:1",
+			expected: { seed: 764813198, size: 4500 },
+			// Same IP, different Rust world — the exact mis-resolution that once
+			// drew a 3750 heatmap over a 4500 map. A wrong LINK is the same bug.
+			fetchServerDetail: async () => bmBody(THUMB, URL_, { seed: 1, size: 3750 }),
+		}),
+		null,
+	);
 });

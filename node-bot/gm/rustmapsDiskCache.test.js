@@ -91,7 +91,7 @@ test("ONE CDN download per map, ever — a restart re-reads disk, not the CDN", 
 		},
 	});
 
-	const first = new RustMapsOverlays({ disk: new RustMapsDiskCache({ dir }), fetchImage });
+	const first = new RustMapsOverlays({ fetchShelved: false, disk: new RustMapsDiskCache({ dir }), fetchImage });
 	assert.ok(await first.getLayer("nodes", ctx()));
 	assert.ok(await first.getLayer("nodes", ctx()));
 	assert.equal(cdnCalls, 1);
@@ -99,7 +99,7 @@ test("ONE CDN download per map, ever — a restart re-reads disk, not the CDN", 
 	first.disk.flushRefs();
 
 	// Redeploy: brand new process state, same volume.
-	const second = new RustMapsOverlays({ disk: new RustMapsDiskCache({ dir }), fetchImage });
+	const second = new RustMapsOverlays({ fetchShelved: false, disk: new RustMapsDiskCache({ dir }), fetchImage });
 	const got = await second.getLayer("nodes", ctx());
 	assert.ok(got && got.equals(Buffer.from([9, 9, 9])), "served from disk");
 	assert.equal(cdnCalls, 1, "restart must NOT re-download the map");
@@ -109,7 +109,7 @@ test("ONE CDN download per map, ever — a restart re-reads disk, not the CDN", 
 test("a WIPE (new mapid) does fetch again — the mapid is the TTL", async () => {
 	const dir = tmpDir();
 	let cdnCalls = 0;
-	const ov = new RustMapsOverlays({
+	const ov = new RustMapsOverlays({ fetchShelved: false,
 		disk: new RustMapsDiskCache({ dir }),
 		fetchImage: async () => {
 			cdnCalls++;
@@ -175,7 +175,7 @@ test("ONE RustMaps API call per map, ever - a restart re-reads disk", async () =
 		},
 	});
 
-	const first = new RustMapsOverlays({
+	const first = new RustMapsOverlays({ fetchShelved: false,
 		disk: new RustMapsDiskCache({ dir }),
 		apiKey: "k",
 		fetchMonumentsJson,
@@ -192,7 +192,7 @@ test("ONE RustMaps API call per map, ever - a restart re-reads disk", async () =
 	first.disk.flushRefs();
 
 	// Redeploy: new process state, same volume.
-	const second = new RustMapsOverlays({
+	const second = new RustMapsOverlays({ fetchShelved: false,
 		disk: new RustMapsDiskCache({ dir }),
 		apiKey: "k",
 		fetchMonumentsJson,
@@ -205,7 +205,7 @@ test("ONE RustMaps API call per map, ever - a restart re-reads disk", async () =
 
 test("no API key configured = the feature is simply absent, never an error", async () => {
 	let apiCalls = 0;
-	const ov = new RustMapsOverlays({
+	const ov = new RustMapsOverlays({ fetchShelved: false,
 		disk: null,
 		apiKey: null,
 		fetchMonumentsJson: async () => {
@@ -226,7 +226,7 @@ test("no API key configured = the feature is simply absent, never an error", asy
 
 test("an API failure is negative-cached, not retried on every dashboard poll", async () => {
 	let apiCalls = 0;
-	const ov = new RustMapsOverlays({
+	const ov = new RustMapsOverlays({ fetchShelved: false,
 		disk: null,
 		apiKey: "k",
 		negativeMs: 60_000,
@@ -248,7 +248,7 @@ test("an API failure is negative-cached, not retried on every dashboard poll", a
 
 test("a body describing another world is refused rather than cached", async () => {
 	const dir = tmpDir();
-	const ov = new RustMapsOverlays({
+	const ov = new RustMapsOverlays({ fetchShelved: false,
 		disk: new RustMapsDiskCache({ dir }),
 		apiKey: "k",
 		// 3750 world, but our getInfo says 4500: one IP, several Rust servers.

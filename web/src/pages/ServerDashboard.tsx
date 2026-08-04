@@ -13,11 +13,9 @@ import {
 import {
   DashboardChatRow,
   MapMeta,
-  RustmapsMonument,
   addGroup,
   fetchMapImage,
-  fetchRustmapsMonuments,
-  fetchRustmapsOverlay,
+  fetchRustmapsUrl,
   getMapMeta,
 } from "../services/dashboardService";
 import LiveMap, { MapMarkerItem, MarkerLayerSpec } from "../components/dashboard/LiveMap";
@@ -35,7 +33,6 @@ import {
   monumentName,
   UNDERWATER_LAB_NAME,
 } from "../utils/monumentNames";
-import { toNodeHeatmap } from "../utils/nodeHeatmap";
 import {
   duskNote,
   fmtDuration,
@@ -101,11 +98,6 @@ interface LayerPrefs {
   monuments: boolean;
   vendys: boolean;
   events: boolean;
-  nodes: boolean; // RustMaps ore-node spawn heatmap overlay
-  // RustMaps map features. Separate toggles because they answer different
-  // questions: a well is somewhere you go, a god rock is somewhere you build.
-  wells: boolean;
-  rocks: boolean;
 }
 
 const loadLayerPrefs = (): LayerPrefs => {
@@ -116,11 +108,6 @@ const loadLayerPrefs = (): LayerPrefs => {
       monuments: parsed.monuments !== false,
       vendys: parsed.vendys === true,
       events: parsed.events !== false,
-      nodes: parsed.nodes === true,
-      // Off by default: ~31 extra marks on a 4500 map, which is more than the
-      // named monuments and busies the map for anyone not looking for them.
-      wells: parsed.wells === true,
-      rocks: parsed.rocks === true,
     };
   } catch {
     return {
@@ -128,9 +115,6 @@ const loadLayerPrefs = (): LayerPrefs => {
       monuments: true,
       vendys: false,
       events: true,
-      nodes: false,
-      wells: false,
-      rocks: false,
     };
   }
 };
@@ -164,8 +148,9 @@ const ServerDashboard = () => {
   const [lastPushAt, setLastPushAt] = useState<number | null>(null);
   const [meta, setMeta] = useState<MapMeta | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [overlayUrl, setOverlayUrl] = useState<string | null>(null);
-  const [features, setFeatures] = useState<RustmapsMonument[] | null>(null);
+  // The rustmaps.com page for this map. We no longer draw RustMaps data
+  // ourselves (see gm/rustmapsOverlay.js), so the map links out to them instead.
+  const [rustmapsUrl, setRustmapsUrl] = useState<string | null>(null);
   const [layerPrefs, setLayerPrefs] = useState<LayerPrefs>(loadLayerPrefs);
   const [mapPanel, setMapPanel] = useState<MapPanel>(null);
   const [placing, setPlacing] = useState(false);
@@ -281,29 +266,18 @@ const ServerDashboard = () => {
     };
   }, [imageUrl]);
 
-  // RustMaps node-spawn heatmap overlay: fetched only while the Nodes layer is
-  // on and we have a resolved map; retried on the same clock as the base image
-  // (the node needs a BattleMetrics match first, which can lag the map itself).
+  // The rustmaps.com link for this map. One request, cached node-side per wipe,
+  // and it costs nothing at rustmaps.com: the map id is read out of the
+  // BattleMetrics payload we already fetch. Shares the base image's retry clock
+  // because that BM match can lag the map itself. A 404 is normal (BM may not
+  // list this server) and simply leaves the button hidden.
   useEffect(() => {
-    // Gated on the map VERSION, not on full mapMeta. The overlay only needs the
-    // version for its cache key, and mapMeta additionally waits on the feed's
-    // map geometry — waiting for that serialised the overlay behind a fetch it
-    // does not depend on, adding a retry period before it could even start.
     const version = pushedMapVersion ?? meta?.mapVersion ?? null;
-    if (!botId || !token || !mapFetchable || !layerPrefs.nodes || !version || overlayUrl) {
-      return;
-    }
+    if (!botId || !token || !mapFetchable || !version || rustmapsUrl) return;
     let live = true;
     const load = async () => {
-      const raw = await fetchRustmapsOverlay(botId, "nodes", token, version);
-      if (!raw) return;
-      // Rebuild the raw stencil as a density heat map (once — see nodeHeatmap).
-      // If that fails for any reason the raw layer is still correct, just noisier.
-      const heat = await toNodeHeatmap(raw);
-      if (heat) URL.revokeObjectURL(raw);
-      const url = heat ?? raw;
-      if (live) setOverlayUrl(url);
-      else URL.revokeObjectURL(url);
+      const url = await fetchRustmapsUrl(botId, token, version);
+      if (url && live) setRustmapsUrl(url);
     };
     load();
     const t = setInterval(load, MAP_RETRY_MS);
@@ -311,57 +285,13 @@ const ServerDashboard = () => {
       live = false;
       clearInterval(t);
     };
-  }, [botId, token, mapFetchable, layerPrefs.nodes, meta, pushedMapVersion, overlayUrl]);
+  }, [botId, token, mapFetchable, meta, pushedMapVersion, rustmapsUrl]);
 
-  // Water wells + god rocks. One fetch per map, cached node-side by map id, so
-  // this is a single request per page load rather than anything periodic — but
-  // it shares the same retry clock because the node needs a BattleMetrics match
-  // to resolve the map first, which can lag the map itself.
-  //
-  // Fetched once EITHER toggle is on, since both kinds ride one response;
-  // filtering to what is actually shown happens at render time.
-  useEffect(() => {
-    const version = pushedMapVersion ?? meta?.mapVersion ?? null;
-    const wanted = layerPrefs.wells || layerPrefs.rocks;
-    if (!botId || !token || !mapFetchable || !wanted || !version || features) return;
-    let live = true;
-    const load = async () => {
-      const list = await fetchRustmapsMonuments(botId, token, version);
-      if (list && live) setFeatures(list);
-    };
-    load();
-    const t = setInterval(load, MAP_RETRY_MS);
-    return () => {
-      live = false;
-      clearInterval(t);
-    };
-  }, [
-    botId,
-    token,
-    mapFetchable,
-    layerPrefs.wells,
-    layerPrefs.rocks,
-    meta,
-    pushedMapVersion,
-    features,
-  ]);
 
-  // Drop the overlay and the map features on wipe (new map) so both re-fetch
-  // against the new mapid.
+  // Drop the link on wipe (new map, new rustmaps id) so it re-resolves.
   useEffect(() => {
-    setOverlayUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
-    setFeatures(null);
+    setRustmapsUrl(null);
   }, [pushedMapVersion]);
-
-  // Revoke the overlay blob when it's replaced / on unmount.
-  useEffect(() => {
-    return () => {
-      if (overlayUrl) URL.revokeObjectURL(overlayUrl);
-    };
-  }, [overlayUrl]);
 
   useEffect(() => {
     localStorage.setItem("dash.layers", JSON.stringify(layerPrefs));
@@ -406,32 +336,10 @@ const ServerDashboard = () => {
           ),
       });
     }
-    // Above the named monuments, below everything live. Two layers rather than
-    // one so each toggle works independently off the single shared fetch.
-    if (features) {
-      for (const [id, kind, visible] of [
-        ["wells", "well", layerPrefs.wells],
-        ["rocks", "rock", layerPrefs.rocks],
-      ] as const) {
-        list.push({
-          id,
-          visible,
-          items: features
-            .filter((f) => (kind === "well" ? f.kind === "waterwell" : f.kind === "godrock"))
-            .map((f, i) => ({
-              id: `${kind}:${i}`,
-              world: { x: f.x, y: f.y },
-              kind,
-              // "Large God Rock" -> "LARGE". The layer toggle already says God
-              // rocks, so repeating the noun on 25 markers is what actually
-              // crowds the map; the size is the only part that varies and the
-              // only part worth reading. Wells keep their full name: there are
-              // six, and "Water Well" IS the name.
-              label: f.kind === "godrock" ? f.label.replace(/\s*god rock$/i, "") : f.label,
-            })),
-        });
-      }
-    }
+    // The water-well and god-rock layers stood here until 2026-08-04. Their
+    // only possible source was the RustMaps v4 API, and this stack no longer
+    // talks to rustmaps.com at all; the map links out to them instead. LiveMap
+    // still understands the "well" and "rock" marker kinds.
     if (snapshot) {
       const mapSize = snapshot.server?.mapSize ?? null;
       const at = (p: { x: number; y: number }) =>
@@ -755,7 +663,6 @@ const ServerDashboard = () => {
                 meta={meta}
                 layers={layers}
                 showGrid={layerPrefs.grid}
-                overlayUrl={layerPrefs.nodes ? overlayUrl : null}
                 dimmed={push?.error === "bot-offline"}
                 placing={placing}
                 onMapClick={placing ? placeGroup : undefined}
@@ -788,9 +695,6 @@ const ServerDashboard = () => {
                 {chip("monuments", "Monuments")}
                 {!MARKERS_SHELVED && chip("vendys", "Shops")}
                 {!MARKERS_SHELVED && chip("events", "Events")}
-                {chip("nodes", "Nodes", layerPrefs.nodes && !overlayUrl)}
-                {chip("wells", "Wells", layerPrefs.wells && !features)}
-                {chip("rocks", "God rocks", layerPrefs.rocks && !features)}
                 <button
                   type="button"
                   className="live-chip"
@@ -800,6 +704,22 @@ const ServerDashboard = () => {
                 >
                   ＋ Group
                 </button>
+                {/* We stopped drawing RustMaps data (ore nodes, water wells, god
+                    rocks) and link to them instead. Hidden rather than disabled
+                    when the id will not resolve: a dead button asks a question
+                    nobody can answer. rel=noreferrer as well as noopener, so an
+                    outbound click carries no dashboard URL with it. */}
+                {rustmapsUrl && (
+                  <a
+                    className="live-chip live-chip-link"
+                    href={rustmapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open this map on rustmaps.com: ore nodes, loot, monuments"
+                  >
+                    RustMaps
+                  </a>
+                )}
               </div>
             </div>
           </section>

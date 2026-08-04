@@ -11,7 +11,6 @@ import {
   HERO_GROUP,
   HERO_IMAGE_PX,
   HERO_META,
-  HERO_ROCKS,
   HERO_TEAM,
 } from "./heroSnapshot";
 
@@ -97,13 +96,10 @@ const HeroMap: React.FC = () => {
         });
       });
 
-    // God rocks, above the monument names and below anything live. The live map
-    // shortens these to the size alone (LARGE / MEDIUM / TINY) because the
-    // toggle above it already says God rocks; the hero has no toggle, so the
-    // name is written out in full.
-    HERO_ROCKS.forEach((f, i) => {
-      out.push({ key: `rock-${i}`, kind: "rock", label: f.label, ...place(f) });
-    });
+    // The god-rock layer was drawn here until 2026-08-04. Its data came from
+    // the RustMaps v4 API, which this stack no longer calls at all, so the real
+    // dashboard draws no rocks and the hero must not either. HERO_ROCKS is
+    // still in heroSnapshot.ts.
 
     // The shop stacks and the HELI / CARGO markers were drawn here until
     // 2026-08-04. This map is a promise about what the dashboard shows, and

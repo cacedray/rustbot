@@ -16,9 +16,38 @@
 // square [0, size] therefore sits at rustmaps-px [500, size+500]. The overlay
 // PNGs are transparent (alpha dots), so they composite over the base map.
 
+// ⚠️ SHELVED 2026-08-04. NOTHING IN THIS PROCESS TALKS TO rustmaps.com ANY MORE.
+//
+// Both outbound paths below (the content CDN and the key-gated v4 API) are
+// switched off at the top of getLayer() and getMonuments(), so the node-spawn
+// heatmap and the water-well / god-rock markers are gone from the live map. The
+// pipeline, the caches and the coordinate transform are all left intact: this is
+// one constant away from working again.
+//
+// What is deliberately NOT shelved is resolveRef(). It reads the rustmaps mapid
+// out of BattleMetrics' own server payload (`attributes.details.rust_maps`), so
+// it is a BM call, not a RustMaps one, and it is what getMapUrl() needs to build
+// the "open this map on RustMaps" link the dashboard now offers instead of
+// re-drawing their data. Linking out is the whole point: one BM call per wipe,
+// zero requests to rustmaps.com, and the user gets the full map on the site that
+// actually owns it.
+//
+// Side effect worth knowing: RUSTMAPS_API_KEY is now unused. It is still read
+// below so that un-shelving needs no config change, and it is still set in the
+// dev and prod .env files.
+
 const { MapImageCache } = require("./mapImageCache.js");
 const { RustMapsDiskCache, defaultDir } = require("./rustmapsDiskCache.js");
 const { parseMonuments } = require("./rustmapsMonuments.js");
+
+// The single switch. Flip to false and the CDN + v4 fetches come back exactly
+// as they were; the web half is in web/src/pages/ServerDashboard.tsx.
+const RUSTMAPS_FETCH_SHELVED = true;
+
+// Where a human goes to see everything we stopped drawing. The BM payload
+// carries this as `rust_maps.url` and parseRustMapsRef already pulls the mapid
+// out of it, so building it back is exact rather than a guess.
+const SITE_MAP_BASE = "https://rustmaps.com/map";
 
 const CDN_BASE = "https://content.rustmaps.com/maps";
 // The v4 API, unlike the content CDN, is KEY-GATED (401 without one) and rate
@@ -120,6 +149,11 @@ class RustMapsOverlays {
 		// fetcher because it hits a different host with a different auth story.
 		// No key configured = the feature is simply absent, never an error.
 		this.apiKey = opts.apiKey ?? process.env.RUSTMAPS_API_KEY ?? null;
+		// Whether this instance is still allowed to talk to rustmaps.com. OFF in
+		// production (see the banner at the top of this file). Per instance rather
+		// than a bare module constant so the CDN/API pipeline underneath stays
+		// end-to-end testable while the real thing makes no request at all.
+		this.fetchShelved = opts.fetchShelved ?? RUSTMAPS_FETCH_SHELVED;
 		this.fetchMonumentsJson = opts.fetchMonumentsJson || defaultFetchMonumentsJson;
 		this.monuments = new Map(); // mapid -> parsed list (hot tier)
 		this.inflightMonuments = new Map(); // mapid -> Promise
@@ -177,10 +211,34 @@ class RustMapsOverlays {
 		return p;
 	}
 
+	/**
+	 * The rustmaps.com page for THIS server's current map, or null.
+	 *
+	 * The only RustMaps-shaped thing the dashboard still does, and it costs no
+	 * request to rustmaps.com at all: the mapid comes out of BattleMetrics'
+	 * server payload via resolveRef, which is cached in memory, then on disk
+	 * (`refs.json`, keyed by wipeVersion), so a whole wipe costs one BM call and
+	 * a redeploy costs none.
+	 *
+	 * Null is a normal answer, not an error: BM may have no listing for this
+	 * server, or its listing may describe a different world on the same IP (the
+	 * `expected` check in resolveRef). The dashboard simply hides the button.
+	 */
+	async getMapUrl(ctx) {
+		const ref = await this.resolveRef(
+			ctx.wipeVersion,
+			ctx.fetchServerDetail,
+			ctx.expected,
+		);
+		if (!ref || !ref.mapid) return null;
+		return `${SITE_MAP_BASE}/${ref.mapid}`;
+	}
+
 	// The PNG bytes for a layer, or null. `ctx.wipeVersion` keys the ref cache;
 	// `ctx.fetchServerDetail` is the BM call, used only on a ref miss;
 	// `ctx.expected` is our own { seed, size } — the world the ref must describe.
 	async getLayer(layer, ctx) {
+		if (this.fetchShelved) return null; // no request leaves for the CDN
 		if (!isKnownLayer(layer)) return null;
 		const ref = await this.resolveRef(
 			ctx.wipeVersion,
@@ -246,6 +304,7 @@ class RustMapsOverlays {
 	// or when the API refuses us — all of which mean "no extra markers", never an
 	// error the dashboard has to render.
 	async getMonuments(ctx) {
+		if (this.fetchShelved) return null; // no request leaves for the v4 API
 		if (!this.apiKey) return null;
 		const size = ctx && ctx.expected && ctx.expected.size;
 		if (!size) return null;
@@ -339,4 +398,6 @@ module.exports = {
 	LAYER_FILES,
 	CDN_BASE,
 	API_BASE,
+	SITE_MAP_BASE,
+	RUSTMAPS_FETCH_SHELVED,
 };

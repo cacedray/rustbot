@@ -48,7 +48,7 @@ game server's bots share **one** marker poll and **one** cached BM roster read.
 | web → backend | REST `/api/**` + WS `/ws` (nginx-proxied, same-origin) | login/JWT, bot CRUD, live running-status pushes, admin panel data |
 | backend → node-bot | REST (`BOT_REST_URL`) | start/stop bot commands (bot docs incl. Rust+ token), server-name queries, `/stats` proxy |
 | node-bot → backend | REST + status WS | service-account login, device/tracked-player persistence, running-bot set |
-| node-bot → Rust server | Rust+ websocket (one per bot) | team chat in/out, map markers (via the shared feed's delegate), team info, entity toggles |
+| node-bot → Rust server | Rust+ websocket (one per bot) | team chat in/out, map image + monuments, team info, entity toggles (map MARKERS are no longer sent by Rust+, see below) |
 | node-bot → bm-gateway | REST `/v1/*` (`BM_GATEWAY_URL`) | server resolution, player search/profiles, the 1-per-minute roster read |
 | bm-gateway → BattleMetrics | HTTPS (the only egress) | budgeted upstream calls; everything counted in the `/stats` ledger |
 | node-bot ↔ Discord | discord.js gateway | channel↔team-chat mirror, `!`/slash commands, pinned status panel |
@@ -112,6 +112,14 @@ Shared: vending machines, heli, cargo, CH47/oil calls, event history, the BM ros
 (via the gateway cache). **Never shared:** team info, deaths, tracked lists, type-1
 player markers (each account only sees its own team), and the announcements
 themselves — every bot talks only to its own team.
+
+**Third-party map data: also gone (2026-08-04).** node-bot no longer makes any
+request to `api.rustmaps.com` or `content.rustmaps.com`, so the ore-node heatmap
+and the water-well / god-rock layers are off the live map. What remains is a link
+out: `gm/rustmapsOverlay.js` `getMapUrl()` reads the rustmaps map id out of
+BattleMetrics' own payload (one gateway call per wipe, then cached to
+`refs.json`) and the dashboard renders a button under the map. `RUSTMAPS_API_KEY`
+is unused as a result.
 
 ## Per-account limits
 

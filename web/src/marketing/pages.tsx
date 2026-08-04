@@ -58,7 +58,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
         // amount of accurate copy after it buys the credibility back.
         title: "Rustbot: a hosted Rust+ and Discord bot, free during beta",
         description:
-            "Free while it is in beta: a hosted Rust+ bot with a live dashboard, around 40 commands in team chat, and a Discord bridge. Join the Discord for an invite code.",
+            "Free while it is in beta: a hosted Rust+ bot with a live dashboard, around 30 commands in team chat, and a Discord bridge. Join the Discord for an invite code.",
         kind: "landing",
     },
 
@@ -314,7 +314,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
                 items: [
                     "Your teammates, live, with who is offline and for how long.",
                     "Monuments, labelled, and the grid under everything.",
-                    "Ore node heat, water wells and god rocks, each its own toggle.",
+                    "A link straight to this wipe's page on RustMaps, for ore and loot.",
                     "Tracked players and your map groups, with who is online right now.",
                 ],
             },

@@ -1026,6 +1026,30 @@ class BotManager {
 		});
 	}
 
+	// The rustmaps.com page for this server's current map, for the dashboard's
+	// link-out button. Costs nothing at rustmaps.com: the mapid is read out of
+	// BattleMetrics' own payload and cached per wipe (memory, then disk), which
+	// is the same resolution the overlays used to ride on. Null = BM has no
+	// listing for this server, or its listing describes a different world.
+	getRustmapsUrl(botId) {
+		const bot = this.runningServers[botId];
+		if (!bot) return Promise.resolve(null);
+		const wipeVersion = mapVersionOf(bot.serverInfo);
+		if (!wipeVersion) return Promise.resolve(null);
+		const info = bot.serverInfo || {};
+		return this.rustmapsOverlays.getMapUrl({
+			wipeVersion,
+			expected: { seed: info.seed, size: info.mapSize },
+			fetchServerDetail: async () => {
+				const tracker = bot.playerTracker;
+				if (!tracker) return null;
+				if (!tracker.bmServerId) await tracker.resolveServer();
+				if (!tracker.bmServerId) return null;
+				return tracker.bmGet(`/v1/servers/${tracker.bmServerId}`);
+			},
+		});
+	}
+
 	// Water wells + god rocks for the live map, in Rust+ world coordinates.
 	// Neither Rust+ getMap nor BattleMetrics carries their POSITIONS (verified
 	// 2026-07-30: getMap omits them entirely, BM knows only names and counts), so

@@ -281,6 +281,32 @@ module.exports = function (botManager) {
 		}
 	});
 
+	// The rustmaps.com link for this server's current map (the dashboard's
+	// link-out button). Same caching contract as the two above — ETag is the wipe
+	// fingerprint, so a page refresh costs nothing and a wipe busts it — but this
+	// one makes no request to rustmaps.com at all: the mapid comes out of the BM
+	// payload. 404 = BM has no listing for this server, or its listing describes a
+	// different world on the same IP, which the client renders as "no button".
+	router.get("/rustmapsUrl", async (req, res) => {
+		const { botId } = req.query;
+		if (!botId) return failNoStore(res, 400, "botId required");
+		try {
+			const version = botManager.getMapVersion(botId);
+			const etag = version ? `"rustmapsurl:${version}"` : null;
+			if (etag && req.headers["if-none-match"] === etag) {
+				return cacheable(res, etag).status(304).end();
+			}
+			const url = await botManager.getRustmapsUrl(botId);
+			if (!url) {
+				return failNoStore(res, 404, "rustmaps link not available", botManager, botId);
+			}
+			if (etag) cacheable(res, etag);
+			res.json({ url });
+		} catch (err) {
+			failNoStore(res, 500, "couldnt resolve the rustmaps link", botManager, botId);
+		}
+	});
+
 	// One vendy's sell orders for the map panel — on-demand read of the marker
 	// the feed already holds (sellOrders stay out of the 2s snapshot). 404 =
 	// unknown marker id, a real answer: server restarts re-key entity ids.

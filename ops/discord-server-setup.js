@@ -738,8 +738,8 @@ function commandDocBlocks(channelIds) {
 				"Every running server has a live map page. Click the server's name on the " +
 					"dashboard to open it; it updates itself every couple of seconds.",
 				"",
-				"- **Live map:** teammates with grid positions, monuments, and the RustMaps " +
-					"ore, well and rock overlays on the real server map.",
+				"- **Live map:** teammates with grid positions and labelled monuments on " +
+					"the real server map, plus a button through to this wipe on RustMaps.",
 				"- **Tracked panel:** every track group and tracked player in one place, with an " +
 					"ALL / ONLINE filter. Group cards show who is on, offline entries show when " +
 					"they were last seen.",

@@ -2902,6 +2902,21 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   color: var(--text-primary);
 }
 
+/* The RustMaps link-out. An <a> rather than a <button>, so it needs the two
+   things the button got for free: no underline, and the same box model (an
+   inline anchor ignores the chip's vertical padding and sits a pixel or two off
+   the row). Replaces the ore/well/rock layers we used to draw ourselves. */
+.live-chip-link {
+  display: inline-block;
+  text-decoration: none;
+  line-height: normal;
+}
+
+.live-chip-link:hover {
+  border-color: #5c5955;
+  color: var(--text-primary);
+}
+
 /* Group placement mode: crosshair everywhere, markers click-through so the
    placement click always reaches the map. */
 .live-map-viewport.placing,

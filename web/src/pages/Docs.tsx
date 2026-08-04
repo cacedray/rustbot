@@ -245,8 +245,8 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
           <ul className="docs-alerts">
             <li>
               <strong>Live map</strong>: teammates with their grid positions
-              on the real server map, monuments, and optional overlays for ore
-              nodes, water wells and god rocks.
+              on the real server map, plus labelled monuments. A button under
+              the map opens this wipe on RustMaps, for ore and loot.
             </li>
             <li>
               <strong>Tracked panel</strong>: every track group and tracked
