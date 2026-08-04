@@ -359,33 +359,11 @@ const Landing: React.FC = () => {
                 </div>
             </section>
 
-            {/* Access, as its own section. It used to be a pricing pitch ("no
-                card, no trial clock, no feature held back behind an upgrade
-                button") answering the stranger's "is this actually free". There
-                is no stranger to answer any more: Rustbot is invite only and is
-                not being offered publicly, so this states the position once and
-                stops. The closing "Get started" CTA that followed it is gone for
-                the same reason. */}
-            <section className="lp-section" id="access">
-                <div className="lp-wrap">
-                    <div className="lp-head">
-                        <h2>Invite only.</h2>
-                        <p>There is no public sign-up.</p>
-                    </div>
-                    <div className="lp-pricing">
-                        <p>
-                            Rustbot runs for a small group of people who were invited to it
-                            directly. Accounts are not open, and this page is here to describe
-                            what the bot does rather than to sell it.
-                        </p>
-                        <p>
-                            If you already have an account, log in. If you do not, there is
-                            nothing to sign up for.
-                        </p>
-                    </div>
-                </div>
-            </section>
-
+            {/* Nothing between the setup steps and the footer. There was a
+                pricing section here, then briefly an "Invite only." section that
+                replaced it. Both are gone: the page describes what the bot does
+                and ends. Access is not a subject the landing page needs to raise,
+                because it is not asking anyone for anything. */}
             <PublicFoot />
         </div>
     );

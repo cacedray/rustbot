@@ -604,61 +604,9 @@
   color: var(--text-primary);
 }
 
-/* ---------- Closing CTA ----------
-   No pricing table: the service is invite-only right now, and saying so
-   plainly is both true and a better hook than a fake tier grid. */
-
-.lp-cta {
-  padding-block: clamp(64px, 9vw, 112px);
-  background: var(--bg-header);
-  border-bottom: 1px solid var(--border);
-  text-align: center;
-}
-
-.lp-cta-inner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-}
-
-.lp-cta h2 {
-  font-size: clamp(30px, 4.4vw, 46px);
-  font-weight: 800;
-  line-height: 1.06;
-  max-width: 16ch;
-}
-
-.lp-cta p {
-  font-size: clamp(14px, 1.5vw, 16px);
-  line-height: 1.65;
-  color: var(--text-secondary);
-  max-width: 54ch;
-  text-wrap: pretty;
-}
-
-.lp-cta-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  padding-top: 10px;
-}
-
-.lp-cta-meta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px 14px;
-  padding-top: 14px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.lp-cta-meta i { color: var(--border-strong); font-style: normal; }
+/* The closing-CTA styles (.lp-cta and its four children) were deleted on
+   2026-08-04 along with every call to action on the site. Nothing renders them
+   any more: the public pages describe the bot and end at the footer. */
 
 /* ---------- Footer ----------
    The Facepunch line is not decoration: RUST is Facepunch's trademark
@@ -953,34 +901,15 @@
   .mk-head h1 { max-width: none; }
 }
 
-/* The hosted/free claim under the hero lead, and the pricing block. Both are
-   answers to the question a stranger actually arrives with, so they read a
-   step louder than the surrounding copy. */
+/* The hosted claim under the hero lead. Reads a step louder than the copy
+   around it.
+
+   .lp-pricing lived here too and is deleted with the section it styled
+   (2026-08-04): the landing page no longer has a pricing or an access block. */
 .lp-claim {
   color: var(--text-primary);
   font-weight: 500;
 }
-
-.lp-pricing {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  max-width: 62ch;
-  padding: clamp(18px, 2.4vw, 26px);
-  border: 1px solid var(--border);
-  border-left: 2px solid var(--accent);
-  background: var(--bg-panel);
-}
-
-.lp-pricing p {
-  margin: 0;
-  font-size: var(--fs-md);
-  line-height: 1.7;
-  color: var(--text-secondary);
-  text-wrap: pretty;
-}
-
-.lp-pricing p:first-child { color: var(--text-primary); }
 
 /* The community-Discord link in the public bar: mark plus word, blurple, no
    box. Matches the signed-in header's treatment (App.css .hdr-link.discord) so
