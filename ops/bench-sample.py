@@ -40,8 +40,12 @@ SLICE = f"{CG}/system.slice"
 # Containers we are actually sizing, by compose stack. Everything else on the box
 # (home-system, twitch-atlas, cloudflared) is logged as scope "other" so its CPU
 # can be subtracted from the host totals rather than silently inflating them.
-PROD = {"mongodb", "rustplusbackend", "rustplusapp", "rustplusweb", "bmgateway"}
-TEST = {"test-mongodb", "test-backend", "test-app", "test-web", "test-bmgateway"}
+# Both stacks share the home server since 2026-08-04, so scoping them apart here
+# is what stops dev's idle containers being averaged into prod's sizing numbers.
+PROD = {"mongodb", "rustplusbackend", "rustplusapp", "rustplusweb", "bmgateway",
+        "rustplusmgr", "rustpluscommunity"}
+DEV = {"dev-mongodb", "dev-rustplusbackend", "dev-rustplusapp", "dev-rustplusweb",
+       "dev-bmgateway", "dev-rustplusmgr", "dev-rustpluscommunity"}
 
 C_COLS = ["ts", "epoch", "scope", "name", "cpu_cores", "cpu_user_cores",
           "cpu_sys_cores", "throttled_pct", "mem_ws_mb", "mem_anon_mb",
@@ -175,7 +179,7 @@ def sample_containers(now, ts, cts, prev, interval, wr):
         limit = read(f"{scope}/memory.max", "max").strip()
         wr("containers", [
             ts, f"{now:.0f}",
-            "prod" if name in PROD else "test" if name in TEST else "other",
+            "prod" if name in PROD else "dev" if name in DEV else "other",
             name,
             f"{rate('cpu', 1e6):.4f}", f"{rate('u', 1e6):.4f}",
             f"{rate('s', 1e6):.4f}",

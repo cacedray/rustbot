@@ -59,30 +59,35 @@ try:
 except ImportError:                                     # pragma: no cover
     sys.exit("paramiko is required:  pip install paramiko")
 
-# A stack is a MACHINE plus what to dump on it. The host belongs here and not in
-# an environment default: container names and directories are identical on both
-# boxes, so the target is the only thing that distinguishes them, and leaving it
-# outside is what let `--stack prod` dump dev.
+# A stack is a MACHINE plus what to dump on it.
+#
+# ⚠ BOTH STACKS LIVE ON THE HOME SERVER since 2026-08-04 (the netcup VPS was shut
+# down and prod moved back). The host used to be the thing that told them apart —
+# that is gone, so `container`, `dir` and `project` are now load-bearing, and the
+# compose-project check below is what actually stops `--stack prod` dumping dev.
+# Do not "simplify" any of those three back into a shared default.
 #
 # The `test` stack is gone — its containers and network were removed 2026-07-28.
 # An entry for a stack that does not exist is not harmless: it would dump nothing
 # and still produce a plausibly-named archive.
 STACKS = {
     "prod": {
-        "host": "203.0.113.20",          # the netcup VPS — THIS is production
-        "port": 22,
-        "user": "rustbot",
-        "key": "~/.ssh/rustbot-cloud",
-        "container": "mongodb",
-        "dir": "/opt/stack/rustplus-mono",
-    },
-    "dev": {
-        "host": "home",                    # the old prod box, demoted 2026-07-28
+        "host": "home",
         "port": 22,
         "user": "rustbot",
         "key": "~/.ssh/homeserver",
-        "container": "mongodb",
+        "container": "mongodb",            # prod keeps the canonical names
+        "dir": "/opt/stack/rustplus-prod",
+        "project": "rustplus-prod",
+    },
+    "dev": {
+        "host": "home",
+        "port": 22,
+        "user": "rustbot",
+        "key": "~/.ssh/homeserver",
+        "container": "dev-mongodb",        # dev moved aside to dev-* (see the compose file)
         "dir": "/opt/stack/rustplus-mono",
+        "project": "rustplus-mono",
     },
 }
 
@@ -129,6 +134,7 @@ def main() -> int:
 
     stack = STACKS[args.stack]
     container, stack_dir = stack["container"], stack["dir"]
+    project = stack["project"]
 
     host = os.environ.get("RUSTBOT_SSH_HOST", stack["host"])
     port = int(os.environ.get("RUSTBOT_SSH_PORT", stack["port"]))
@@ -174,6 +180,18 @@ def main() -> int:
         raise SystemExit(
             f"no container named '{container}' on {host} — this is not the "
             f"'{args.stack}' stack. Refusing to write an archive that would claim it is.")
+
+    # And that the container belongs to the compose project we think it does.
+    # Since both stacks share a host, the name is the ONLY separation left, and a
+    # name is exactly the thing a hurried compose edit can move between projects.
+    # A mislabelled archive is worse than no archive: it is trusted at restore time.
+    found = run(f"docker inspect -f '{{{{index .Config.Labels "
+                f"\"com.docker.compose.project\"}}}}' {container}", check=False)
+    if found != project:
+        raise SystemExit(
+            f"container '{container}' belongs to compose project '{found}', not "
+            f"'{project}'. Both stacks run on this box now, so that mismatch means "
+            f"the '{args.stack}' archive would hold the other stack's database.")
 
     run(f"rm -rf {work} && mkdir -p {work}/mongo {work}/env")
 
@@ -229,11 +247,15 @@ def main() -> int:
     # first time anyone pointed this script at the machine it was written for.
     # Falls back to the image tags, which is the equivalent answer for a
     # pull-based deploy.
+    # Both stacks share a host, so an unfiltered `docker ps` would record the
+    # OTHER stack's images beside this one's and leave the archive unable to say
+    # which version it is a backup of. Scope everything to the compose project.
+    only = f"--filter label=com.docker.compose.project={project}"
     run(f"cd {stack_dir} && git rev-parse HEAD > {work}/deployed-commit.txt 2>/dev/null && "
         f"git status --porcelain >> {work}/deployed-commit.txt "
-        f"|| docker ps --format '{{{{.Image}}}}' | sort -u > {work}/deployed-commit.txt",
+        f"|| docker ps {only} --format '{{{{.Image}}}}' | sort -u > {work}/deployed-commit.txt",
         check=False)
-    run(f"docker ps --format '{{{{.Names}}}}\t{{{{.Image}}}}\t{{{{.Status}}}}' "
+    run(f"docker ps {only} --format '{{{{.Names}}}}\t{{{{.Image}}}}\t{{{{.Status}}}}' "
         f"> {work}/containers.txt")
     # --- 3b. provenance ------------------------------------------------------
     # So an archive can always answer "which machine did this come from" on its
@@ -247,6 +269,7 @@ def main() -> int:
         "remote_hostname": remote_host,
         "container": container,
         "stack_dir": stack_dir,
+        "compose_project": project,
         "taken_utc": stamp,
         "forced_host_override": host != stack["host"],
     }

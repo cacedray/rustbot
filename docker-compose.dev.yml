@@ -1,20 +1,32 @@
 # DEV stack — the home server. Builds from source.
 #
 # There are exactly two environments and these are their names:
-#   dev   = the home server, this file
-#   prod  = the cloud VPS,   docker-compose.prod.yml
+#   dev   = this file
+#   prod  = docker-compose.prod.yml
 # Nothing else. The old `test` stack was deleted 2026-07-28.
 #
 # This file was called docker-compose.prod.yml until 2026-07-29, when the home
 # box had already been the dev environment for a day and the name was actively
 # lying about which machine it ran on.
 #
+# ⚠ BOTH STACKS NOW RUN ON THE HOME SERVER (2026-08-04). The cloud VPS was shut
+# down and prod came back here, so dev no longer has the box to itself. Docker
+# container names are global to a host and host ports are exclusive, so dev is
+# the one that moved aside — prod keeps the canonical names and 5173/8080 and
+# runs docker-compose.prod.yml verbatim, which is what keeps a tagged release
+# and its rollback working exactly as intended.
+#
+# Everything dev owns is therefore prefixed `dev-`, on ports 5174 / 8081. This
+# is the same shape the retired `test` stack used. What that buys: `docker ps`
+# tells the two apart at a glance, and no command aimed at one can land on the
+# other.
+#
 # Builds all three apps from source in this repo and wires them together on the
 # default compose network by container name:
-#   web (nginx) ──/api,/ws──▶ rustplusbackend:8080
-#   rustplusbackend ──REST/WS──▶ rustplusapp:2266 / ws://rustplusapp:7090/ws
-#   rustplusapp ──login──▶ rustplusbackend:8080
-#   rustplusbackend ──▶ mongodb:27017
+#   web (nginx) ──/api,/ws──▶ dev-rustplusbackend:8080
+#   dev-rustplusbackend ──REST/WS──▶ dev-rustplusapp:2266 / ws://dev-rustplusapp:7090/ws
+#   dev-rustplusapp ──login──▶ dev-rustplusbackend:8080
+#   dev-rustplusbackend ──▶ dev-mongodb:27017
 #
 # Container names are fixed (not derived from the project name) so the wiring
 # above keeps resolving regardless of where this file is checked out.
@@ -61,7 +73,7 @@ services:
     # the bump as its own change with a backup taken first. Dev was 7.0.35 on
     # 2026-08-01; prod was not checked.
     image: mongo:7
-    container_name: mongodb
+    container_name: dev-mongodb
     restart: always
     logging: *default-logging
     volumes:
@@ -98,7 +110,7 @@ services:
     build:
       context: ./java-backend
       dockerfile: dockerfile
-    container_name: rustplusbackend
+    container_name: dev-rustplusbackend
     restart: always
     logging: *default-logging
     # Memory/pids ceilings (audit: no limits meant one leaking container let the
@@ -118,15 +130,15 @@ services:
       # so a leaked backend credential cannot read admin or drop other databases.
       # Passwords are hex by convention: they ride inside this URI, where +, /
       # and = would each need percent-encoding.
-      MONGODB_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongodb:27017/rustplusbot?authSource=rustplusbot
+      MONGODB_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@dev-mongodb:27017/rustplusbot?authSource=rustplusbot
       MONGODB_DATABASE: rustplusbot
-      BOT_REST_URL: http://rustplusapp:2266
-      BOT_WS_URL: ws://rustplusapp:7090/ws
+      BOT_REST_URL: http://dev-rustplusapp:2266
+      BOT_WS_URL: ws://dev-rustplusapp:7090/ws
       # Shared secret for node-bot's control surface. The `:?` makes compose stop
       # with this message instead of starting a backend that cannot drive any bot.
       BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
       # /admin/bm proxies the gateway's stats/ban ledger into the admin panel.
-      BM_GATEWAY_URL: http://bmgateway:3000
+      BM_GATEWAY_URL: http://dev-bmgateway:3000
       BM_GATEWAY_KEY: ${BM_GATEWAY_KEY:?set BM_GATEWAY_KEY in .env - openssl rand -base64 32}
       JWT_SECRET: ${JWT_SECRET}
       REGISTER_SECRET: ${REGISTER_SECRET}
@@ -173,13 +185,13 @@ services:
       # /api proxy (and the Cloudflare tunnel in front of it). Publishing on
       # 0.0.0.0 exposed the API to the LAN, bypassing the edge entirely — the
       # 127.0.0.1 bind keeps on-box diagnostics (curl :8080) working.
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8080"
 
   app:
     build:
       context: ./node-bot
       dockerfile: dockerfile
-    container_name: rustplusapp
+    container_name: dev-rustplusapp
     restart: always
     logging: *default-logging
     # Node-bot is the process with known memory growth — bound it so a leak
@@ -197,7 +209,7 @@ services:
       retries: 3
       start_period: 20s
     environment:
-      BACKEND_URL: http://rustplusbackend:8080
+      BACKEND_URL: http://dev-rustplusbackend:8080
       APPLICATION_PORT: "2266"
       STATUS_SOCKET_PORT: "7090"
       # Must match the backend's value — node-bot refuses to listen without it.
@@ -207,10 +219,10 @@ services:
       # Discord runs in its own container now. This process only PUSHES to it
       # (mirrored team chat, the 60s status panel) — see discord/bridgeClient.js.
       # Unset = game-only, exactly like the old missing-DISCORD_TOKEN path.
-      DISCORD_BRIDGE_URL: http://rustplusmgr:2277
+      DISCORD_BRIDGE_URL: http://dev-rustplusmgr:2277
       # All BattleMetrics traffic goes through the gateway — node-bot no longer
       # holds the BM token or talks to api.battlemetrics.com itself.
-      BM_GATEWAY_URL: http://bmgateway:3000
+      BM_GATEWAY_URL: http://dev-bmgateway:3000
       BM_GATEWAY_KEY: ${BM_GATEWAY_KEY:?set BM_GATEWAY_KEY in .env - openssl rand -base64 32}
       # !translate. Unset = the command replies "isn't set up" instead of erroring.
       DEEPL_API_KEY: ${DEEPL_API_KEY:-}
@@ -230,13 +242,13 @@ services:
       - backend
       - bmgateway
     # Ports 2266 (REST) and 7090 (status WS) are internal — reached by the
-    # backend over the compose network as rustplusapp.
+    # backend over the compose network as dev-rustplusapp.
 
   bmgateway:
     build:
       context: ./bm-gateway
       dockerfile: dockerfile
-    container_name: bmgateway
+    container_name: dev-bmgateway
     restart: always
     logging: *default-logging
     # 512m for the same reason as the cloud stack: at 256m V8's own heap ceiling
@@ -285,7 +297,7 @@ services:
       args:
         VITE_EXT_STORE_URL: ${VITE_EXT_STORE_URL:-}
         VITE_EXT_ID: ${VITE_EXT_ID:-}
-    container_name: rustplusweb
+    container_name: dev-rustplusweb
     restart: always
     logging: *default-logging
     mem_limit: 128m
@@ -299,7 +311,7 @@ services:
       start_period: 10s
     environment:
       # nginx.conf.template renders /api and /ws proxies against this host.
-      BACKEND_HOST: rustplusbackend
+      BACKEND_HOST: dev-rustplusbackend
     volumes:
       # nginx mirrors access/error logs here for the admin console viewer;
       # the backend mounts the same volume read-only and tails it.
@@ -307,7 +319,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "5173:5173"
+      - "5174:5173"
 
   # The Discord gateway, split out of node-bot 2026-07-29.
   #
@@ -324,7 +336,7 @@ services:
     build:
       context: ./node-bot
       dockerfile: dockerfile
-    container_name: rustplusmgr
+    container_name: dev-rustplusmgr
     command: ["node", "./discord/index.js"]
     restart: unless-stopped
     logging: *default-logging
@@ -343,7 +355,7 @@ services:
       DISCORD_TOKEN: ${DISCORD_TOKEN}
       # Reaches the connector's control surface for everything it needs to know;
       # it holds no bot state of its own.
-      BOT_REST_URL: http://rustplusapp:2266
+      BOT_REST_URL: http://dev-rustplusapp:2266
       BOT_CONTROL_KEY: ${BOT_CONTROL_KEY:?set BOT_CONTROL_KEY in .env - openssl rand -base64 32}
       DISCORD_BRIDGE_PORT: "2277"
     depends_on:
@@ -366,7 +378,7 @@ services:
     build:
       context: ./node-bot
       dockerfile: dockerfile
-    container_name: rustpluscommunity
+    container_name: dev-rustpluscommunity
     command: ["node", "./discord/community/index.js"]
     restart: unless-stopped
     logging: *default-logging
@@ -388,7 +400,7 @@ services:
       COMMUNITY_GUILD_ID: ${COMMUNITY_GUILD_ID:-}
       COMMUNITY_PORT: "2278"
       # Mints invite codes and reads /system/health as the service account.
-      BACKEND_URL: http://rustplusbackend:8080
+      BACKEND_URL: http://dev-rustplusbackend:8080
       BACKEND_USERNAME: server
       BACKEND_PASSWORD: ${BACKEND_PASSWORD}
       # Origin baked into the invite links it DMs. Must be reachable from the
