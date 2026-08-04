@@ -18,14 +18,12 @@ import {
   fetchRustmapsUrl,
   getMapMeta,
 } from "../services/dashboardService";
-import LiveMap, { MapMarkerItem, MarkerLayerSpec } from "../components/dashboard/LiveMap";
+import LiveMap, { MarkerLayerSpec } from "../components/dashboard/LiveMap";
 import TeamRoster from "../components/dashboard/TeamRoster";
-import EventStatus from "../components/dashboard/EventStatus";
 import SmartSwitches from "../components/dashboard/SmartSwitches";
 import TcUpkeep from "../components/dashboard/TcUpkeep";
 import TrackedTeams from "../components/dashboard/TrackedTeams";
 import CommandLog from "../components/dashboard/CommandLog";
-import VendyPanel from "../components/dashboard/VendyPanel";
 import GroupPanel from "../components/dashboard/GroupPanel";
 import {
   isHiddenMonument,
@@ -35,7 +33,6 @@ import {
 } from "../utils/monumentNames";
 import {
   duskNote,
-  fmtDuration,
   fmtGameClock,
   gameHourNow,
   positionLabel,
@@ -45,19 +42,14 @@ import {
 // dashboard-design/design_handoff_rustbot_dashboard) — and the page the whole
 // app's look now comes from: the shared top bar (server identity / pop / socket
 // pill) and panel shell live in App.css, the lv-* classes here are only what
-// this page alone has. EVENTS + TEAM + TRACKED TEAMS top row, MAP + tools rail,
-// COMMAND LOG; snapshots ride the /ws dashboard envelope.
+// this page alone has. TEAM + TRACKED TEAMS top row, MAP + tools rail, COMMAND
+// LOG; snapshots ride the /ws dashboard envelope.
 
 const MAP_RETRY_MS = 5000;
 const STALE_AFTER_MS = 10000;
 // Grace before "the game server told us nothing" is treated as a fault rather
 // than a bot that has only just connected (getInfo retries for ~2 min).
 const SERVER_SILENT_AFTER_MS = 45000;
-// How long a heli crash site stays on the map after the kill. Long enough to
-// walk there and clear it; the crates are gone well before it lapses.
-const CRASH_SHOWN_MS = 10 * 60 * 1000;
-// Matches MarkerFeed.HELI_CRATE_BURN_MS — the same fire the bot announces.
-const HELI_BURN_MS = 5 * 60 * 1000;
 // Ceiling on how far a player can actually travel, in world units per second.
 // Nothing in Rust outruns a helicopter (~40); 60 leaves room for a late push
 // without ever mistaking a respawn — which lands hundreds of metres away at
@@ -72,32 +64,12 @@ interface TeamSample {
   at: number;
 }
 
-// The one panel slot top-left over the map: sell orders for one clicked vendy
-// (ids.length 1) or a whole clicked stack, or a clicked group's member editor.
-type MapPanel = { kind: "vendy"; ids: number[] } | { kind: "group"; name: string } | null;
-
-/**
- * Rust+ stopped sending vending-machine and event map markers (rust_reboot/main
- * #159958), measured empty against a live server on 2026-08-04. The panels and
- * layers that read them would render "waiting for the marker poll…" forever, so
- * they are hidden rather than shown empty.
- *
- * Everything behind this flag is LEFT INTACT: the layer builders still run, the
- * snapshot still carries the fields, and the components are still imported.
- * Flipping this to false brings the Events panel, the Shops and Events chips and
- * both map layers back exactly as they were. The in-game half of the same shelf
- * is node-bot/rustplus/shelvedCommands.js; the two move together.
- *
- * Typed `boolean` on purpose: as a `true` literal, TypeScript narrows the other
- * branch away and stops type-checking the code we intend to restore.
- */
-const MARKERS_SHELVED: boolean = true;
+// The one panel slot top-left over the map: a clicked group's member editor.
+type MapPanel = { kind: "group"; name: string } | null;
 
 interface LayerPrefs {
   grid: boolean;
   monuments: boolean;
-  vendys: boolean;
-  events: boolean;
 }
 
 const loadLayerPrefs = (): LayerPrefs => {
@@ -106,16 +78,9 @@ const loadLayerPrefs = (): LayerPrefs => {
     return {
       grid: parsed.grid !== false,
       monuments: parsed.monuments !== false,
-      vendys: parsed.vendys === true,
-      events: parsed.events !== false,
     };
   } catch {
-    return {
-      grid: true,
-      monuments: true,
-      vendys: false,
-      events: true,
-    };
+    return { grid: true, monuments: true };
   }
 };
 
@@ -198,8 +163,8 @@ const ServerDashboard = () => {
   //
   // The two retry loops below are unconditional 5s timers keyed only on "do I
   // have the thing yet". Nothing in them ever asked whether an answer was
-  // POSSIBLE, so a stopped bot left the page requesting mapMeta + mapImage +
-  // rustmapsLayer every 5 seconds for as long as the tab stayed open — forever,
+  // POSSIBLE, so a stopped bot left the page requesting mapMeta + mapImage
+  // every 5 seconds for as long as the tab stayed open — forever,
   // since a stopped bot never starts itself. Each attempt also wrote a WARN in
   // BOTH the backend and node-bot (the reason is `blocking`), so one idle
   // browser tab produced a steady ~24 warn lines a minute across two services.
@@ -287,7 +252,6 @@ const ServerDashboard = () => {
     };
   }, [botId, token, mapFetchable, meta, pushedMapVersion, rustmapsUrl]);
 
-
   // Drop the link on wipe (new map, new rustmaps id) so it re-resolves.
   useEffect(() => {
     setRustmapsUrl(null);
@@ -336,26 +300,10 @@ const ServerDashboard = () => {
           ),
       });
     }
-    // The water-well and god-rock layers stood here until 2026-08-04. Their
-    // only possible source was the RustMaps v4 API, and this stack no longer
-    // talks to rustmaps.com at all; the map links out to them instead. LiveMap
-    // still understands the "well" and "rock" marker kinds.
     if (snapshot) {
       const mapSize = snapshot.server?.mapSize ?? null;
       const at = (p: { x: number; y: number }) =>
         mapSize ? ` (${positionLabel(p.x, p.y, mapSize)})` : "";
-      list.push({
-        id: "vendys",
-        visible: layerPrefs.vendys && !MARKERS_SHELVED,
-        cluster: true,
-        items: snapshot.vendys.map((v) => ({
-          id: String(v.id),
-          world: { x: v.x, y: v.y },
-          kind: "vendy",
-          title: `${v.name ?? "Vending machine"}${v.outOfStock ? " (out of stock)" : ""}`,
-          onClick: () => setMapPanel({ kind: "vendy", ids: [v.id] }),
-        })),
-      });
       // Map groups: always drawn (user-created, few) — the label IS the grid
       // name, the tooltip carries the member summary.
       list.push({
@@ -371,51 +319,6 @@ const ServerDashboard = () => {
             : "empty group",
           onClick: () => setMapPanel({ kind: "group", name: g.name }),
         })),
-      });
-      const events: MapMarkerItem[] = [];
-      if (snapshot.events?.heli.active) {
-        events.push({
-          id: "heli",
-          world: snapshot.events.heli.active,
-          kind: "event-heli",
-          label: "HELI",
-          title: `Patrol Helicopter${at(snapshot.events.heli.active)}`,
-        });
-      }
-      // Crash site of a downed heli: Rust removes the marker the moment it
-      // dies, so the wreck is only findable if we hold the spot ourselves.
-      // Ages out CRASH_SHOWN_MS after the kill — by then the crates are long
-      // looted or despawned.
-      // snapshot.now, not the `now` further down: this memo runs above that
-      // declaration, and every push carries its own clock anyway.
-      const crash = snapshot.events?.heli.crash ?? null;
-      if (crash && snapshot.now - crash.at < CRASH_SHOWN_MS) {
-        const since = snapshot.now - crash.at;
-        events.push({
-          id: "crash",
-          world: { x: crash.x, y: crash.y },
-          kind: "event-crash",
-          label: "CRASH",
-          title:
-            `Heli went down${at(crash)} · ${fmtDuration(since)} ago, ` +
-            (since < HELI_BURN_MS
-              ? `crates still burning (${fmtDuration(HELI_BURN_MS - since)} left)`
-              : "crates lootable"),
-        });
-      }
-      if (snapshot.events?.cargo.active) {
-        events.push({
-          id: "cargo",
-          world: snapshot.events.cargo.active,
-          kind: "event-cargo",
-          label: "CARGO",
-          title: `Cargo Ship${at(snapshot.events.cargo.active)}`,
-        });
-      }
-      list.push({
-        id: "events",
-        visible: layerPrefs.events && !MARKERS_SHELVED,
-        items: events,
       });
       if (snapshot.team) {
         const prev = prevTeamRef.current;
@@ -618,16 +521,7 @@ const ServerDashboard = () => {
       />
 
       <main className="page-main wide">
-        <div className={`lv-row-top${MARKERS_SHELVED ? " no-events" : ""}`}>
-          {!MARKERS_SHELVED && (
-            <section className="panel">
-              <div className="panel-head">
-                <span className="panel-title">Events</span>
-              </div>
-              <EventStatus events={snapshot?.events ?? null} mapSize={mapSize} now={now} />
-            </section>
-          )}
-
+        <div className="lv-row-top no-events">
           <section className="panel">
             <div className="panel-head">
               <span className="panel-title">Team</span>
@@ -666,21 +560,7 @@ const ServerDashboard = () => {
                 dimmed={push?.error === "bot-offline"}
                 placing={placing}
                 onMapClick={placing ? placeGroup : undefined}
-                onClusterClick={(items) =>
-                  setMapPanel({ kind: "vendy", ids: items.map((i) => Number(i.id)) })
-                }
               />
-              {mapPanel?.kind === "vendy" && (
-                <VendyPanel
-                  botId={botId}
-                  token={token}
-                  shops={mapPanel.ids.map((id) => {
-                    const v = snapshot?.vendys.find((x) => x.id === id);
-                    return { id, gridLabel: v && mapSize ? positionLabel(v.x, v.y, mapSize) : null };
-                  })}
-                  onClose={() => setMapPanel(null)}
-                />
-              )}
               {mapPanel?.kind === "group" && (
                 <GroupPanel
                   botId={botId}
@@ -693,8 +573,6 @@ const ServerDashboard = () => {
               <div className="live-layer-toggles">
                 {chip("grid", "Grid")}
                 {chip("monuments", "Monuments")}
-                {!MARKERS_SHELVED && chip("vendys", "Shops")}
-                {!MARKERS_SHELVED && chip("events", "Events")}
                 <button
                   type="button"
                   className="live-chip"

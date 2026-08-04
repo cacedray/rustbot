@@ -33,7 +33,7 @@ import static org.mockito.Mockito.*;
  * {@code save()}d the whole thing back. {@code RustPlusBot} has no
  * {@code @Version}, so that is a full replace with no optimistic locking — and
  * while a bot runs, the node is continuously writing trackedPlayers,
- * teamLastOnline, deviceGroups, watchedItems and wipeState to the same document.
+ * teamLastOnline, deviceGroups and wipeState to the same document.
  *
  * <p>So anything the node wrote between a user path's read and its save was
  * silently rolled back: a {@code !track} added seconds before a re-pair, a wipe

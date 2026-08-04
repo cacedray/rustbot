@@ -139,7 +139,6 @@ services:
       # added (through the panel, or here) without any of them gaining the power
       # to add more. Env-only: there is no API path to this authority.
       OWNER_USERS: Nils
-      DEV_ENDPOINTS: "false"
       # What an unset User.fcmListening means here. THE DEFAULT IS OFF, and this
       # file is the reason it is off — it used to default to prod's "on" and rely
       # on this box's .env to disarm it. Dev's Mongo holds a COPY of prod's real
@@ -215,10 +214,6 @@ services:
       BM_GATEWAY_KEY: ${BM_GATEWAY_KEY:?set BM_GATEWAY_KEY in .env - openssl rand -base64 32}
       # !translate. Unset = the command replies "isn't set up" instead of erroring.
       DEEPL_API_KEY: ${DEEPL_API_KEY:-}
-      # Feed event history (!heli/!cargo "last seen", armed loot timers) — on a
-      # volume so restarts/redeploys don't reset it. Removing the volume (or
-      # just the file) is the "start clean" debugging path.
-      FEED_STATE_FILE: /data/feedState.json
       # Facepunch keys push registrations by (Steam account, DeviceId), so the
       # LAST stack to link an account wins. THE DEFAULT IS THE DEV ID, not
       # prod's: it used to fall back to prod's historical value and rely on this
@@ -228,16 +223,9 @@ services:
       # listener switch does not cover this: linkRustPlus completes the
       # Facepunch push/register BEFORE it consults the flag.
       FCM_DEVICE_ID: ${FCM_DEVICE_ID:-rustplus-mono-dev}
-      # Water wells + god rocks on the live map (RustMaps v4 API). Unset = the
-      # layers are simply absent, never an error. Key-gated and rate limited per
-      # minute, unlike the open content CDN the heatmap overlays come from, which
-      # is why the result is cached on disk by map id: one call per map, ever.
-      RUSTMAPS_API_KEY: ${RUSTMAPS_API_KEY:-}
       # Kill switch for the MCS heartbeat ack (node-bot/fcm/mcsHeartbeat.js).
       # ON by default; set to 0 to fall back to reconnecting every ~28 min.
       FCM_MCS_ACK: ${FCM_MCS_ACK:-}
-    volumes:
-      - feed_state:/data
     depends_on:
       - backend
       - bmgateway
@@ -423,8 +411,6 @@ volumes:
   mongo_data:
     external: true
     name: stack_mongo_data
-  # node-bot's persisted MarkerFeed event history (see FEED_STATE_FILE above).
-  feed_state:
   # nginx's mirrored access/error logs, tailed by the backend for the admin
   # console viewer (size-capped by web/rotate-logs.sh inside the web container).
   web_logs:

@@ -115,13 +115,6 @@ public class RustPlusBot {
     // clears them itself on wipe (positions/names are per-map).
     @JsonIgnore
     HashMap<String, TrackedGroup> trackedGroups;
-    // Persisted !watch list (item id as string -> item name) so vending alerts
-    // survive node-bot restarts/redeploys — they were in-memory only and every
-    // deploy silently wiped them. The already-announced listing keys are NOT
-    // persisted; a reload re-seeds current listings silently.
-    @JsonIgnore
-    HashMap<String, String> watchedItems;
-
     public void addAllowedUser(String allowedUser) {
         if (allowedUser.equals(ownerId) || allowedUsers.contains(allowedUser)) return;
         this.allowedUsers.add(allowedUser);

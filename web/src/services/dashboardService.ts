@@ -48,67 +48,6 @@ export interface DashboardTeam {
   members: DashboardTeamMember[];
 }
 
-export interface EventTrack {
-  active: { x: number; y: number } | null;
-  lastSpawn: number | null;
-  lastGone: number | null;
-}
-
-// Where a shot-down heli fell. Rust drops its marker the instant it dies, so
-// this is the only record of the spot — null after a plain off-map despawn
-// (nothing crashed) and after a wipe.
-export interface CrashSite {
-  x: number;
-  y: number;
-  at: number;
-}
-
-export interface DashboardEvents {
-  heli: EventTrack & { crash: CrashSite | null };
-  cargo: EventTrack;
-  largeOil: { lastCalled: number | null };
-  smallOil: { lastCalled: number | null };
-  deepsea: { open: boolean; marker: { x: number; y: number } | null };
-}
-
-// Number of currently-active events, for the events panel-head meta.
-export const activeEventCount = (events: DashboardEvents | null): number =>
-  !events
-    ? 0
-    : [events.heli.active, events.cargo.active, events.deepsea.open].filter(Boolean).length;
-
-export interface DashboardVendy {
-  id: number;
-  x: number;
-  y: number;
-  name: string | null;
-  outOfStock: boolean;
-}
-
-// One sell order of a vending machine — fetched on demand when its map marker
-// is clicked (sellOrders are stripped from the 2s snapshot for payload size).
-// Names are resolved node-side from the item tables.
-export interface VendySellOrder {
-  itemId: number;
-  itemName: string;
-  quantity: number;
-  currencyId: number;
-  currencyName: string;
-  costPerItem: number;
-  amountInStock: number;
-  itemIsBlueprint: boolean;
-  currencyIsBlueprint: boolean;
-}
-
-export interface VendyDetail {
-  id: number;
-  x: number;
-  y: number;
-  name: string | null;
-  outOfStock: boolean;
-  sellOrders: VendySellOrder[];
-}
-
 export interface DashboardServerInfo {
   name: string | null;
   mapSize: number | null;
@@ -250,8 +189,6 @@ export interface DashboardSnapshot {
   server: DashboardServerInfo | null;
   mapVersion: string | null;
   team: DashboardTeam | null;
-  events: DashboardEvents | null;
-  vendys: DashboardVendy[];
   groups: DashboardGroup[];
   // Optional: a node-bot from before this field simply doesn't send it.
   trackedPlayers?: DashboardTrackedPlayer[];
@@ -286,27 +223,6 @@ export const getMapMeta = async (botId: string, token: TOKEN): Promise<MapMeta |
     return (await res.json()) as MapMeta | null;
   } catch (err) {
     console.error("GET mapMeta failed:", err);
-    return null;
-  }
-};
-
-// One vendy's sell orders. "gone" = 404: the marker id vanished (server
-// restart re-keys entity ids) — the panel shows "listing unavailable".
-export const getVendyDetail = async (
-  botId: string,
-  markerId: number,
-  token: TOKEN,
-): Promise<VendyDetail | "gone" | null> => {
-  try {
-    const res = await authedFetch(
-      `/bots/dashboard/vendyDetail?botId=${enc(botId)}&markerId=${markerId}`,
-      token,
-    );
-    if (res.status === 404) return "gone";
-    if (!res.ok) return null;
-    return (await res.json()) as VendyDetail;
-  } catch (err) {
-    console.error("GET vendyDetail failed:", err);
     return null;
   }
 };

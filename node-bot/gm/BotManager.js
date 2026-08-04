@@ -1,14 +1,11 @@
-const path = require("path");
 const RustPlusBot = require("../rustplus/RustPlusBot.js");
-const MarkerFeed = require("./MarkerFeed.js");
-const CameraHub = require("./CameraHub.js");
-const FeedStateStore = require("./feedStateStore.js");
+const MapFeed = require("./MapFeed.js");
 const {
 	buildDashboardSnapshot,
 	mapVersionOf,
 	mapMetaOf,
 } = require("./dashboardSnapshot.js");
-const { RustMapsOverlays, isKnownLayer } = require("./rustmapsOverlay.js");
+const { RustMapsLinks } = require("./rustmapsLink.js");
 const { deviceRows, groupCount } = require("./devicesSnapshot.js");
 const { connectionUptime } = require("../fcm/mcsHeartbeat.js");
 const { makeLog } = require("../util/log.js");
@@ -28,31 +25,24 @@ class BotManager {
 	// than installed.
 	fcmStartTokens = {};
 	discordConnections = {};
-	// serverKey (ip:port) -> shared MarkerFeed. One marker poll per GAME
-	// SERVER regardless of how many bots run on it.
-	markerFeeds = {};
-	// RustMaps CDN overlays (node-spawn heatmap etc.) for the live map. One
-	// BM call + one CDN GET per wipe, cached by rustmaps mapid (see
-	// rustmapsOverlay.js). Process-wide like mapImageCache.
-	// Overlays live on disk (the feed_state volume) keyed by rustmaps mapid, so
-	// a map costs ONE content-CDN download ever rather than one per process. The
-	// boot prune only clears maps that have since been wiped away.
-	rustmapsOverlays = new RustMapsOverlays({ log: makeLog("rustmaps") });
+	// serverKey (ip:port) -> shared MapFeed. One map fetch per GAME SERVER
+	// regardless of how many bots run on it.
+	mapFeeds = {};
+	// rustmaps.com link-out for the live map, resolved out of BattleMetrics'
+	// own payload and cached per wipe (see rustmapsLink.js). Process-wide like
+	// mapImageCache.
+	rustmapsLinks = new RustMapsLinks({ log: makeLog("rustmaps") });
 	// channelId -> traffic budget for the Discord bridge. Only ever keyed on a
 	// channel that resolves to a running bot, so it cannot be grown by a caller.
 	discordBudgets = {};
 	// channelId -> when we last told that channel it was going too fast.
 	discordThrottleNoticeAt = {};
-	// Rust+ camera sessions (PoC, /camtest — see gm/CameraHub.js). One per bot,
-	// because the protocol's cameraUnsubscribe carries no id and a connection can
-	// therefore hold only one subscription.
-	cameraHub = new CameraHub(this);
 
 	constructor() {}
 
 	// One-line health snapshot for the heartbeat in index.js.
 	//
-	// It counts live TRACKER POLLS and MARKER FEEDS independently of bots on purpose:
+	// It counts live TRACKER POLLS and MAP FEEDS independently of bots on purpose:
 	// those are the things that used to outlive the bot that owned them. If `trackers`
 	// ever exceeds `bots`, or `feeds` exceeds the number of distinct servers, something
 	// leaked a timer — and the heartbeat makes that visible in the log within 5 minutes
@@ -65,7 +55,7 @@ class BotManager {
 		const trackers = bots.filter(
 			(b) => b.playerTracker && b.playerTracker.interval,
 		).length;
-		const feeds = Object.values(this.markerFeeds).filter(
+		const feeds = Object.values(this.mapFeeds).filter(
 			(f) => f && f.interval,
 		).length;
 		const timers = bots.reduce(
@@ -89,32 +79,19 @@ class BotManager {
 		};
 	}
 
-	getMarkerFeed(serverKey) {
-		if (!this.markerFeeds[serverKey]) {
-			// Lazy singleton store: feed event history (!heli/!cargo answers,
-			// armed loot timers, in-flight events) survives restarts/redeploys.
-			// FEED_STATE_FILE points at the docker volume in compose; the local
-			// fallback keeps dev runs working with no env at all.
-			if (!this.feedStore) {
-				this.feedStore = new FeedStateStore(
-					process.env.FEED_STATE_FILE ||
-						path.join(__dirname, "..", "data", "feedState.json"),
-				);
-			}
-			this.markerFeeds[serverKey] = new MarkerFeed(serverKey, {
-				restore: this.feedStore.get(serverKey),
-				onEventState: (state) => this.feedStore.put(serverKey, state),
-			});
+	getMapFeed(serverKey) {
+		if (!this.mapFeeds[serverKey]) {
+			this.mapFeeds[serverKey] = new MapFeed(serverKey);
 		}
-		return this.markerFeeds[serverKey];
+		return this.mapFeeds[serverKey];
 	}
 
-	releaseMarkerFeed(bot) {
+	releaseMapFeed(bot) {
 		const key = `${bot.server}:${bot.port}`;
-		const feed = this.markerFeeds[key];
+		const feed = this.mapFeeds[key];
 		if (!feed) return;
 		feed.unsubscribe(bot);
-		if (feed.size === 0) delete this.markerFeeds[key];
+		if (feed.size === 0) delete this.mapFeeds[key];
 	}
 
 	setWss(wss) {
@@ -173,15 +150,6 @@ class BotManager {
 
 	saveTrackedPlayers(botId, trackedPlayers) {
 		this.rest.saveTrackedPlayers(botId, trackedPlayers);
-	}
-
-	// Persisted !watch list — same backend proxy contract.
-	getWatchedItems(botId) {
-		return this.rest.getWatchedItems(botId);
-	}
-
-	saveWatchedItems(botId, watchedItems) {
-		this.rest.saveWatchedItems(botId, watchedItems);
 	}
 
 	// Persisted map groups (dashboard "add group") — same backend proxy contract.
@@ -295,17 +263,6 @@ class BotManager {
 	// instead of zombie sessions that linger into the next container's start.
 	shutdown() {
 		log.info("shutting down: stopping all bots and FCM listeners");
-		// Drop any camera subscription first: while one is live the game server is
-		// streaming rays at 20Hz, and a redeploy should not leave that running.
-		if (this.cameraHub) void this.cameraHub.stop();
-		// A debounced feed-state write may still be pending — land it now, this
-		// is exactly the restart the persistence exists for.
-		if (this.feedStore) this.feedStore.flush();
-		// Same for the rustmaps refs: losing a debounced write here would cost a
-		// BattleMetrics call per server on the very next boot.
-		if (this.rustmapsOverlays && this.rustmapsOverlays.disk) {
-			this.rustmapsOverlays.disk.flushRefs();
-		}
 		for (const [botId, bot] of Object.entries(this.runningServers)) {
 			if (!bot) continue;
 			try {
@@ -445,11 +402,11 @@ class BotManager {
 					return acc;
 				}, {}),
 			).map((s) => ({ ...s, atCeiling: s.connections >= s.maxConnectionsPerIp })),
-			feeds: Object.entries(this.markerFeeds).map(([serverKey, feed]) => ({
+			feeds: Object.entries(this.mapFeeds).map(([serverKey, feed]) => ({
 				serverKey,
 				subscribers: feed.size,
 				delegateBotId: feed.delegateId,
-				initialized: feed.initialized,
+				hasMap: !!feed.map,
 			})),
 			fcmConnections: Object.keys(this.fcmConnections).length,
 			// Since the Discord split this.discord is the BRIDGE client, which
@@ -799,46 +756,6 @@ class BotManager {
 		return buildDashboardSnapshot(bot, Date.now());
 	}
 
-	// One vending machine's sell orders, on demand (map panel click). The
-	// snapshot strips sellOrders for payload size; this reads the same
-	// in-memory marker — still zero Rust+ traffic. Item/currency ids resolve
-	// to display names here so the web stays table-free. null = bot down or
-	// the marker id vanished (server restart re-keys entity ids).
-	getVendyDetail(botId, markerId) {
-		const bot = this.runningServers[botId];
-		const markers = bot && bot.feed && bot.feed.latestMarkers;
-		if (!markers) return null;
-		const m = markers.find(
-			(mk) => mk.type === 3 && String(mk.id) === String(markerId),
-		);
-		if (!m) return null;
-		const nameOf = (id) => {
-			try {
-				return bot.getItemNameById(id);
-			} catch (err) {
-				return "unknown"; // item table only exists after first connect
-			}
-		};
-		return {
-			id: m.id,
-			x: m.x,
-			y: m.y,
-			name: m.name || null,
-			outOfStock: !!m.outOfStock,
-			sellOrders: (m.sellOrders || []).map((o) => ({
-				itemId: o.itemId,
-				itemName: nameOf(o.itemId),
-				quantity: o.quantity,
-				currencyId: o.currencyId,
-				currencyName: nameOf(o.currencyId),
-				costPerItem: o.costPerItem,
-				amountInStock: o.amountInStock,
-				itemIsBlueprint: !!o.itemIsBlueprint,
-				currencyIsBlueprint: !!o.currencyIsBlueprint,
-			})),
-		};
-	}
-
 	// Web dashboard switch toggle (silent — no team-chat announcement).
 	async setDeviceValueFromWeb(botId, deviceId, value) {
 		const bot = this.runningServers[botId];
@@ -904,7 +821,7 @@ class BotManager {
 	}
 
 	// The feed key a bot's server uses (same construction as RustPlusBot and
-	// releaseMarkerFeed). A hibernating bot has no `feed` of its own, but the
+	// releaseMapFeed). A hibernating bot has no `feed` of its own, but the
 	// server's feed may still exist for another bot — and its retained geometry
 	// is what mapMeta reads.
 	feedKeyOf(bot) {
@@ -949,7 +866,7 @@ class BotManager {
 					"rate limiting, or a restart stampede; the pairing itself is accepted",
 			};
 		}
-		const feed = bot.feed || this.markerFeeds[this.feedKeyOf(bot)] || null;
+		const feed = bot.feed || this.mapFeeds[this.feedKeyOf(bot)] || null;
 		if (feed && Date.now() < feed.mapImageCooldownUntil) {
 			const secs = Math.ceil((feed.mapImageCooldownUntil - Date.now()) / 1000);
 			return { blocking: false, detail: `map fetch is cooling down (${secs}s left)` };
@@ -966,7 +883,7 @@ class BotManager {
 	getMapMeta(botId) {
 		const bot = this.runningServers[botId];
 		if (!bot) return null;
-		const feed = bot.feed || this.markerFeeds[this.feedKeyOf(bot)];
+		const feed = bot.feed || this.mapFeeds[this.feedKeyOf(bot)];
 		return mapMetaOf(feed, bot.serverInfo);
 	}
 
@@ -980,7 +897,7 @@ class BotManager {
 	}
 
 	// Map JPEG fetched on demand from the game server (the feed retains only
-	// the small geometry fields — see MarkerFeed.retainMapGeometry). Resolves
+	// the small geometry fields — see MapFeed.retainMapGeometry). Resolves
 	// null while the bot/feed is down, the fetch times out, or a cold fetch is
 	// cooling down. The wipe fingerprint goes in as the cache key, so viewers
 	// after the first are answered without touching the game server at all.
@@ -993,77 +910,25 @@ class BotManager {
 	fetchMapImage(botId) {
 		const bot = this.runningServers[botId];
 		if (!bot) return Promise.resolve(null);
-		const feed = bot.feed || this.getMarkerFeed(this.feedKeyOf(bot));
+		const feed = bot.feed || this.getMapFeed(this.feedKeyOf(bot));
 		return feed.fetchMapImage(mapVersionOf(bot.serverInfo), bot);
-	}
-
-	// A RustMaps content-CDN overlay PNG (node-spawn heatmap etc.) for the live
-	// map. The rustmaps mapid is read off BM's server detail (the tracker owns
-	// the resolved bmServerId; the call rides the bm-gateway like every other BM
-	// request) once per wipe, then the transparent overlay is a direct CDN GET —
-	// see rustmapsOverlay.js. Resolves null when the layer is unknown, the bot is
-	// down, serverInfo hasn't landed, or BM has no map for this server.
-	getRustmapsLayer(botId, layer) {
-		if (!isKnownLayer(layer)) return Promise.resolve(null);
-		const bot = this.runningServers[botId];
-		if (!bot) return Promise.resolve(null);
-		const wipeVersion = mapVersionOf(bot.serverInfo);
-		if (!wipeVersion) return Promise.resolve(null);
-		const info = bot.serverInfo || {};
-		return this.rustmapsOverlays.getLayer(layer, {
-			wipeVersion,
-			// Our own world, from getInfo. The BM listing must describe THIS map
-			// or no overlay is served — the tracker resolves BM servers by IP,
-			// and one IP can host several Rust worlds (see rustmapsOverlay.js).
-			expected: { seed: info.seed, size: info.mapSize },
-			fetchServerDetail: async () => {
-				const tracker = bot.playerTracker;
-				if (!tracker) return null;
-				if (!tracker.bmServerId) await tracker.resolveServer();
-				if (!tracker.bmServerId) return null;
-				return tracker.bmGet(`/v1/servers/${tracker.bmServerId}`);
-			},
-		});
 	}
 
 	// The rustmaps.com page for this server's current map, for the dashboard's
 	// link-out button. Costs nothing at rustmaps.com: the mapid is read out of
-	// BattleMetrics' own payload and cached per wipe (memory, then disk), which
-	// is the same resolution the overlays used to ride on. Null = BM has no
-	// listing for this server, or its listing describes a different world.
+	// BattleMetrics' own payload and cached per wipe. Null = BM has no listing
+	// for this server, or its listing describes a different world.
 	getRustmapsUrl(botId) {
 		const bot = this.runningServers[botId];
 		if (!bot) return Promise.resolve(null);
 		const wipeVersion = mapVersionOf(bot.serverInfo);
 		if (!wipeVersion) return Promise.resolve(null);
 		const info = bot.serverInfo || {};
-		return this.rustmapsOverlays.getMapUrl({
+		return this.rustmapsLinks.getMapUrl({
 			wipeVersion,
-			expected: { seed: info.seed, size: info.mapSize },
-			fetchServerDetail: async () => {
-				const tracker = bot.playerTracker;
-				if (!tracker) return null;
-				if (!tracker.bmServerId) await tracker.resolveServer();
-				if (!tracker.bmServerId) return null;
-				return tracker.bmGet(`/v1/servers/${tracker.bmServerId}`);
-			},
-		});
-	}
-
-	// Water wells + god rocks for the live map, in Rust+ world coordinates.
-	// Neither Rust+ getMap nor BattleMetrics carries their POSITIONS (verified
-	// 2026-07-30: getMap omits them entirely, BM knows only names and counts), so
-	// these come from the key-gated RustMaps v4 API — cached by mapid on disk, one
-	// call per map ever. Resolves null with no key configured, which is how dev
-	// and any self-hoster run without the feature rather than with an error.
-	getRustmapsMonuments(botId) {
-		const bot = this.runningServers[botId];
-		if (!bot) return Promise.resolve(null);
-		const wipeVersion = mapVersionOf(bot.serverInfo);
-		if (!wipeVersion) return Promise.resolve(null);
-		const info = bot.serverInfo || {};
-		return this.rustmapsOverlays.getMonuments({
-			wipeVersion,
+			// Our own world, from getInfo. The BM listing must describe THIS map
+			// or no link is served — the tracker resolves BM servers by IP, and
+			// one IP can host several Rust worlds (see rustmapsLink.js).
 			expected: { seed: info.seed, size: info.mapSize },
 			fetchServerDetail: async () => {
 				const tracker = bot.playerTracker;
@@ -1090,11 +955,10 @@ class BotManager {
 	// bucket: splitForChat yields up to 3 chunks and each sendTeamMessage is 2.
 	// Discord's own ceiling of ~5 messages per 5s is therefore ~30 tokens per 5s
 	// against a 15-token refill, so one channel member could empty a bucket the
-	// bot's 1.5s team poll and marker poll already idle at ~44% of. Worse, the
-	// MarkerFeed that bucket feeds is SHARED with every other tenant's bot on
-	// that game server, so heli, cargo, oil rig and death detection degrade for
-	// people who are not even in that Discord. Each relayed line also writes a
-	// chat_logs row.
+	// bot's 1.5s team poll already idles at a third of. Worse, that bucket is
+	// SHARED with every other tenant's bot on the game server, so their death
+	// detection and map loads degrade for people who are not even in that
+	// Discord. Each relayed line also writes a chat_logs row.
 	//
 	// The identical-text suppression in _sendRaw is not a defence: it only
 	// catches a repeat of the SAME line inside 5 seconds.

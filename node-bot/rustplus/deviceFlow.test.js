@@ -114,7 +114,6 @@ test("checkWipe purges everything and announces on a new wipeTime", async () => 
 		devices: { 10: "tc", 11: "door" },
 	});
 	bot.upkeepAlerted.add("10");
-	bot.watchSeen.add("77|123");
 	bot.lastPairedId = "11";
 	assert.equal(await bot.checkWipe(), true);
 	assert.equal(bot.calls.cleared, 1);
@@ -122,10 +121,9 @@ test("checkWipe purges everything and announces on a new wipeTime", async () => 
 		{ wipeTime: "200", seed: "1", mapSize: "4000" },
 	]);
 	assert.equal(bot.upkeepAlerted.size, 0);
-	assert.equal(bot.watchSeen.size, 0);
 	assert.equal(bot.lastPairedId, null, "old-map pairing id must not survive a wipe");
-	// Everything about the old map resets: shared feed history, tracked players,
-	// and the bot's own serverInfo (grid math needs the new mapSize).
+	// Everything about the old map resets: the shared map feed, tracked
+	// players, and the bot's own serverInfo (grid math needs the new mapSize).
 	assert.equal(bot.feed.resets, 1);
 	assert.equal(bot.playerTracker.cleared, 1);
 	assert.equal(bot.serverInfo.mapSize, 4000);
@@ -420,21 +418,7 @@ test("!upkeep <name> guards: unknown name, non-TC device", async () => {
 	assert.match(bot.sent[1], /"box" is not a TC monitor/);
 });
 
-// --- feed-event rendering & presence notifications (same stub harness) ---
-
-test("heli vanishing off the map edge reads as despawn, on-map as down", () => {
-	const bot = makeBot(); // serverInfo.mapSize = 3500
-	bot.onFeedEvent({ kind: "heli-down", marker: { x: -250, y: 1500 } });
-	assert.equal(bot.sent[0], "Patrol Helicopter despawned.");
-	bot.onFeedEvent({ kind: "heli-down", marker: { x: 1500, y: 1500 } });
-	assert.match(bot.sent[1], /^Patrol Helicopter down in [A-Z]+\d+$/);
-});
-
-test("deepsea event announces once with the ocean sector", () => {
-	const bot = makeBot();
-	bot.onFeedEvent({ kind: "deepsea", marker: { x: -250, y: 1500 } });
-	assert.equal(bot.sent[0], "Deepsea has spawned in Middle Left.");
-});
+// --- presence notifications (same stub harness) ---
 
 test("teammate join/leave goes to the bound Discord channel only", () => {
 	const bot = makeBot();

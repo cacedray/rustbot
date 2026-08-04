@@ -1,51 +1,36 @@
+// One bot = one Rust+ websocket to one game server.
+//
+// This file is the CONNECTION: dialling and redialling, proving the link is
+// alive, the 1.5s team poll, deaths and presence, hibernation, wipe detection
+// and the Discord status panel. It used to be 3,600 lines because every leaf
+// command lived here too; those are now their own files and are mixed into the
+// prototype at the bottom:
+//
+//   deviceCommands.js      !t / !add / !remove / !devices + device groups
+//   deviceMaintenance.js   the 10-min device pass and !upkeep
+//   dashboardState.js      the live dashboard's lazy caches + web actions
+//   trackGroupCommands.js  !tgnew / !tgadd / !tgremove / !tgdelete / !tgroups
+//   chatSend.js            every byte that leaves for team chat, and the echoes
+//   pairingProbe.js        getInfo, and the "server refuses this pairing" latch
+//
+// They are mixins rather than helpers because each one reads and writes THIS
+// bot's state and answers in ITS team chat, so `this` has to stay the bot.
 const RustPlus = require("@liamcottle/rustplus.js");
 const RustCommandHandler = require("./RustCommandHandler.js");
 const PlayerTracker = require("../tracking/PlayerTracker.js");
 const GroupTracker = require("../tracking/GroupTracker.js");
-const { sanitizeForChat } = require("./chatSanitizer.js");
-const { diffWatchedListings } = require("./vendingWatch.js");
-const { matchItemId } = require("./itemMatcher.js");
-const {
-	isToolCupboard,
-	upkeepMessage,
-	upkeepSummaryLines,
-	diffUpkeepAlerts,
-	missingUpkeepText,
-} = require("./upkeep.js");
 const { buildStatusEmbed, formatRustTime } = require("./statusPanel.js");
-const { RateCurve, currentRate, nextSunEvent } = require("./gameClock.js");
+const { RateCurve } = require("./gameClock.js");
 const {
 	wipeStateFromInfo,
 	isCompleteWipeState,
 	hasWipeHappened,
 } = require("./wipeDetect.js");
-const {
-	stripQuotes,
-	findDeviceByName,
-	classifyDeviceAdd,
-} = require("./deviceAdd.js");
-const {
-	findGroupByName,
-	classifyGroupCreate,
-	classifyGroupAdd,
-	classifyGroupRemove,
-	classifyGroupDelete,
-	classifyGroupToggle,
-	classifyGroupSet,
-} = require("./deviceGroups.js");
 const { RecentMessages } = require("./recentMessages.js");
-const { shouldSend } = require("./outboundGate.js");
-const { stepChatSend } = require("./chatMute.js");
-const {
-	initPairing,
-	classifyInfoResponse,
-	stepPairing,
-	describePairing,
-} = require("./pairingState.js");
-const { splitForChat } = require("./chatSplit.js");
+const { initPairing } = require("./pairingState.js");
 const { reconnectDelay, formatDuration } = require("./reconnectPolicy.js");
 const { ApiLedger, classifyAppRequest } = require("./apiLedger.js");
-const { markerPosition, isOffMap, parseGridRef } = require("./mapCoords.js");
+const { markerPosition } = require("./mapCoords.js");
 const { diffTeamPresence } = require("./teamPresence.js");
 const { stepTeamTimes, renderTeamTimesEvent } = require("./teamTimes.js");
 const {
@@ -54,39 +39,29 @@ const {
 	deserializeTeamLastOnline,
 } = require("./teamLastOnline.js");
 const { initHibernation, stepHibernation } = require("./hibernation.js");
-const { specificOrders, direktOrders, findOptions } = require("./shopLookup.js");
-const {
-	mainCurrencies,
-	competeMarket,
-	competeLines,
-} = require("./competeLookup.js");
 const { createTranslateClient } = require("./translateClient.js");
 const { normalizeTargetLang, isAsciiSafeLang } = require("./translateLangs.js");
+const { findDeviceByName } = require("./deviceAdd.js");
+const { PAIRING_FRESH_MS } = require("./deviceCommands.js");
 const { makeLog } = require("../util/log.js");
 const { clearInterval } = require("timers");
 
 // Loaded ONCE per process and shared by every bot.
 //
-// startUp() runs on every 'connected' event, so these were readFileSync +
+// startUp() runs on every 'connected' event, so this was a readFileSync +
 // JSON.parse of a ~340 KB table per bot per RECONNECT, each bot then keeping its
 // own parsed copy — roughly 350 MB of heap at 1,000 bots, for identical data.
-// Every use is a read (matchItemId / find), so one shared table is correct.
+// Every use is a read (id -> display name), so one shared table is correct.
 //
 // require() also resolves relative to THIS file, where readFileSync("./…") was
 // relative to the process working directory — it only worked because the
 // container happens to start in node-bot/.
 const tableLog = makeLog("bot");
 let ALL_ITEMS = [];
-let PAYMENT_ITEMS = [];
 try {
 	ALL_ITEMS = require("../rustItems.json");
 } catch (e) {
-	tableLog.error("rustItems.json missing - item lookups will match nothing");
-}
-try {
-	PAYMENT_ITEMS = require("../paymentIds.json");
-} catch (e) {
-	tableLog.error("paymentIds.json missing - currency lookups will match nothing");
+	tableLog.error("rustItems.json missing - item names will not resolve");
 }
 
 class RustPlusBot {
@@ -106,15 +81,6 @@ class RustPlusBot {
 	// bot can SAY so once (Discord + admin log) and mirror refused announcements
 	// to Discord instead of dropping everything silently. See chatMute.js.
 	chatMute = { active: false, rejects: 0, since: 0 };
-	// !watch: itemId -> itemName being watched, and the listing keys already announced
-	// (markerId|itemId). Checked each marker poll via diffWatchedListings.
-	// The watch list is persisted on the bot doc (loadWatchedItems /
-	// persistWatchedItems) so it survives restarts; watchSeen is not — a reload
-	// re-seeds current listings silently.
-	watchedItems = new Map();
-	watchSeen = new Set();
-	watchLoaded = false;
-	watchReloadTimer = null;
 	// !upkeep: monitor (device) ids already alerted as low so the poll doesn't spam;
 	// re-arms when upkeep climbs back above the threshold. See deviceMaintenance.
 	upkeepAlerted = new Set();
@@ -133,7 +99,7 @@ class RustPlusBot {
 	wipeCheckInFlight = false;
 	// Live Discord status panel (pinned, self-editing embed) — see startStatusPanel.
 	statusInterval;
-	// Teammate-death polling (team-specific, so per bot — unlike map markers).
+	// Teammate-death polling.
 	deathInterval;
 	connectionInterval;
 	connectionTimeout;
@@ -189,7 +155,7 @@ class RustPlusBot {
 	teamOnlineIds = null; // last poll's online set (null until the first poll)
 	teamLastOnlinePersistedAt = 0;
 	// Hibernation (see rustplus/hibernation.js): 24h without a single teammate
-	// online -> release the shared marker feed, pause BM tracking, team poll
+	// online -> release the shared map feed, pause BM tracking, team poll
 	// down to 1/min (which stays on as the wake sensor). The last-online stamp
 	// is persisted on the backend bot doc (throttled below) so a redeploy
 	// resumes the 24h clock instead of restarting it.
@@ -263,13 +229,13 @@ class RustPlusBot {
 				`starting hibernated (no teammate online since ${new Date(this.hibernation.lastTeamOnlineAt).toISOString()})`,
 			);
 		}
-		// Server-global map events (heli/cargo/vending/oil) come from the shared
-		// per-server feed — one marker poll per GAME SERVER, not per bot. A
-		// hibernating bot doesn't take a feed at all (exitHibernation re-acquires
-		// one), so it can never be the reason the shared poll keeps running.
+		// The map (monuments, dimensions, JPEG) is server-global, so it comes from
+		// a feed shared by every bot on this game server rather than one fetch per
+		// bot. A hibernating bot doesn't take a feed at all (exitHibernation
+		// re-acquires one), so it can never be the reason the shared feed ticks.
 		this.feed =
-			!this.hibernation.hibernating && botManager && botManager.getMarkerFeed
-				? botManager.getMarkerFeed(`${server}:${port}`)
+			!this.hibernation.hibernating && botManager && botManager.getMapFeed
+				? botManager.getMapFeed(`${server}:${port}`)
 				: null;
 		// The tracker survives reconnects (only the socket is rebuilt below).
 		this.playerTracker = new PlayerTracker(this);
@@ -335,8 +301,8 @@ class RustPlusBot {
 			//   this.emit('message', this.AppMessage.decode(data));   // <- full re-decode
 			//
 			// No callback in this repo returned true, so every Rust+ response was
-			// protobuf-decoded twice — the hottest being the 1.5s getMapMarkers
-			// poll, which is the single biggest CPU line in the process. The only
+			// protobuf-decoded twice — the hottest being the 1.5s team poll,
+			// which is the single biggest CPU line in the process. The only
 			// consumer of the 'message' event is the team-chat broadcast handler,
 			// and broadcasts carry no response.seq, so they never take this path
 			// at all and are unaffected.
@@ -379,7 +345,7 @@ class RustPlusBot {
 		// Assigning on the INSTANCE shadows the prototype method, so the library's
 		// internal this.sendRequest() calls (sendTeamMessage, getInfo, …) hit the
 		// wrapper too — one hook covers every call site in the repo, including the
-		// shared MarkerFeed polling through this bot as delegate. Tracking must
+		// shared MapFeed fetching through this bot as delegate. Tracking must
 		// never break the socket write path, hence the try/catch.
 		const origSendRequest = this.rustplus.sendRequest.bind(this.rustplus);
 		this.rustplus.sendRequest = (data, callback) => {
@@ -403,8 +369,8 @@ class RustPlusBot {
 			// INCOMING response handler, because rustplus.js invokes them inside its
 			// websocket 'message' listener where a throw becomes a fatal
 			// uncaughtException for the whole process. Wrapping here covers every
-			// call site in the repo at once — including the shared MarkerFeed's
-			// polling while this bot is the delegate.
+			// call site in the repo at once — including the shared MapFeed's
+			// fetches while this bot is the delegate.
 			return origSendRequest(
 				data,
 				callback ? this.guardResponse(callback, kind) : callback,
@@ -537,7 +503,6 @@ class RustPlusBot {
 		// Shared module-level tables — see ALL_ITEMS. startUp() runs on every
 		// reconnect, so these used to be re-read and re-parsed per bot per redial.
 		this.allItems = ALL_ITEMS;
-		this.paymentItems = PAYMENT_ITEMS;
 
 		this.handleTeamCommands();
 		if (this.feed) this.feed.subscribe(this); // idempotent across reconnects
@@ -549,7 +514,6 @@ class RustPlusBot {
 		// responsible for recovering a connection.
 		this.playerTracker.start();
 		this.groupTracker.start();
-		this.loadWatchedItems(); // idempotent: no-ops once loaded (reconnects re-enter here)
 		this.startDeviceMaintenance();
 		this.startStatusPanel();
 
@@ -722,235 +686,6 @@ class RustPlusBot {
 		});
 	}
 
-	// Every grid ref this bot ever prints is computed from serverInfo.mapSize, so
-	// failing to get it is not a cosmetic loss. getInfo comes back empty when the
-	// server is throttling us — exactly what happens when a batch of bots redials
-	// one server after its nightly restart — and this used to be a single shot,
-	// leaving that bot with no map size until the next reconnect hours later.
-	static SERVER_INFO_RETRY_MS = 15000;
-	static SERVER_INFO_MAX_ATTEMPTS = 8;
-	// After the fast attempts, keep asking — slowly — instead of giving up for the
-	// life of the connection. serverInfo is load-bearing far beyond grid refs: no
-	// mapSize means mapVersionOf() is null, which means the live dashboard's map
-	// and every overlay 404 FOREVER (observed 2026-07-30 on a server that answered
-	// nothing for its first two minutes). Whatever suppressed getInfo — a restart
-	// stampede, throttling, a rival session — clears eventually, and one request
-	// per 5 min is nothing next to a permanently crippled bot.
-	static SERVER_INFO_SLOW_RETRY_MS = 5 * 60 * 1000;
-
-	// A getInfo that came back REJECTED but hasn't latched yet: re-probe fast, so
-	// the second sample lands in seconds instead of holding a doomed bot at full
-	// polling for the 15s transient clock.
-	static PAIRING_PROBE_MS = 3000;
-	// Once latched, the ONLY thing that can bring the bot back is new credentials
-	// (a re-pair restarts it outright) or the server changing its mind. One token
-	// every half hour keeps the door open without polling a wall.
-	static PAIRING_REPROBE_MS = 30 * 60 * 1000;
-
-	setServerInfo(attempt = 0) {
-		this.rustplus.getInfo((res) => {
-			const response = (res && res.response) || null;
-			// getInfo is the closest thing Rust+ has to a login result (no team, no
-			// entity, no map, no permissions involved), so classify it BEFORE
-			// looking for payload — an explicit refusal is a different problem from
-			// silence and must not be retried like one.
-			const { verdict, error } = classifyInfoResponse(response);
-			if (verdict !== "transient") {
-				const event = this.notePairingVerdict(verdict, error);
-				// exitPairingFailure ran startUp(), which armed a fresh chain.
-				if (event === "recovered") return;
-			}
-			if (this.pairingBroken) {
-				// Latched: enterPairingFailure owns the slow re-probe clock. Falling
-				// through here would stack a second chain on top of it.
-				return;
-			}
-			if (verdict === "rejected") {
-				// Refused but not latched yet. Nothing below applies (there is no
-				// info to read), so just get the confirming sample.
-				this.later(() => this.setServerInfo(), RustPlusBot.PAIRING_PROBE_MS);
-				return;
-			}
-
-			const info = response && response.info;
-			if (info) {
-				this.serverInfo = info;
-				this.serverName = info.name;
-				this.pushServerName();
-			}
-			if (info && info.mapSize) {
-				// Recovered on a slow retry: say so, since the give-up was logged.
-				if (attempt >= RustPlusBot.SERVER_INFO_MAX_ATTEMPTS) {
-					this.log.info("getInfo recovered - map size known again");
-				}
-				return;
-			}
-
-			const slow = attempt + 1 >= RustPlusBot.SERVER_INFO_MAX_ATTEMPTS;
-			// Log the transition ONCE, not on every slow retry.
-			if (attempt + 1 === RustPlusBot.SERVER_INFO_MAX_ATTEMPTS) {
-				this.log.warn(
-					`getInfo returned no map size after ${RustPlusBot.SERVER_INFO_MAX_ATTEMPTS} attempts - ` +
-						"grid refs read 'unknown' and the dashboard map is unavailable; " +
-						"retrying every 5 min until the server answers",
-				);
-			}
-			this.later(
-				() => this.setServerInfo(attempt + 1),
-				slow
-					? RustPlusBot.SERVER_INFO_SLOW_RETRY_MS
-					: RustPlusBot.SERVER_INFO_RETRY_MS,
-			);
-		});
-	}
-
-	get pairingBroken() {
-		return !!(this.pairing && this.pairing.broken);
-	}
-
-	// Feed one classified getInfo verdict to the latch and run the transition.
-	// Returns the event so the caller can tell a recovery (which re-armed
-	// everything via startUp) from an ordinary sample.
-	notePairingVerdict(verdict, error) {
-		const { next, event } = stepPairing(this.pairing, verdict, Date.now(), error);
-		this.pairing = next;
-		if (event === "broken") {
-			this.guard("pairing failure", () => this.enterPairingFailure());
-		}
-		if (event === "recovered") {
-			this.guard("pairing recovery", () => this.exitPairingFailure());
-		}
-		return event;
-	}
-
-	// The game server has now refused this pairing twice in a row. Nothing the
-	// bot does can change that answer: the playerToken is minted by pairing the
-	// server in the Rust+ mobile app, so the fix is entirely the user's, and the
-	// only useful things to do here are SAY so and STOP SPENDING.
-	//
-	// The teardown is hibernation's, plus the team poll. Hibernation keeps that
-	// one running as its wake sensor; here it would just be 40 refusals a minute,
-	// and the half-hour re-probe is the wake sensor instead.
-	enterPairingFailure() {
-		const detail = describePairing(this.pairing);
-		const mins = Math.round(RustPlusBot.PAIRING_REPROBE_MS / 60000);
-		this.log.error(
-			`rust+ pairing REJECTED by ${this.server}:${this.port} ` +
-				`(getInfo -> ${this.pairing.error}) - ${detail} ` +
-				`Stopping all polling for this bot; re-checking every ${mins} min. ` +
-				"Re-pair this server in the Rust+ mobile app to fix it.",
-		);
-		this.botManager.logChat(this.botId, {
-			kind: "system",
-			sender: null,
-			steamId: null,
-			message:
-				`Rust+ pairing rejected by the game server (${this.pairing.error}). ${detail} ` +
-				"Re-pair this server in the Rust+ mobile app and the bot picks it up automatically.",
-		});
-		if (this.discordChannel) {
-			this.botManager.sendMessageToBoundChannels(
-				this.discordChannel,
-				`⚠️ ${detail} Re-pair this server in the Rust+ mobile app and the bot will ` +
-					"reconnect on its own. Until then it stays idle.",
-			);
-		}
-		this.stopPollingForPairingFailure();
-		this.schedulePairingReprobe();
-	}
-
-	// The one call a latched bot still makes. It re-arms itself BEFORE probing on
-	// purpose: setServerInfo returns early while the latch holds, so scheduling
-	// the next tick from there would let the chain die after a single attempt and
-	// the bot could never recover without a manual restart. startUp() is also
-	// short-circuited while broken, so this timer is the only way back.
-	schedulePairingReprobe() {
-		this.later(() => {
-			if (this.stopped || !this.pairingBroken) return;
-			this.schedulePairingReprobe();
-			const connected = !!(
-				this.rustplus &&
-				this.rustplus.websocket &&
-				this.rustplus.isConnected()
-			);
-			if (connected) this.setServerInfo();
-		}, RustPlusBot.PAIRING_REPROBE_MS);
-	}
-
-	// Everything this bot would otherwise keep spending on a server that refuses
-	// every request. Mirrors enterHibernation's releases so there is one shape to
-	// reason about, and clears the per-bot intervals on top.
-	stopPollingForPairingFailure() {
-		if (this.feed) {
-			this.botManager.releaseMarkerFeed(this);
-			this.feed = null;
-		}
-		if (this.playerTracker) this.playerTracker.stop();
-		if (this.groupTracker) this.groupTracker.stop();
-		if (this.deathInterval) {
-			clearInterval(this.deathInterval);
-			this.deathInterval = null;
-		}
-		if (this.maintenanceInterval) {
-			clearInterval(this.maintenanceInterval);
-			this.maintenanceInterval = null;
-		}
-		if (this.statusInterval) {
-			clearInterval(this.statusInterval);
-			this.statusInterval = null;
-		}
-		if (this.wipeCheckTimeout) {
-			clearTimeout(this.wipeCheckTimeout);
-			this.wipeCheckTimeout = null;
-		}
-	}
-
-	// The server accepted us again (re-paired, or it changed its mind). startUp()
-	// is already idempotent across reconnects, so it is the honest way to rebuild
-	// exactly what the failure released.
-	exitPairingFailure() {
-		if (this.stopped) return;
-		// startUp() rebuilds what it can, but not what it no longer holds.
-		// stopPollingForPairingFailure RELEASED the marker feed and STOPPED both
-		// trackers, and neither returns on its own: startUp only re-subscribes a
-		// feed it still has (`if (this.feed)`), and a tracker's stop() is
-		// terminal by design — it is what a torn-down bot calls, and start()
-		// early-returns forever after it.
-		//
-		// So a bot that latched and then recovered came back reporting
-		// wsConnected=true and pairingRejected=false while having no map markers,
-		// no heli/cargo/vending announcements and no BattleMetrics tracking at
-		// all, until a human restarted it. exitHibernation has re-acquired the
-		// feed since it was written; this path never did.
-		if (!this.feed && this.botManager && this.botManager.getMarkerFeed) {
-			this.feed = this.botManager.getMarkerFeed(`${this.server}:${this.port}`);
-		}
-		if (this.playerTracker) this.playerTracker.resume();
-		if (this.groupTracker) this.groupTracker.resume();
-		// The re-probe's answer IS proof of life, and nothing else has stamped one
-		// for as long as the latch held. Without this the stall guard (re-armed the
-		// moment pairingBroken clears) would see a stale lastAliveAt and tear the
-		// socket down before the first team poll could land.
-		this.noteAlive();
-		this.log.info("rust+ pairing accepted again - resuming normal polling");
-		this.botManager.logChat(this.botId, {
-			kind: "system",
-			sender: null,
-			steamId: null,
-			message: "Rust+ pairing accepted again - the bot is back to normal.",
-		});
-		if (this.discordChannel) {
-			this.botManager.sendMessageToBoundChannels(
-				this.discordChannel,
-				"✅ The game server accepts this bot's Rust+ pairing again. Back to normal.",
-			);
-		}
-		this.startUp();
-	}
-
-	// Right after a container start the backend re-pushes bots BEFORE our own
-	// backend login has finished, so the first name push can fail soft — retry a
-	// few times instead of leaving the dashboard name stale until the next boot.
 	pushServerName(attempt = 0) {
 		Promise.resolve(
 			this.botManager.sendNameUpdate(this.botId, this.serverName),
@@ -960,593 +695,6 @@ class RustPlusBot {
 		});
 	}
 
-	toggleHDeviceDirect(args) {
-		const parts = args.split(/\s+/).filter(Boolean);
-		if (parts.length === 0) {
-			this.sendTeamMessage("Wrong syntax! Use !toggleh [deviceid]");
-			return;
-		}
-		const id = stripQuotes(parts[0]);
-
-		this.rustplus.getEntityInfo(id, (message) => {
-			const response = (message && message.response) || {};
-			if (response.error && response.error.error === "not_found") {
-				this.sendTeamMessage("No device with id " + id + " on this server.");
-				return;
-			}
-			if (!response.entityInfo) {
-				this.sendTeamMessage("Couldn't reach device " + id + ", try again.");
-				return;
-			}
-
-			// proto3 omits false, so an off switch answers without payload.value.
-			const isOn =
-				!!response.entityInfo.payload &&
-				response.entityInfo.payload.value === true;
-			this.rustplus.setEntityValue(id, !isOn, (res) => {
-				const err = res && res.response && res.response.error;
-				if (err) {
-					this.sendTeamMessage(
-						"Couldn't switch " + id + ": " + err.error,
-					);
-				}
-			});
-		});
-	}
-
-	// !add <name> [id] (long form !adddevice) — register a paired device under a
-	// team-chosen name.
-	// The id is optional: without one, the most recent pairing is used (pair the
-	// device, then just name it). The id must exist on the server right now, and a
-	// name can never point at two ids: re-using a taken name requires !remove first
-	// (the pairing/wipe lifecycle depends on the map staying clean). Re-adding a
-	// stored id renames it.
-	async addDevice(args) {
-		const parts = (args || "").split(/\s+/).filter(Boolean);
-		if (parts.length < 1) {
-			this.sendTeamMessage(
-				"Wrong syntax! Use !add [name] right after pairing, or !add [name] [id]",
-			);
-			return;
-		}
-		const name = stripQuotes(parts[0]);
-		let id;
-		if (parts.length >= 2) {
-			id = stripQuotes(parts[1]);
-		} else if (this.lastPairedId != null) {
-			// A pending pairing only counts while it's recent. Older than the
-			// window it's as good as gone — the user who paired it walked away,
-			// and silently naming THAT id now would be a surprise.
-			const age = Date.now() - this.lastPairedAt;
-			if (age > RustPlusBot.PAIRING_FRESH_MS) {
-				this.lastPairedId = null;
-				this.sendTeamMessage(
-					"The last pairing was " +
-						Math.round(age / 60000) +
-						"m ago - too old to trust. Pair the device again, or use !add [name] [id]",
-				);
-				return;
-			}
-			id = this.lastPairedId;
-		} else {
-			// Covers never-paired AND already-consumed: a successful !add clears
-			// the pending id, so a second id-less !add lands here on purpose.
-			this.sendTeamMessage(
-				"No new pairing to add. Pair a device in-game, then !add [name] - or use !add [name] [id]",
-			);
-			return;
-		}
-
-		let devices;
-		try {
-			devices = await this.botManager.getDevices(this.botId);
-		} catch (err) {
-			devices = null;
-		}
-
-		const verdict = classifyDeviceAdd(devices, name, id);
-		if (verdict.kind === "invalid-id") {
-			this.sendTeamMessage(
-				"Device id must be a number - it's in the pairing message.",
-			);
-			return;
-		}
-		if (verdict.kind === "conflict") {
-			this.sendTeamMessage(
-				'A device named "' +
-					verdict.existingName +
-					'" already exists (id ' +
-					verdict.existingId +
-					"). Use !remove " +
-					verdict.existingName +
-					" first to reuse the name.",
-			);
-			return;
-		}
-		if (verdict.kind === "unchanged") {
-			this.sendTeamMessage('"' + name + '" is already saved with id ' + id + ".");
-			return;
-		}
-
-		// Catch typos/dead ids at add time: the server itself must know the entity.
-		const { notFound } = await this.entityInfoOnce(id);
-		if (notFound) {
-			this.sendTeamMessage(
-				"No device with id " +
-					id +
-					" exists on this server - check the pairing message.",
-			);
-			return;
-		}
-
-		const saved = await this.botManager.addDevice(this.botId, name, id);
-		if (!saved) {
-			this.sendTeamMessage("Couldn't save the device right now, try again.");
-			return;
-		}
-		// The pending pairing is consumed by the !add that saved it (explicit-id
-		// or defaulted — same device either way). A second id-less !add then
-		// answers "no new pairing" instead of silently renaming this one.
-		if (this.lastPairedId != null && String(this.lastPairedId) === String(id)) {
-			this.lastPairedId = null;
-		}
-		this.noteDevicesChanged(); // new row on the web panel within a push
-		this.sendTeamMessage(
-			verdict.kind === "rename"
-				? 'Renamed device ' + id + ': "' + verdict.oldName + '" is now "' + name + '".'
-				: 'Added "' + name + '" (id ' + id + ").",
-		);
-	}
-
-	// !remove <name> — drop a stored device, e.g. to reuse its name or after it was
-	// replaced in-game (a replacement always pairs under a NEW id).
-	async removeDeviceByName(args) {
-		const name = stripQuotes((args || "").trim());
-		if (!name) {
-			this.sendTeamMessage("Wrong syntax! Use !remove [devicename]");
-			return;
-		}
-
-		let devices;
-		try {
-			devices = await this.botManager.getDevices(this.botId);
-		} catch (err) {
-			devices = null;
-		}
-
-		const found = findDeviceByName(devices, name);
-		if (!found) {
-			this.sendTeamMessage(
-				'No device named "' + name + '". !devices lists what\'s saved.',
-			);
-			return;
-		}
-
-		const removed = await this.botManager.removeDevice(this.botId, found.id);
-		if (!removed) {
-			this.sendTeamMessage("Couldn't remove the device right now, try again.");
-			return;
-		}
-		this.upkeepAlerted.delete(String(found.id));
-		// The backend prunes this id out of whatever group held it, so the groups
-		// map changed too — re-read it rather than publishing a stale membership.
-		this.noteDevicesChanged();
-		this.noteDeviceGroupsChanged();
-		this.sendTeamMessage('Removed "' + found.name + '" (id ' + found.id + ").");
-	}
-
-	// --- Device groups: !newgroup / !gadd / !gremove / !gdelete / !groups,
-	// toggled through !t|!toggle (or the explicit legacy !togglegroup) ---
-	// A group toggles as ONE unit: it remembers its own on/off state, and
-	// toggling SETS every member to the new state (never flips members
-	// individually), so mixed switches converge instead of swapping.
-
-	async fetchDeviceGroups() {
-		try {
-			return await this.botManager.getDeviceGroups(this.botId);
-		} catch (err) {
-			return undefined;
-		}
-	}
-
-	// !newgroup <name>
-	async createDeviceGroup(args) {
-		const name = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
-		if (!name) {
-			this.sendTeamMessage("Wrong syntax! Use !newgroup [groupname]");
-			return;
-		}
-		const groups = await this.fetchDeviceGroups();
-		if (groups === undefined) {
-			this.sendTeamMessage("Couldn't load groups right now, try again.");
-			return;
-		}
-		const verdict = classifyGroupCreate(groups, name);
-		if (verdict.kind === "invalid-name") {
-			this.sendTeamMessage(
-				"Group names: letters/numbers/-/_ only, max 20 chars, no spaces.",
-			);
-			return;
-		}
-		if (verdict.kind === "exists") {
-			this.sendTeamMessage(
-				'Group "' + verdict.existingName + '" already exists. !gadd ' +
-					verdict.existingName +
-					" [devicename] to add switches.",
-			);
-			return;
-		}
-		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
-		if (!saved) {
-			this.sendTeamMessage("Couldn't save the group right now, try again.");
-			return;
-		}
-		this.noteDeviceGroupsChanged(verdict.groups);
-		this.sendTeamMessage(
-			'Created group "' + name + '". Add switches: !gadd ' + name + " [devicename]",
-		);
-	}
-
-	// !gadd <group> <device> (long form !groupadd)
-	async addDeviceToGroup(args) {
-		const parts = (args || "").split(/\s+/).filter(Boolean);
-		if (parts.length < 2) {
-			this.sendTeamMessage("Wrong syntax! Use !gadd [groupname] [devicename]");
-			return;
-		}
-		const groupQuery = stripQuotes(parts[0]);
-		const deviceQuery = stripQuotes(parts[1]);
-		const groups = await this.fetchDeviceGroups();
-		let devices;
-		try {
-			devices = await this.botManager.getDevices(this.botId);
-		} catch (err) {
-			devices = undefined;
-		}
-		if (groups === undefined || devices === undefined) {
-			this.sendTeamMessage("Couldn't load groups right now, try again.");
-			return;
-		}
-		const verdict = classifyGroupAdd(groups, devices, groupQuery, deviceQuery);
-		if (verdict.kind === "no-group") {
-			this.sendTeamMessage(
-				'No group named "' + groupQuery + '". Create it: !newgroup ' + groupQuery,
-			);
-			return;
-		}
-		if (verdict.kind === "no-device") {
-			this.sendTeamMessage(
-				'No device named "' + deviceQuery + '". !devices lists what\'s saved.',
-			);
-			return;
-		}
-		if (verdict.kind === "already") {
-			this.sendTeamMessage(
-				'"' + verdict.device.name + '" is already in group "' + verdict.groupName + '".',
-			);
-			return;
-		}
-		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
-		if (!saved) {
-			this.sendTeamMessage("Couldn't save the group right now, try again.");
-			return;
-		}
-		this.noteDeviceGroupsChanged(verdict.groups);
-		// A device lives in exactly one group, so say so when this took it out
-		// of another — otherwise the old group silently loses a member.
-		this.sendTeamMessage(
-			'Added "' +
-				verdict.device.name +
-				'" to group "' +
-				verdict.groupName +
-				'" (' +
-				verdict.groups[verdict.groupName].devices.length +
-				" devices)" +
-				(verdict.movedFrom ? ' - moved out of "' + verdict.movedFrom + '".' : "."),
-		);
-	}
-
-	// !gremove <group> <device> — take one device out of a group. The device
-	// itself stays paired/saved.
-	async removeDeviceFromGroup(args) {
-		const parts = (args || "").split(/\s+/).filter(Boolean);
-		if (parts.length < 2) {
-			this.sendTeamMessage("Wrong syntax! Use !gremove [groupname] [devicename]");
-			return;
-		}
-		const groupQuery = stripQuotes(parts[0]);
-		const deviceQuery = stripQuotes(parts[1]);
-		const groups = await this.fetchDeviceGroups();
-		let devices;
-		try {
-			devices = await this.botManager.getDevices(this.botId);
-		} catch (err) {
-			devices = undefined;
-		}
-		if (groups === undefined || devices === undefined) {
-			this.sendTeamMessage("Couldn't load groups right now, try again.");
-			return;
-		}
-		const verdict = classifyGroupRemove(groups, devices, groupQuery, deviceQuery);
-		if (verdict.kind === "no-group") {
-			this.sendTeamMessage('No group named "' + groupQuery + '". !groups lists them.');
-			return;
-		}
-		if (verdict.kind === "no-device") {
-			this.sendTeamMessage(
-				'No device named "' + deviceQuery + '". !devices lists what\'s saved.',
-			);
-			return;
-		}
-		if (verdict.kind === "not-member") {
-			this.sendTeamMessage(
-				'"' + verdict.device.name + '" is not in group "' + verdict.groupName + '".',
-			);
-			return;
-		}
-		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
-		if (!saved) {
-			this.sendTeamMessage("Couldn't save the group right now, try again.");
-			return;
-		}
-		this.noteDeviceGroupsChanged(verdict.groups);
-		this.sendTeamMessage(
-			'Removed "' +
-				verdict.device.name +
-				'" from group "' +
-				verdict.groupName +
-				'" (' +
-				verdict.groups[verdict.groupName].devices.length +
-				" devices left).",
-		);
-	}
-
-	// !gdelete <group> — drop the whole group; its devices stay paired/saved.
-	async deleteDeviceGroup(args) {
-		const name = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
-		if (!name) {
-			this.sendTeamMessage("Wrong syntax! Use !gdelete [groupname]");
-			return;
-		}
-		const groups = await this.fetchDeviceGroups();
-		if (groups === undefined) {
-			this.sendTeamMessage("Couldn't load groups right now, try again.");
-			return;
-		}
-		const verdict = classifyGroupDelete(groups, name);
-		if (verdict.kind === "no-group") {
-			this.sendTeamMessage('No group named "' + name + '". !groups lists them.');
-			return;
-		}
-		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
-		if (!saved) {
-			this.sendTeamMessage("Couldn't save the change right now, try again.");
-			return;
-		}
-		this.noteDeviceGroupsChanged(verdict.groups);
-		this.sendTeamMessage(
-			'Deleted group "' +
-				verdict.groupName +
-				'" - its ' +
-				verdict.memberCount +
-				" devices stay saved.",
-		);
-	}
-
-	// !t / !toggle <name> — ONE toggle for devices and groups: whatever the name
-	// resolves to gets flipped. On a name that is both, the device wins (that's
-	// what plain !toggle always meant); !togglegroup still addresses the group
-	// explicitly for that corner.
-	async toggleAny(args) {
-		const query = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
-		if (!query) {
-			this.sendTeamMessage("Wrong syntax! Use !t [device or group]");
-			return;
-		}
-		let devices;
-		try {
-			devices = await this.botManager.getDevices(this.botId);
-		} catch (err) {
-			devices = null;
-		}
-		if (findDeviceByName(devices, query)) return this.toggleDevice(query);
-		const groups = await this.fetchDeviceGroups();
-		if (findGroupByName(groups, query)) return this.toggleDeviceGroup(query);
-		if (devices == null && groups === undefined) {
-			this.sendTeamMessage("Couldn't load devices right now, try again.");
-			return;
-		}
-		this.sendTeamMessage(
-			'No device or group named "' + query + '". !devices and !groups list what exists.',
-		);
-	}
-
-	// !togglegroup <group> — flip the group's own state, then SET every member.
-	async toggleDeviceGroup(args) {
-		const groupQuery = stripQuotes((args || "").trim().split(/\s+/)[0] || "");
-		if (!groupQuery) {
-			this.sendTeamMessage("Wrong syntax! Use !togglegroup [groupname]");
-			return;
-		}
-		const groups = await this.fetchDeviceGroups();
-		if (groups === undefined) {
-			this.sendTeamMessage("Couldn't load groups right now, try again.");
-			return;
-		}
-		const verdict = classifyGroupToggle(groups, groupQuery);
-		if (verdict.kind === "no-group") {
-			this.sendTeamMessage(
-				'No group named "' + groupQuery + '". !groups lists them.',
-			);
-			return;
-		}
-		if (verdict.kind === "empty") {
-			this.sendTeamMessage(
-				'Group "' + verdict.groupName + '" has no devices yet. !gadd ' +
-					verdict.groupName +
-					" [devicename]",
-			);
-			return;
-		}
-		// Persist the group's state FIRST — it's the group's own switch and must
-		// flip even if some members are unreachable right now.
-		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
-		if (!saved) {
-			this.sendTeamMessage("Couldn't save the group state right now, try again.");
-			return;
-		}
-		// The group's own switch flipped: publish it (and the members' new value)
-		// so the web panel doesn't sit a minute behind an in-game !t.
-		this.noteDeviceGroupsChanged(verdict.groups);
-		const results = await Promise.all(
-			verdict.members.map(async (id) => {
-				const resp = await this.rpRequest((cb) =>
-					this.rustplus.setEntityValue(id, verdict.newState, cb),
-				);
-				const err = resp && resp.response && resp.response.error;
-				const ok = !!resp && !err;
-				if (ok) this.noteDeviceValue(id, verdict.newState);
-				return ok;
-			}),
-		);
-		const okCount = results.filter(Boolean).length;
-		const failed = results.length - okCount;
-		this.sendTeamMessage(
-			'Group "' +
-				verdict.groupName +
-				'" is now ' +
-				(verdict.newState ? "ON" : "OFF") +
-				" - " +
-				okCount +
-				" set" +
-				(failed > 0 ? ", " + failed + " unreachable" : "") +
-				".",
-		);
-	}
-
-	// !groups — list all groups with their state and size.
-	async listDeviceGroups() {
-		const groups = await this.fetchDeviceGroups();
-		if (groups === undefined) {
-			this.sendTeamMessage("Couldn't load groups right now, try again.");
-			return;
-		}
-		const entries = Object.entries(groups || {});
-		if (entries.length === 0) {
-			this.sendTeamMessage("No groups yet. Create one: !newgroup [groupname]");
-			return;
-		}
-		this.sendTeamMessage(
-			"Groups: " +
-				entries
-					.map(
-						([name, g]) =>
-							name +
-							" [" +
-							(g && g.on ? "ON" : "OFF") +
-							", " +
-							((g && g.devices) || []).length +
-							"]",
-					)
-					.join(", "),
-		);
-	}
-
-	// !devices — list everything saved for this bot.
-	async listDevices() {
-		let devices;
-		try {
-			devices = await this.botManager.getDevices(this.botId);
-		} catch (err) {
-			devices = null;
-		}
-		const entries = devices ? Object.entries(devices) : [];
-		if (entries.length === 0) {
-			this.sendTeamMessage(
-				"No devices saved. Pair one in-game, then !add [name].",
-			);
-			return;
-		}
-		this.sendTeamMessage(
-			"Devices: " + entries.map(([id, name]) => name + " (" + id + ")").join(", "),
-		);
-	}
-
-	toggleDevice(args) {
-		const parts = (args || "").split(/\s+/).filter(Boolean);
-		if (parts.length === 0) {
-			this.sendTeamMessage("Wrong syntax! Use !toggle [devicename]");
-			return;
-		}
-		const query = stripQuotes(parts[0]);
-
-		this.botManager
-			.getDevices(this.botId)
-			.then((devices) => {
-				const found = findDeviceByName(devices, query);
-				if (!found) {
-					this.sendTeamMessage(
-						'No device named "' + query + '". !devices lists what\'s saved.',
-					);
-					return;
-				}
-
-				this.rustplus.getEntityInfo(found.id, (message) => {
-					const response = (message && message.response) || {};
-					if (response.error && response.error.error === "not_found") {
-						// Destroyed/picked up — a replacement pairs under a new id, so the
-						// stored entry is dead; drop it right away instead of waiting for
-						// the 10-min maintenance pass.
-						this.botManager
-							.removeDevice(this.botId, found.id)
-							.then((removed) => {
-								if (removed) this.upkeepAlerted.delete(String(found.id));
-								this.sendTeamMessage(
-									'"' +
-										found.name +
-										'" no longer exists in game' +
-										(removed ? " - removed it from the list" : "") +
-										". Pair the replacement and !add it again.",
-								);
-							});
-						return;
-					}
-					if (!response.entityInfo) {
-						this.sendTeamMessage(
-							'Couldn\'t reach "' + found.name + '", try again.',
-						);
-						return;
-					}
-
-					// proto3 omits false, so an off switch answers without payload.value.
-					const isOn =
-						!!response.entityInfo.payload &&
-						response.entityInfo.payload.value === true;
-					this.rustplus.setEntityValue(found.id, !isOn, (res) => {
-						const err = res && res.response && res.response.error;
-						if (err) {
-							this.sendTeamMessage(
-								'Couldn\'t switch "' + found.name + '": ' + err.error,
-							);
-							return;
-						}
-						this.noteDeviceValue(found.id, !isOn);
-						this.sendTeamMessage(
-							found.name + " is now turned " + (isOn ? "off" : "on"),
-						);
-					});
-				});
-			})
-			.catch(() => {
-				this.sendTeamMessage("Device lookup failed, try again.");
-			});
-	}
-
-	// Terminal teardown. After this the bot must hold NOTHING live: no socket, no
-	// interval, no pending retry, no poll. Anything left behind is a zombie that keeps
-	// waking up, keeps a dead bot's whole object graph in memory, and (if it ever
-	// reached the network again) would double up on whatever the replacement instance
-	// is doing. `stopped` goes first so any callback already queued this tick bails out.
 	stop() {
 		if (this.stopped) return;
 		this.stopped = true;
@@ -1562,8 +710,8 @@ class RustPlusBot {
 		this.timers.clear();
 
 		if (this.feed) {
-			if (this.botManager && this.botManager.releaseMarkerFeed) {
-				this.botManager.releaseMarkerFeed(this);
+			if (this.botManager && this.botManager.releaseMapFeed) {
+				this.botManager.releaseMapFeed(this);
 			} else {
 				this.feed.unsubscribe(this);
 			}
@@ -1594,10 +742,6 @@ class RustPlusBot {
 			this.wipeCheckTimeout = null;
 		}
 
-		if (this.watchReloadTimer) {
-			clearTimeout(this.watchReloadTimer);
-			this.watchReloadTimer = null;
-		}
 
 		if (this.statusInterval) {
 			clearInterval(this.statusInterval);
@@ -1641,205 +785,6 @@ class RustPlusBot {
 		});
 	}
 
-	// The one place bytes leave for team chat. Drops (with a log line) instead of
-	// throwing when the socket is down, suppresses an identical line inside the
-	// duplicate window (the server silently drops those — they look "refused"),
-	// and always captures the server's verdict so a real refusal is visible in
-	// the logs. Returns true only if the message was actually handed to the socket.
-	static DUPLICATE_SEND_WINDOW_MS = 5000;
-
-	_sendRaw(text, callback, opts) {
-		if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
-			this.log.warn("chat send skipped (disconnected):", JSON.stringify(text));
-			return false;
-		}
-		if (!shouldSend(this.outboundSent, text, Date.now(), RustPlusBot.DUPLICATE_SEND_WINDOW_MS)) {
-			this.log.info("chat send skipped (duplicate within 5s):", JSON.stringify(text));
-			return false;
-		}
-		// Every response feeds the mute detector, whoever supplied the callback —
-		// the tracker's replies must count the same as announcements, or a muted
-		// server would only be half-noticed.
-		const mirrorOnReject = !!(opts && opts.mirrorOnReject);
-		const cb = (resp) => {
-			const err = resp && resp.response && resp.response.error;
-			this.guard("chat send verdict", () =>
-				this.noteChatSendResult(!err, text, mirrorOnReject),
-			);
-			if (err && !callback) {
-				this.log.warn(
-					"chat send rejected:",
-					JSON.stringify(err),
-					"text:",
-					JSON.stringify(text),
-				);
-			}
-			if (callback) callback(resp);
-		};
-		try {
-			this.rustplus.sendTeamMessage(text, cb);
-			return true;
-		} catch (err) {
-			this.log.error("chat send failed:", err.message, "text:", JSON.stringify(text));
-			return false;
-		}
-	}
-
-	// The in-game name the bot sends under (the paired account) — that's whose
-	// offline-ness gets bot chat blocked on servers that do that. Read from the
-	// last team poll; null until one landed.
-	identityName() {
-		const members =
-			(this.teamInfo && this.teamInfo.members) || [];
-		const me = members.find(
-			(m) => m && m.steamId && String(m.steamId) === String(this.playerId),
-		);
-		return me ? me.name : null;
-	}
-
-	// A send verdict came back. Rejections beyond the first flip the bot into
-	// "muted by server": one explanatory notice to the bound Discord channel +
-	// an admin-log system row, then every refused ANNOUNCEMENT mirrors to
-	// Discord (its normal mirror rides the in-game echo, which a rejected send
-	// never produces — without this the mute made Discord go dark too). Any
-	// accepted send ends the mute; the attempts themselves are the probe.
-	noteChatSendResult(ok, text, mirrorOnReject) {
-		const { next, event } = stepChatSend(this.chatMute, ok, Date.now());
-		this.chatMute = next;
-
-		if (!ok && next.active && mirrorOnReject && this.discordChannel) {
-			// Plain, like its echo-mirror would have been — the notice below is
-			// what tells the channel why lines are arriving this way.
-			this.botManager.sendMessageToBoundChannels(this.discordChannel, text);
-		}
-
-		if (event === "muted") {
-			const who = this.identityName();
-			const why = who
-				? `this server appears to block team chat while ${who} (the account the bot is paired through) is offline`
-				: "some servers block team chat while the paired account is offline";
-			this.log.warn(
-				`server is REFUSING bot chat (message_not_sent x${next.rejects}) - ${why}`,
-			);
-			this.botManager.logChat(this.botId, {
-				kind: "system",
-				sender: null,
-				steamId: null,
-				message: `game server started refusing bot chat (message_not_sent) - ${why}`,
-			});
-			if (this.discordChannel) {
-				this.botManager.sendMessageToBoundChannels(
-					this.discordChannel,
-					`⚠️ ${this.serverName !== "undefined" ? this.serverName : "The server"} is refusing the bot's team-chat messages - ${why}. ` +
-						"Bot announcements will be mirrored here until in-game chat works again.",
-				);
-			}
-		}
-		if (event === "unmuted") {
-			this.log.info("server accepts bot chat again - mute lifted");
-			this.botManager.logChat(this.botId, {
-				kind: "system",
-				sender: null,
-				steamId: null,
-				message: "game server accepts bot chat again",
-			});
-			if (this.discordChannel) {
-				this.botManager.sendMessageToBoundChannels(
-					this.discordChannel,
-					"✅ In-game chat is accepted again - announcements are back in team chat.",
-				);
-			}
-		}
-	}
-
-	sendTeamMessage(message, callback) {
-		// The server truncates past 128 chars (silently — response still "ok"), so long
-		// lines go out as word-boundary chunks. Each chunk echoes separately, so each
-		// is remembered (only if it really went out) for the "BOT" labelling — the bot
-		// shares the owner's Steam identity, echoes can't be told apart by steamId.
-		let sent = false;
-		for (const text of splitForChat(sanitizeForChat(message))) {
-			// mirrorOnReject: announcements/replies a muted server refuses still
-			// reach the bound Discord channel. replyDual/relay paths opt out —
-			// they already put their own copy on Discord.
-			if (this._sendRaw(text, callback, { mirrorOnReject: true })) {
-				this.botSends.remember(text);
-				sent = true;
-			}
-		}
-		// Bot lines land in the admin chat log at SEND time (their echoes are
-		// consumed for mirror labelling and never logged) — one row per message,
-		// pre-sanitize text, none for duplicate-window/disconnected drops.
-		if (sent) {
-			this.botManager.logChat(this.botId, {
-				kind: "bot",
-				sender: null,
-				steamId: null,
-				message,
-			});
-		}
-	}
-
-	// Reply to a command/tracker action on both surfaces with surface-appropriate text.
-	// In-game gets `gameText` ASCII-sanitized (Rust drops non-ASCII chat) and its echo's
-	// Discord mirror is suppressed, so we can post `discordText` to the bound channel
-	// verbatim — Discord renders Unicode (real player names) fine and can carry a longer,
-	// richer variant. Pass discordText=null to skip Discord; gameText=null to skip in-game.
-	replyDual(gameText, discordText, callback) {
-		let gameSent = false;
-		if (gameText != null) {
-			// Suppress these lines' mirror — Discord receives discordText below, unfiltered.
-			for (const text of splitForChat(sanitizeForChat(gameText))) {
-				if (this._sendRaw(text, callback)) {
-					this.relaySends.remember(text);
-					gameSent = true;
-				}
-			}
-		}
-		const discordPosts = discordText != null && this.discordChannel;
-		if (discordPosts) {
-			// No "BOT:" label — on Discord the line already appears under the bot's
-			// own author name; only player lines need a "<name>:" prefix.
-			this.botManager.sendMessageToBoundChannels(
-				this.discordChannel,
-				discordText,
-			);
-		}
-		// ONE admin-log row per dual reply. The game half's echo classifies as a
-		// relay and is never logged, so this is the only place a dual reply is
-		// recorded. Log the variant that was actually delivered: the richer
-		// Unicode discordText when Discord got it, else the in-game gameText.
-		if (gameSent || discordPosts) {
-			this.botManager.logChat(this.botId, {
-				kind: "bot",
-				sender: null,
-				steamId: null,
-				message: discordPosts ? discordText : gameText,
-			});
-		}
-	}
-
-	// Relay a plain Discord message into the in-game team chat as "<user>: <text>".
-	// Remembered (as a relay, not a bot line) so the mirror-back drops it instead of
-	// echoing Discord → Discord, and it doesn't read as "BOT".
-	relayChatToGame(discordUser, text) {
-		for (const line of splitForChat(sanitizeForChat(`${discordUser}: ${text}`))) {
-			if (this._sendRaw(line)) this.relaySends.remember(line);
-		}
-	}
-
-	// True (and forgets it) if `content` is a line we just relayed from Discord, so
-	// the team-chat→Discord mirror can drop it instead of echoing Discord to Discord.
-	consumeRelayedEcho(content) {
-		return this.relaySends.consume(content);
-	}
-
-	// True (and forgets it) if `content` is a line the bot itself sent (a command reply
-	// or event alert), so the mirror labels it "BOT". A line the owner typed won't match.
-	consumeBotEcho(content) {
-		return this.botSends.consume(content);
-	}
-
 	// Player tracking (BattleMetrics) — see tracking/PlayerTracker.js
 	trackPlayer(args) {
 		this.playerTracker.track(args);
@@ -1868,209 +813,6 @@ class RustPlusBot {
 		return this.playerTracker.onlineStatus(args);
 	}
 
-	// ---- Track groups (the dashboard's "tracked teams") from team chat. ----
-	// GroupTracker owns the logic — these wrappers parse chat args and render
-	// its status objects into chat, exactly like the web panel renders them.
-	// Name-bearing replies go through playerTracker.reply (dual-surface, so
-	// Unicode player names render on Discord).
-
-	// Case-insensitive group lookup: groups are keyed by their exact grid name
-	// ("F5"), but nobody owes the chat the right capitalization.
-	resolveTrackGroupName(name) {
-		const groups = this.groupTracker && this.groupTracker.groups;
-		if (!groups) return null;
-		if (groups.has(name)) return name;
-		const q = String(name).toLowerCase();
-		for (const key of groups.keys()) {
-			if (key.toLowerCase() === q) return key;
-		}
-		return null;
-	}
-
-	// !tgnew [grid] — place a track group at a grid cell ("F5"), or, with no
-	// argument, at the SENDER's current position (stand at the base you want
-	// watched). The sender is matched against the team roster by name — a
-	// Discord-issued !tgnew has no position and gets pointed at the grid form.
-	createTrackGroup(args, sender) {
-		const arg = (args || "").trim();
-		let point = null;
-		if (arg) {
-			const mapSize = this.serverInfo && this.serverInfo.mapSize;
-			point = parseGridRef(arg, mapSize);
-			if (!point) {
-				this.sendTeamMessage(
-					`No grid cell "${arg}" on this map. Use !tgnew [grid] (like !tgnew F5), or bare !tgnew to use your own position.`,
-				);
-				return;
-			}
-		} else {
-			const me =
-				this.teamInfo && this.teamInfo.members && sender
-					? this.teamInfo.members.find((m) => m.name === sender && m.isOnline)
-					: null;
-			if (!me || !(me.x || me.y)) {
-				this.sendTeamMessage(
-					"Can't read your position - use !tgnew [grid] instead (like !tgnew F5).",
-				);
-				return;
-			}
-			point = { x: me.x, y: me.y };
-		}
-		const res = this.groupTracker.addGroup(point.x, point.y);
-		if (res.error === "no-map") {
-			this.sendTeamMessage("Server info isn't loaded yet - try again in a moment.");
-			return;
-		}
-		if (res.error === "too-many") {
-			this.sendTeamMessage(
-				`Track group limit reached (${res.limit}). Delete one with !tgdelete [name] first.`,
-			);
-			return;
-		}
-		if (res.error) {
-			this.sendTeamMessage("That spot is outside the map - can't place a group there.");
-			return;
-		}
-		this.sendTeamMessage(
-			`Track group ${res.name} created. Add players with !tgadd ${res.name} [name or BM id].`,
-		);
-	}
-
-	// !tgadd <group> <name|id> — same tiered lookup the web panel uses
-	// (online-roster name resolution; offline players only by BM id).
-	async addTrackGroupMember(args) {
-		const parts = (args || "").trim().split(/\s+/);
-		const groupArg = parts.shift() || "";
-		const query = parts.join(" ").trim();
-		if (!groupArg || !query) {
-			this.sendTeamMessage("Wrong syntax! Use !tgadd [group] [name or BM id]");
-			return;
-		}
-		const group = this.resolveTrackGroupName(groupArg);
-		if (!group) {
-			this.sendTeamMessage(
-				`No track group "${groupArg}". !tgnew creates one, !tgroups lists them.`,
-			);
-			return;
-		}
-		const res = await this.groupTracker.addMember(group, query);
-		const reply = (game, discord) => this.playerTracker.reply(game, discord);
-		switch (res.status) {
-			case "added": {
-				const m = res.member;
-				reply(`Added ${m.name} (${m.bmId}) to ${group}, currently ${m.online ? "online" : "offline"}.`);
-				break;
-			}
-			case "exists":
-				reply(`${res.member.name} is already in ${group}.`);
-				break;
-			case "candidates": {
-				const line = (c) => `${c.name} (${c.id})`;
-				reply(
-					`Multiple online players match - re-run with the id, !tgadd ${group} [id]: ${res.candidates.slice(0, 5).map(line).join(", ")}`,
-					`Multiple online players match - re-run with the id (!tgadd ${group} [id]):\n${res.candidates.map(line).join("\n")}`,
-				);
-				break;
-			}
-			case "not-online":
-				reply(
-					`No online player matching "${query}". Offline players go by BM id: !tgadd ${group} [id].`,
-				);
-				break;
-			case "group-full":
-				reply(
-					`${group} is full (${res.limit} players). Remove someone with !tgremove ${group} [name] first.`,
-				);
-				break;
-			case "not-found":
-				reply(`No BattleMetrics player with id ${query}.`);
-				break;
-			case "blocked":
-				reply(res.detail || this.playerTracker.blockedReplyText());
-				break;
-			case "no-bm-server":
-				reply("This server isn't on BattleMetrics (or hides players) - can't track here.");
-				break;
-			default:
-				reply("BattleMetrics lookup failed, try again.");
-		}
-	}
-
-	// !tgremove <group> <name|id> — exact id/name first, then substring.
-	removeTrackGroupMember(args) {
-		const parts = (args || "").trim().split(/\s+/);
-		const groupArg = parts.shift() || "";
-		const query = parts.join(" ").trim();
-		if (!groupArg || !query) {
-			this.sendTeamMessage("Wrong syntax! Use !tgremove [group] [name or BM id]");
-			return;
-		}
-		const group = this.resolveTrackGroupName(groupArg);
-		if (!group) {
-			this.sendTeamMessage(
-				`No track group "${groupArg}". !tgroups lists the existing ones.`,
-			);
-			return;
-		}
-		const members = this.groupTracker.groups.get(group).members;
-		const q = query.toLowerCase();
-		let found = null;
-		for (const [id, m] of members) {
-			if (id === query || String(m.name || "").toLowerCase() === q) {
-				found = { id, name: m.name };
-				break;
-			}
-			if (!found && String(m.name || "").toLowerCase().includes(q)) {
-				found = { id, name: m.name };
-			}
-		}
-		if (!found) {
-			this.playerTracker.reply(`Nobody matching "${query}" in ${group}.`);
-			return;
-		}
-		this.groupTracker.removeMember(group, found.id);
-		this.playerTracker.reply(`Removed ${found.name || found.id} from ${group}.`);
-	}
-
-	// !tgdelete <group> — members stay tracked nowhere (the group WAS their
-	// tracking); the flat !track list is untouched.
-	deleteTrackGroup(args) {
-		const name = (args || "").trim();
-		if (!name) {
-			this.sendTeamMessage("Wrong syntax! Use !tgdelete [group]");
-			return;
-		}
-		const group = this.resolveTrackGroupName(name);
-		if (!group || !this.groupTracker.deleteGroup(group)) {
-			this.sendTeamMessage(`No track group "${name}".`);
-			return;
-		}
-		this.sendTeamMessage(`Track group ${group} deleted.`);
-	}
-
-	// !tgroups — every track group with its online count, online names listed.
-	listTrackGroups() {
-		const groups = this.groupTracker && this.groupTracker.groups;
-		if (!groups || groups.size === 0) {
-			this.sendTeamMessage(
-				"No track groups. !tgnew [grid] places one (or + Group on the web map).",
-			);
-			return;
-		}
-		const lines = [];
-		groups.forEach((g, name) => {
-			const members = [...g.members.values()];
-			const on = members.filter((m) => m.online);
-			let part = `${name} ${on.length}/${members.length} on`;
-			if (on.length) part += ` (${on.map((m) => m.name).join(", ")})`;
-			lines.push(part);
-		});
-		this.playerTracker.reply(lines.join(" | "), lines.join("\n"));
-	}
-
-	// Hand team lead to another teammate. Rust only lets the current leader
-	// promote, and the request goes out under the bot's identity — so this only
-	// works while the bot itself is the team leader.
 	promoteToLeader(args) {
 		const targetName = (args || "").trim();
 		if (!targetName) {
@@ -2126,166 +868,12 @@ class RustPlusBot {
 		});
 	}
 
-	// Event history for these lives in the shared per-server feed — a bot
-	// started mid-heli inherits it from whichever bot saw the spawn.
-	heliInfo() {
-		if (!this.feed || this.feed.lastHeli == 0) {
-			this.sendTeamMessage("Patrol Helicopter hasnt been seen yet.");
-		} else {
-			if (this.feed.heliMarker) {
-				this.sendTeamMessage(
-					"Patrol helicopter is currently in " +
-						this.mapCoords(this.feed.heliMarker),
-				);
-			} else {
-				if (this.feed.heliLeft) {
-					let minutes = Math.floor((Date.now() - this.feed.heliLeft) / 1000 / 60);
-					this.sendTeamMessage("Last Heli left " + minutes + " minutes ago.");
-					return;
-				}
-				let minutes = Math.floor((Date.now() - this.feed.lastHeli) / 1000 / 60);
-				this.sendTeamMessage("Last heli spawned " + minutes + " minutes ago.");
-			}
-		}
-	}
-
-	cargoInfo() {
-		if (!this.feed || !this.feed.lastCargo) {
-			this.sendTeamMessage("Cargo hasnt been seen yet.");
-		} else {
-			if (this.feed.cargoMarker) {
-				this.sendTeamMessage(
-					"Cargo is currently in " + this.mapCoords(this.feed.cargoMarker),
-				);
-			} else {
-				if (this.feed.cargoLeft) {
-					let minutes = Math.floor((Date.now() - this.feed.cargoLeft) / 1000 / 60);
-					this.sendTeamMessage("Last Cargo left " + minutes + " minutes ago.");
-					return;
-				}
-				let minutes = Math.floor((Date.now() - this.feed.lastCargo) / 1000 / 60);
-				this.sendTeamMessage("Cargo spawned " + minutes + " minutes ago.");
-			}
-		}
-	}
-
-	largeInfo() {
-		if (this.feed && this.feed.lastLarge) {
-			let minutes = Math.floor((Date.now() - this.feed.lastLarge) / 1000 / 60);
-			this.sendTeamMessage("Last Large called " + minutes + " minutes ago.");
-		} else {
-			this.sendTeamMessage("Large hasnt been called yet");
-		}
-	}
-
-	smallInfo() {
-		if (this.feed && this.feed.lastSmall) {
-			let minutes = Math.floor((Date.now() - this.feed.lastSmall) / 1000 / 60);
-			this.sendTeamMessage("Last Small called " + minutes + " minutes ago.");
-		} else {
-			this.sendTeamMessage("Small hasnt been called yet");
-		}
-	}
-
-	// The shared feed's fan-out: render this server-global event into THIS
-	// team's chat (coords use this bot's own serverInfo).
-	onFeedEvent({ kind, marker }) {
-		if (kind === "vending") {
-			this.sendTeamMessage("New Vendy placed in " + this.mapCoords(marker));
-		}
-		if (kind === "heli") {
-			this.sendTeamMessage("Heli spawned in " + this.mapCoords(marker));
-		}
-		if (kind === "cargo") {
-			this.sendTeamMessage("Cargo spawned in " + this.mapCoords(marker));
-		}
-		if (kind === "large-called") {
-			this.sendTeamMessage("Large rig getting called.");
-		}
-		if (kind === "small-called") {
-			this.sendTeamMessage("Small rig getting called.");
-		}
-		// Timed follow-ups from the feed (no Rust event exists for either — see
-		// MarkerFeed.scheduleLoot): the rig's locked crate finished its unlock
-		// timer, or the heli crash fire burned out.
-		if (kind === "large-lootable") {
-			this.sendTeamMessage("Large Oil crate is now lootable.");
-		}
-		if (kind === "small-lootable") {
-			this.sendTeamMessage("Small Oil crate is now lootable.");
-		}
-		if (kind === "heli-lootable") {
-			this.sendTeamMessage("Heli crates are now lootable.");
-		}
-		if (kind === "heli-down") {
-			// There is no real "shot down" event — we only see the marker vanish.
-			// An untaken heli times out by flying off the map edge before
-			// despawning, so a vanish OUTSIDE the playable square is a despawn,
-			// not a kill.
-			if (
-				marker &&
-				this.serverInfo &&
-				isOffMap(marker, this.serverInfo.mapSize)
-			) {
-				this.sendTeamMessage("Patrol Helicopter despawned.");
-			} else {
-				this.sendTeamMessage(
-					"Patrol Helicopter down in " + this.mapCoords(marker),
-				);
-			}
-		}
-		if (kind === "cargo-left") {
-			this.sendTeamMessage("Cargo left.");
-		}
-		if (kind === "deepsea") {
-			// Burst of ocean vendys coalesced by the feed (see flushOffMapVendys).
-			this.sendTeamMessage(
-				"Deepsea has spawned in " + this.mapCoords(marker) + ".",
-			);
-		}
-		if (kind === "deepsea-gone") {
-			// The event's machines all despawned — same sector as the spawn line.
-			this.sendTeamMessage(
-				marker
-					? "Deepsea in " + this.mapCoords(marker) + " has closed."
-					: "Deepsea has closed.",
-			);
-		}
-		if (kind === "server-restart") {
-			// Admin-log only — the restart is server-side housekeeping, not team
-			// news (the team just lived through the disconnect themselves).
-			this.botManager.logChat(this.botId, {
-				kind: "system",
-				sender: null,
-				steamId: null,
-				message: "Server restarted (all map entities re-registered)",
-			});
-		}
-	}
-
-	// Per-tick marker snapshot (type-1 filtered) — this bot's own watch list.
-	onFeedMarkers(markers) {
-		this.checkWatchedItems(markers);
-	}
-
-	// Feed detected a server-restart id reshuffle: every `markerId|itemId` key in
-	// watchSeen is stale. Re-key against the new snapshot WITHOUT announcing, or
-	// every watched listing on the map would re-post as freshly stocked.
-	onFeedReseed(markers) {
-		const { nextSeen } = diffWatchedListings(
-			markers,
-			new Set(this.watchedItems.keys()),
-			this.watchSeen,
-		);
-		this.watchSeen = nextSeen;
-	}
-
-	// Team-death polling stays PER BOT (each bot watches its own team). 1.5s
-	// cadence, matched to MarkerFeed.TICK_MS — together the two polls are the
-	// bot's whole idle token drain (see apiLedger.js), and 1s each ran at 67%
-	// of the server's sustained refill. While hibernating the same interval
-	// only fires the poll once a minute — it stays armed because it IS the
-	// wake sensor (the first teammate seen online again ends hibernation).
+	// Team polling is PER BOT (each bot watches its own team) at 1.5s — the
+	// bot's whole idle token drain now that the marker poll is gone (see
+	// apiLedger.js); 1s ran at 67% of the server's sustained refill. While
+	// hibernating the same interval only fires the poll once a minute — it stays
+	// armed because it IS the wake sensor (the first teammate seen online again
+	// ends hibernation).
 	static HIBERNATE_TEAM_POLL_MS = 60000;
 
 	startDeathChecker() {
@@ -2309,27 +897,11 @@ class RustPlusBot {
 		);
 	}
 
-	getItemIdbyName(itemName) {
-		// Fuzzy: exact name still wins, then alias / prefix / substring / closest-match
-		// so `sulf` -> Sulfur, `ak`/`rifle` -> Assault Rifle, typos resolve, gibberish
-		// -> null. See rustplus/itemMatcher.js.
-		return matchItemId(this.allItems, itemName);
-	}
-
-	getPaymentId(payment) {
-		const item = this.paymentItems.find(
-			(obj) => obj.name.toLowerCase() === payment.toLowerCase(),
-		);
-		return item ? item.itemId : null;
-	}
-
-	// Reverse lookup for a currency/item id → display name. Shop currencies can be
-	// any item, so check the full item table first, then the payment shorthands.
+	// Item id -> display name, for the TC upkeep contents. "unknown" rather than
+	// a throw: an unrecognised id is a Rust update, not a reason to kill a poll.
 	getItemNameById(itemId) {
 		const item = this.allItems.find((obj) => obj.itemId == itemId);
-		if (item) return item.itemName;
-		const payment = this.paymentItems.find((obj) => obj.itemId == itemId);
-		return payment ? payment.name : "unknown";
+		return item ? item.itemName : "unknown";
 	}
 
 	handlePlayerDeath(player) {
@@ -2476,7 +1048,7 @@ class RustPlusBot {
 
 	// 24h without a single teammate online: this server is (for now) dead to
 	// the team — stop spending API budget on it. Releasing the shared feed
-	// stops the 1.5s getMapMarkers poll IF this bot was its last subscriber;
+	// stops the shared map feed IF this bot was its last subscriber;
 	// another user's bot on the same game server keeps the feed alive for
 	// themselves, untouched. The BattleMetrics roster poll pauses via
 	// PlayerTracker's hibernating gate, so the bm-gateway simply stops being
@@ -2485,7 +1057,7 @@ class RustPlusBot {
 	// only background polling sleeps.
 	enterHibernation() {
 		if (this.feed) {
-			this.botManager.releaseMarkerFeed(this);
+			this.botManager.releaseMapFeed(this);
 			this.feed = null;
 		}
 		this.log.info(
@@ -2497,15 +1069,15 @@ class RustPlusBot {
 		);
 	}
 
-	// A teammate is back: rebuild what sleep released. getMarkerFeed hands back
+	// A teammate is back: rebuild what sleep released. getMapFeed hands back
 	// the live shared feed if another bot kept it running (we just re-join), or
 	// a fresh one whose silent seed pass swallows the hibernation gap's marker
 	// churn instead of replaying it as announcements. The wake stays silent when
 	// the sleep was silent too (a boot straight into hibernation) — announcing
 	// a hibernation the team never heard about would only confuse.
 	exitHibernation() {
-		if (!this.feed && this.botManager && this.botManager.getMarkerFeed) {
-			this.feed = this.botManager.getMarkerFeed(`${this.server}:${this.port}`);
+		if (!this.feed && this.botManager && this.botManager.getMapFeed) {
+			this.feed = this.botManager.getMapFeed(`${this.server}:${this.port}`);
 		}
 		if (this.feed) this.feed.subscribe(this);
 		if (this.playerTracker) this.playerTracker.resumeFromHibernation();
@@ -2536,174 +1108,6 @@ class RustPlusBot {
 		};
 		for (const name of joined) post(`🟢 ${name} is online`);
 		for (const name of left) post(`🔴 ${name} went offline`);
-	}
-
-	// Vending lookups read the shared feed's latest snapshot (≤1.5s old) instead
-	// of issuing their own getMapMarkers; direct call only as a cold-start
-	// fallback before the feed's first pass.
-	withMarkers(fn) {
-		const snapshot = this.feed && this.feed.latestMarkers;
-		if (snapshot) {
-			fn(snapshot);
-			return;
-		}
-		this.rustplus.getMapMarkers((message) => {
-			const markers =
-				(message.response.mapMarkers && message.response.mapMarkers.markers) || [];
-			fn(markers);
-		});
-	}
-
-	calculatePrices(args) {
-		const parts = args.split(/\s+/);
-		if (parts.length == 1) {
-			//TODO: General search for items in shop without payment item
-			this.sendTeamMessage('Wrong syntax! Try: !price "payment" "item"');
-			return;
-		}
-
-		const payment = parts[0];
-		const paymentId = this.getPaymentId(payment);
-		var itemId, itemName;
-
-		if (!paymentId) {
-			//CASE FOR DIREKT ITEM LOOKUP
-			itemName = parts.join(" ");
-			itemId = this.getItemIdbyName(itemName);
-		} else {
-			//ITEM LOOKUP WITH PAYMENT METHOD
-			itemName = parts.slice(1).join(" ");
-			itemId = this.getItemIdbyName(itemName);
-		}
-
-		if (!itemId) {
-			this.sendTeamMessage('No item found! Try: !price "payment" "item"');
-			return;
-		}
-
-		this.withMarkers((allMapMarkers) => {
-			if (paymentId) {
-				this.specificItemLookup(
-					itemId,
-					paymentId,
-					allMapMarkers,
-					payment,
-					itemName,
-				);
-			} else {
-				this.direktItemLookup(itemId, allMapMarkers, itemName);
-			}
-		});
-	}
-
-	// Order SELECTION lives in rustplus/shopLookup.js (pure, snapshot-tested);
-	// these methods only render the picks into chat lines.
-	specificItemLookup(itemId, paymentId, markers, payment, itemName) {
-		const picks = specificOrders(markers, itemId, paymentId);
-
-		if (picks.length === 0) {
-			this.sendTeamMessage(
-				"No shop is selling " + itemName + " for " + payment + ".",
-			);
-			return;
-		}
-
-		for (const { order, marker } of picks) {
-			this.sendTeamMessage(
-				itemName +
-					" selling for " +
-					order.costPerItem +
-					" " +
-					payment +
-					" in " +
-					this.mapCoords(marker),
-			);
-		}
-	}
-
-	direktItemLookup(itemId, markers, itemName) {
-		const picks = direktOrders(markers, itemId);
-
-		if (picks.length === 0) {
-			this.sendTeamMessage("No shop is selling " + itemName + ".");
-			return;
-		}
-
-		for (const { marker } of picks) {
-			this.sendTeamMessage(
-				itemName + " selling in " + this.mapCoords(marker),
-			);
-		}
-	}
-
-	// !find "<item>" — list up to 5 distinct buying options for an item: the price
-	// and which currency (material) it's sold for, plus where. Unlike !price it
-	// doesn't need a payment item, and unlike the direkt lookup it shows the cost.
-	findItem(args) {
-		const itemName = args.trim();
-		if (!itemName) {
-			this.sendTeamMessage('Wrong syntax! Try: !find "item"');
-			return;
-		}
-
-		const itemId = this.getItemIdbyName(itemName);
-		if (!itemId) {
-			this.sendTeamMessage('No item found! Try: !find "item"');
-			return;
-		}
-
-		this.withMarkers((markers) => {
-			// Up to 5 genuinely different buying options (deduped by price+currency,
-			// cheapest first) — selection logic in shopLookup.js.
-			const picks = findOptions(markers, itemId);
-
-			if (picks.length === 0) {
-				this.sendTeamMessage("No shop is selling " + itemName + ".");
-				return;
-			}
-
-			for (const { order, marker } of picks) {
-				this.sendTeamMessage(
-					itemName +
-						": " +
-						order.costPerItem +
-						" " +
-						this.getItemNameById(order.currencyId) +
-						" in " +
-						this.mapCoords(marker),
-				);
-			}
-		});
-	}
-
-	// !compete <item> — the SELLING side of !find: the price to beat in each
-	// main currency (cheapest listing, and which grid it's in). What to actually
-	// list at is the seller's call. Reads the same shared marker snapshot, so it
-	// costs no extra Rust+ call. Market logic is pure — see competeLookup.js.
-	competePrices(args) {
-		const itemName = stripQuotes((args || "").trim());
-		if (!itemName) {
-			this.sendTeamMessage("Wrong syntax! Try: !compete mp5a4");
-			return;
-		}
-		const itemId = this.getItemIdbyName(itemName);
-		if (!itemId) {
-			this.sendTeamMessage('No item found! Try: !compete "item"');
-			return;
-		}
-		// The matcher is fuzzy ("mp5" -> MP5A4), so answer under the name the
-		// market actually uses, not the abbreviation that was typed.
-		const label = this.getItemNameById(itemId);
-		this.withMarkers((markers) => {
-			const market = competeMarket(
-				markers,
-				itemId,
-				mainCurrencies(this.paymentItems),
-			);
-			for (const line of competeLines(label, market, (m) => this.mapCoords(m))) {
-				this.sendTeamMessage(line);
-			}
-		});
 	}
 
 	// !translate <lang> <text> — translate `text` to `lang` via DeepL (source is
@@ -2760,574 +1164,6 @@ class RustPlusBot {
 		});
 	}
 
-	// Reload the persisted !watch list from the backend (same backend-token-race
-	// retry idiom as PlayerTracker.load — a container start pushes this bot
-	// before our backend login landed, so `undefined` means retry, never "empty").
-	// Merge-only: anything the team watched while the backend was unreachable
-	// wins over the stored snapshot.
-	loadWatchedItems(attempt = 0) {
-		if (this.stopped || this.watchLoaded) return;
-		this.botManager.getWatchedItems(this.botId).then((stored) => {
-			if (this.stopped || this.watchLoaded) return;
-			if (stored === undefined) {
-				const delay = attempt < 5 ? 20000 : 5 * 60 * 1000;
-				this.watchReloadTimer = setTimeout(
-					() => this.loadWatchedItems(attempt + 1),
-					delay,
-				);
-				return;
-			}
-			this.watchLoaded = true;
-			let restored = 0;
-			for (const [id, name] of Object.entries(stored || {})) {
-				// JSON object keys are strings; the in-memory map is keyed by the
-				// numeric item id diffWatchedListings compares against.
-				const itemId = Number(id);
-				if (!Number.isFinite(itemId) || this.watchedItems.has(itemId)) continue;
-				this.watchedItems.set(itemId, name);
-				restored++;
-			}
-			if (restored > 0) {
-				// Seed current listings as already-seen — a reload must alert on
-				// FUTURE listings, not re-announce everything on the map.
-				this.withMarkers((markers) => {
-					const { nextSeen } = diffWatchedListings(
-						markers,
-						new Set(this.watchedItems.keys()),
-						this.watchSeen,
-					);
-					this.watchSeen = nextSeen;
-				});
-				this.log.info(`restored ${restored} watched item(s) from backend`);
-			}
-		});
-	}
-
-	// Full-set replace on the bot doc, fire-and-forget (trackedPlayers contract).
-	persistWatchedItems() {
-		const stored = {};
-		for (const [id, name] of this.watchedItems) stored[String(id)] = name;
-		this.botManager.saveWatchedItems(this.botId, stored);
-	}
-
-	// !watch "<item>" — alert team chat when the item gets newly listed / restocked in
-	// any vending machine. Seeds current listings as already-seen so only future ones
-	// alert. !unwatch / !watchlist manage it.
-	watchItem(args) {
-		const itemName = args.trim();
-		if (!itemName) {
-			this.sendTeamMessage('Wrong syntax! Try: !watch "item"');
-			return;
-		}
-		const itemId = this.getItemIdbyName(itemName);
-		if (!itemId) {
-			this.sendTeamMessage('No item found! Try: !watch "item"');
-			return;
-		}
-		if (this.watchedItems.has(itemId)) {
-			this.sendTeamMessage("Already watching " + itemName + ".");
-			return;
-		}
-		this.watchedItems.set(itemId, itemName);
-		this.persistWatchedItems();
-		// Seed current listings so we only alert on new/restocked ones from here.
-		this.withMarkers((markers) => {
-			const { nextSeen } = diffWatchedListings(markers, new Set([itemId]), new Set());
-			for (const key of nextSeen) this.watchSeen.add(key);
-			this.sendTeamMessage(
-				'Watching "' + itemName + '" — will alert on new listings.',
-			);
-		});
-	}
-
-	unwatchItem(args) {
-		const q = (args || "").trim().toLowerCase();
-		if (!q) {
-			this.sendTeamMessage('Usage: !unwatch "item"');
-			return;
-		}
-		for (const [id, name] of this.watchedItems) {
-			if (name.toLowerCase() === q || name.toLowerCase().includes(q)) {
-				this.watchedItems.delete(id);
-				this.persistWatchedItems();
-				this.sendTeamMessage("Stopped watching " + name + ".");
-				return;
-			}
-		}
-		this.sendTeamMessage('Not watching "' + args + '".');
-	}
-
-	listWatched() {
-		if (this.watchedItems.size === 0) {
-			this.sendTeamMessage("Not watching any items.");
-			return;
-		}
-		this.sendTeamMessage("Watching: " + [...this.watchedItems.values()].join(", "));
-	}
-
-	// Per-tick hook (from the shared MarkerFeed): announce newly-listed/restocked watched items.
-	checkWatchedItems(markers) {
-		if (this.watchedItems.size === 0) return;
-		const { newListings, nextSeen } = diffWatchedListings(
-			markers,
-			new Set(this.watchedItems.keys()),
-			this.watchSeen,
-		);
-		this.watchSeen = nextSeen;
-		for (const { order, marker } of newListings) {
-			const name = this.watchedItems.get(order.itemId);
-			this.sendTeamMessage(
-				"Watch: " +
-					name +
-					" listed for " +
-					order.costPerItem +
-					" " +
-					this.getItemNameById(order.currencyId) +
-					" in " +
-					this.mapCoords(marker),
-			);
-		}
-	}
-
-	// --- Device maintenance: wipe purge, destroyed-device removal, upkeep ---
-	// Upkeep below this many seconds triggers a team-chat alert from the poll.
-	// 1h, deliberately tight: below-24h is the NORMAL state of most TCs, so the
-	// old 24h warning re-fired after every restart/redeploy and read as spam.
-	// Below-1h is an actual emergency, and the poll (10 min) still catches the
-	// 60->0 window comfortably.
-	static UPKEEP_THRESHOLD_SECS = 60 * 60; // 1h
-	static DEVICE_MAINTENANCE_MS = 10 * 60 * 1000; // 10 min
-	static ENTITY_INFO_TIMEOUT_MS = 8000;
-
-	// Promisified getEntityInfo (rpRequest handles the timeout so an unreachable
-	// entity can't hang a scan). Resolves { payload, notFound }: notFound is the
-	// server explicitly answering "not_found" — the entity was destroyed or picked
-	// up. An UNPOWERED device still exists and answers with a payload, so it is
-	// NOT notFound; and timeouts/other errors leave notFound false so lag can
-	// never delete anything.
-	async entityInfoOnce(id) {
-		const message = await this.rpRequest((cb) =>
-			this.rustplus.getEntityInfo(id, cb),
-		);
-		const response = (message && message.response) || {};
-		const payload = response.entityInfo && response.entityInfo.payload;
-		return {
-			payload: payload || null,
-			// AppEntityType: 1 Switch, 2 Alarm, 3 StorageMonitor (dashboard panels
-			// split switch rows from TC-monitor rows by this).
-			type: (response.entityInfo && response.entityInfo.type) || null,
-			notFound: !!(response.error && response.error.error === "not_found"),
-		};
-	}
-
-	// One pass over every stored device: read each entity once and share the result
-	// between destroyed-device cleanup and the upkeep alerts (upkeep used to run its
-	// own full scan). Returns [{ id, name, payload, notFound }], or null when the
-	// device list couldn't be read (backend down — do nothing rather than guess).
-	async scanDevices() {
-		let devices;
-		try {
-			devices = await this.botManager.getDevices(this.botId);
-		} catch (err) {
-			return null;
-		}
-		if (!devices) return null;
-		return Promise.all(
-			Object.keys(devices).map(async (id) => {
-				const { payload, type, notFound } = await this.entityInfoOnce(id);
-				return { id, name: devices[id], payload, type, notFound };
-			}),
-		);
-	}
-
-	// One device scan, shared by everyone who wants one.
-	//
-	// scanDevices() costs one getEntityInfo per paired device, fired concurrently.
-	// That spends a bucket the GAME SERVER enforces — 25 tokens refilling at 3/s
-	// per player, and exceeding it drops requests and closes the companion socket,
-	// with hot reconnect loops reported to extend the throttle for tens of minutes
-	// (see apiLedger.js). The dashboard path was guarded; the chat path was not, so
-	// five !upkeep lines on a bot with ten devices was 50 requests in five seconds
-	// and the bot went dark.
-	//
-	// A result younger than maxAgeMs is reused, and callers that arrive while a
-	// scan is in flight await THAT scan rather than starting their own.
-	// The window is on the CLOCK, not on the result: a failed scan stamps it too,
-	// so a bot whose backend is down does not re-dial on every chat line. Callers
-	// already treat a null as "say nothing rather than guess".
-	async sharedDeviceScan(maxAgeMs = RustPlusBot.DASHBOARD_DEVICES_MS, now = Date.now()) {
-		if (now - this.deviceStatesFetchedAt <= maxAgeMs) {
-			return this.deviceStates;
-		}
-		if (this.deviceScanPromise) return this.deviceScanPromise;
-
-		this.deviceScanInflight = true;
-		this.deviceScanPromise = this.scanDevices()
-			.then((scans) => {
-				if (scans) this.deviceStates = scans;
-				return scans;
-			})
-			.catch(() => null)
-			.finally(() => {
-				this.deviceScanInflight = false;
-				this.deviceScanPromise = null;
-				// Stamped even on failure: a bot whose backend is down must not
-				// retry the scan on every chat line.
-				this.deviceStatesFetchedAt = Date.now();
-			});
-		return this.deviceScanPromise;
-	}
-
-	// Read every paired device and keep the ones that are Tool Cupboards (storage
-	// monitors with upkeep). Returns [{ id, name, payload }].
-	async collectToolCupboards() {
-		const scans = await this.sharedDeviceScan();
-		if (!scans) return [];
-		return scans.filter((m) => isToolCupboard(m.payload));
-	}
-
-	// !upkeep — compact hours-only overview of every paired TC on one line:
-	// "main - 3hr10min, outer1 - 10hr05min". The detail (exact time + material
-	// stock) moved to !upkeep <name>, same format as the LOW UPKEEP alert.
-	async upkeepInfo(args) {
-		const name = stripQuotes((args || "").trim());
-		if (name) return this.upkeepDetail(name);
-
-		const tcs = await this.collectToolCupboards();
-		if (tcs.length === 0) {
-			this.sendTeamMessage(
-				"No Tool Cupboard monitor paired. Pair a storage monitor on your TC, then !add tc.",
-			);
-			return;
-		}
-		for (const line of upkeepSummaryLines(tcs)) {
-			this.sendTeamMessage(line);
-		}
-	}
-
-	// !upkeep <name> — one TC in full: precise time left + upkeep-material stock.
-	async upkeepDetail(name) {
-		let devices;
-		try {
-			devices = await this.botManager.getDevices(this.botId);
-		} catch (err) {
-			devices = null;
-		}
-		const found = findDeviceByName(devices, name);
-		if (!found) {
-			this.sendTeamMessage(
-				'No device named "' + name + '". !devices lists what\'s saved.',
-			);
-			return;
-		}
-		const { payload, notFound } = await this.entityInfoOnce(found.id);
-		if (notFound) {
-			this.sendTeamMessage(
-				'"' + found.name + '" no longer exists in game (destroyed or picked up).',
-			);
-			return;
-		}
-		if (!payload) {
-			this.sendTeamMessage('"' + found.name + "\" didn't answer - try again.");
-			return;
-		}
-		if (!isToolCupboard(payload)) {
-			this.sendTeamMessage(
-				'"' + found.name + '" is not a TC monitor - it reports no upkeep.',
-			);
-			return;
-		}
-		this.sendTeamMessage(
-			found.name + " - " + upkeepMessage(payload, (iid) => this.getItemNameById(iid)),
-		);
-	}
-
-	// --- Live-dashboard lazy refresh + web actions ---
-	static DASHBOARD_TIME_MS = 60 * 1000; // getTime while watched: 1 token/min
-	// Longest text one !translate may bill to the shared DeepL key.
-	static MAX_TRANSLATE_CHARS = 200;
-
-	static DASHBOARD_DEVICES_MS = 60 * 1000; // device scan while watched: N tokens/min
-	static DASHBOARD_GROUPS_MS = 10 * 1000; // groups re-read: backend only, 0 Rust+ cost
-	// getInfo while watched: 2 tokens/min. Faster than the others because this
-	// is the population counter in the page header — a minute-old pop on a 350-
-	// slot server reads as broken.
-	static DASHBOARD_INFO_MS = 30 * 1000;
-
-	// Fire-and-forget: called from every getDashboardSnapshot read. The read
-	// itself stays synchronous and zero-cost — fresh data lands in the caches
-	// for a LATER push (at the 2s push cadence the lag is invisible). Stamps
-	// fetchedAt even on failure so a broken call can't turn into a hammer.
-	maybeRefreshDashboardState() {
-		if (
-			this.stopped ||
-			!this.rustplus ||
-			!this.rustplus.websocket ||
-			!this.rustplus.isConnected()
-		) {
-			return;
-		}
-		const now = Date.now();
-		if (
-			!this.gameTimeInflight &&
-			now - this.gameTimeFetchedAt > RustPlusBot.DASHBOARD_TIME_MS
-		) {
-			this.gameTimeInflight = true;
-			this.rpRequest((cb) => this.rustplus.getTime(cb)).then((msg) => {
-				this.gameTimeInflight = false;
-				this.gameTimeFetchedAt = Date.now();
-				const t = msg && msg.response && msg.response.time;
-				if (t) this.gameTime = this.noteGameTime(t);
-			});
-		}
-		// Live pop/queue for the header. Replaces serverInfo wholesale, which also
-		// keeps mapSize/seed/wipeTime current for grid math and the client's
-		// mapVersion — the wipe BASELINE is the persisted one (see checkWipe), so
-		// refreshing this can't disturb wipe detection. A partial/failed answer is
-		// dropped rather than clobbering a good one.
-		if (
-			!this.serverInfoInflight &&
-			now - this.serverInfoFetchedAt > RustPlusBot.DASHBOARD_INFO_MS
-		) {
-			this.serverInfoInflight = true;
-			this.rpRequest((cb) => this.rustplus.getInfo(cb)).then((msg) => {
-				this.serverInfoInflight = false;
-				this.serverInfoFetchedAt = Date.now();
-				const info = msg && msg.response && msg.response.info;
-				if (info && info.mapSize) this.serverInfo = info;
-			});
-		}
-		this.maybeRefreshDeviceState(now);
-	}
-
-	// The device half of the lazy dashboard refresh, callable on its own: the
-	// admin panel's devices read (BotManager.getDevicesSnapshot) kicks THIS
-	// rather than the whole dashboard set, so watching a bot's admin page costs
-	// the device scan but not the getTime/getInfo cadence a live-map viewer pays.
-	maybeRefreshDeviceState(now = Date.now()) {
-		// A latched bot is refused every request by the game server, so polling on
-		// a viewer's behalf spends tokens that can only come back as errors — and
-		// keeps the socket busy enough to look alive. The half-hour re-probe is
-		// the only thing allowed to talk to a broken pairing.
-		if (this.pairingBroken) return;
-		if (
-			this.stopped ||
-			!this.rustplus ||
-			!this.rustplus.websocket ||
-			!this.rustplus.isConnected()
-		) {
-			return;
-		}
-		// Same shared scan the chat commands take, so a viewer opening the panel
-		// while someone types !upkeep costs one scan between them, not two.
-		this.sharedDeviceScan(RustPlusBot.DASHBOARD_DEVICES_MS, now);
-		// Groups used to ride the device-scan interval, which meant a !gadd could
-		// sit invisible for a minute AND was skipped entirely whenever the scan
-		// was in flight or not yet due. This is a BACKEND read, not a Rust+ call —
-		// it costs nothing against the game's token bucket — so it gets its own,
-		// much shorter clock. Mutations write straight through (see
-		// noteDeviceGroupsChanged); this loop is the safety net that catches
-		// changes made outside this instance, e.g. the backend pruning group
-		// membership when a device is removed.
-		if (
-			!this.deviceGroupsInflight &&
-			now - this.deviceGroupsFetchedAt > RustPlusBot.DASHBOARD_GROUPS_MS
-		) {
-			this.deviceGroupsInflight = true;
-			this.fetchDeviceGroups().then((groups) => {
-				this.deviceGroupsInflight = false;
-				this.deviceGroupsFetchedAt = Date.now();
-				if (groups !== undefined) this.deviceGroupsCache = groups;
-			});
-		}
-	}
-
-	// Every getTime answer, wherever it came from, teaches the rate curve — the
-	// clock's speed varies ~10x over a day and no AppTime field describes that
-	// shape, so it has to be observed (see gameClock.js). Returns the cache
-	// entry the dashboard ships: the raw payload plus the two answers the web
-	// would otherwise have to recompute (and get wrong).
-	noteGameTime(t) {
-		if (!t) return this.gameTime;
-		const fetchedAt = Date.now();
-		this.clockCurve.note(t.time, fetchedAt);
-		const next = nextSunEvent(t, this.clockCurve);
-		return {
-			time: t.time,
-			sunrise: t.sunrise,
-			sunset: t.sunset,
-			dayLengthMinutes: t.dayLengthMinutes,
-			// Server's manual time multiplier (1 on both prod servers) — NOT the
-			// day/night curve, which is what minPerGameHour carries.
-			timeScale: t.timeScale,
-			minPerGameHour: currentRate(t, this.clockCurve),
-			nextEvent: {
-				kind: next.kind,
-				at: next.at,
-				minutes: next.realMinutes,
-				learned: next.learned,
-			},
-			fetchedAt,
-		};
-	}
-
-	// --- Dashboard cache invalidation ---
-	// Anything that changes the device registry or the groups map has to reach
-	// the web panel on the NEXT 2s push, not whenever the lazy interval next
-	// comes round — a !gadd that takes a minute (or a page reload) to show up
-	// reads as broken. Groups arrive with the new map already in hand, so they
-	// are written through and the fetch clock reset; device rows need a real
-	// entity scan, so they can only be marked stale.
-
-	// Registry changed (!add / !remove / destroyed device / wipe purge): the next
-	// snapshot read rescans instead of waiting out DASHBOARD_DEVICES_MS.
-	noteDevicesChanged() {
-		this.deviceStatesFetchedAt = 0;
-	}
-
-	// Groups changed. Pass the new map to publish it immediately; pass nothing
-	// when the change happened backend-side (device removal prunes membership)
-	// and only the re-read is due.
-	noteDeviceGroupsChanged(groups) {
-		if (groups) this.deviceGroupsCache = groups;
-		this.deviceGroupsFetchedAt = 0;
-	}
-
-	// One switch's live value changed (chat !toggle / !toggleh). Patching the
-	// cached payload keeps the web row in step without spending a scan — same
-	// trick setDeviceValueFromWeb uses for the web's own flips.
-	noteDeviceValue(deviceId, value) {
-		if (!this.deviceStates) return;
-		const dev = this.deviceStates.find((d) => String(d.id) === String(deviceId));
-		if (dev && dev.payload) dev.payload.value = !!value;
-	}
-
-	// Web dashboard group toggle — silent, same contract as the switch one
-	// above. The group owns the state: it's persisted FIRST (so the flip sticks
-	// even when a member is unpowered/unreachable) and every member is then SET
-	// to it, never flipped individually — that's what makes a mixed group
-	// converge, exactly like !t does in game.
-	async setGroupValueFromWeb(groupName, value) {
-		if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
-			return false;
-		}
-		const groups = await this.fetchDeviceGroups();
-		if (groups === undefined) return false;
-		const verdict = classifyGroupSet(groups, groupName, value);
-		if (verdict.kind !== "ok") return false;
-		const saved = await this.botManager.setDeviceGroups(this.botId, verdict.groups);
-		if (!saved) return false;
-		this.noteDeviceGroupsChanged(verdict.groups); // next push confirms, no refetch
-		await Promise.all(
-			verdict.members.map((id) =>
-				this.rpRequest((cb) =>
-					this.rustplus.setEntityValue(id, verdict.newState, cb),
-				),
-			),
-		);
-		// Member switches now read the new state; keep the switch rows in step
-		// instead of showing stale values until the next 60s scan.
-		for (const id of verdict.members) this.noteDeviceValue(id, verdict.newState);
-		return true;
-	}
-
-	// Web dashboard switch toggle — silent (no team-chat line, unlike !toggle).
-	// The cache is updated on success so the next 2s push confirms the flip
-	// without waiting out the 60s scan interval.
-	async setDeviceValueFromWeb(deviceId, value) {
-		if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
-			return false;
-		}
-		const resp = await this.rpRequest((cb) =>
-			this.rustplus.setEntityValue(deviceId, !!value, cb),
-		);
-		const err = resp && resp.response && resp.response.error;
-		const ok = !!resp && !err;
-		if (ok) this.noteDeviceValue(deviceId, value);
-		return ok;
-	}
-
-	startDeviceMaintenance() {
-		if (this.maintenanceInterval) clearInterval(this.maintenanceInterval);
-		this.maintenanceInterval = this.guardedInterval(
-			"device maintenance",
-			() => this.deviceMaintenance(),
-			RustPlusBot.DEVICE_MAINTENANCE_MS,
-		);
-	}
-
-	// The 10-min device pass: wipe check first (a wipe empties the whole list, so
-	// per-device removals would only spam), then drop devices the server says no
-	// longer exist, then upkeep alerts from the same scan.
-	async deviceMaintenance() {
-		if (!this.rustplus || !this.rustplus.websocket || !this.rustplus.isConnected()) {
-			return;
-		}
-		try {
-			if (await this.checkWipe()) return;
-			const scans = await this.sharedDeviceScan();
-			if (!scans) return;
-			await this.removeDestroyedDevices(scans);
-			this.applyUpkeepAlerts(scans.filter((s) => !s.notFound));
-		} catch (err) {
-			this.log.error("device maintenance failed:", err.message);
-		}
-	}
-
-	// A destroyed/picked-up smart device never comes back under the same id (the
-	// replacement pairs with a NEW id), so a "not_found" answer means the stored
-	// entry is dead weight: drop it and tell the team. Unpowered-but-standing
-	// devices still answer getEntityInfo and are kept.
-	async removeDestroyedDevices(scans) {
-		for (const scan of scans) {
-			if (!scan.notFound) continue;
-			const removed = await this.botManager.removeDevice(this.botId, scan.id);
-			if (!removed) continue; // backend blip — keep it, retry next pass
-			this.upkeepAlerted.delete(String(scan.id));
-			this.noteDevicesChanged();
-			this.noteDeviceGroupsChanged(); // backend pruned it out of its group
-			this.sendTeamMessage(
-				'Removed "' +
-					scan.name +
-					'" (id ' +
-					scan.id +
-					") - it no longer exists in game (destroyed or picked up).",
-			);
-		}
-	}
-
-	// Upkeep alerts from an existing scan (diffUpkeepAlerts ignores non-TC
-	// payloads). Two tiers: crossing below 1h warns once, actually running OUT
-	// escalates once more — the base is decaying at that point. Each tier fires
-	// once and only re-arms after a refill above the threshold (no respam).
-	applyUpkeepAlerts(monitors) {
-		if (!monitors || monitors.length === 0) return;
-		const { alerts, nextAlerted } = diffUpkeepAlerts(
-			monitors,
-			RustPlusBot.UPKEEP_THRESHOLD_SECS,
-			this.upkeepAlerted,
-			(iid) => this.getItemNameById(iid),
-		);
-		this.upkeepAlerted = nextAlerted;
-		for (const a of alerts) {
-			if (a.tier !== "expired") {
-				this.sendTeamMessage("LOW UPKEEP " + a.name + " - " + a.message);
-				continue;
-			}
-			// Name what ran out — "refill the TC" doesn't say WHICH pile to haul.
-			const missing = missingUpkeepText(a.payload, (iid) =>
-				this.getItemNameById(iid),
-			);
-			this.sendTeamMessage(
-				"UPKEEP EXPIRED " +
-					a.name +
-					" - base is decaying" +
-					(missing ? ", " + missing : "") +
-					"!",
-			);
-		}
-	}
-
 	// --- Wipe detection + purge (see rustplus/wipeDetect.js for the reasoning) ---
 	// Compare the server's wipe fingerprint (wipeTime/seed/mapSize) against the
 	// persisted baseline; on change every stored entity id is dead (and may even be
@@ -3370,10 +1206,8 @@ class RustPlusBot {
 			const persisted = await this.botManager.setWipeState(this.botId, current);
 			if (!persisted) return false;
 
-			// Per-wipe scratch state: alerted TCs and seen vending listings are keyed
-			// by dead ids now.
+			// Per-wipe scratch state: the alerted TCs are keyed by dead ids now.
 			this.upkeepAlerted = new Set();
-			this.watchSeen = new Set();
 			this.lastPairedId = null;
 			this.lastPairedAt = 0;
 			// clearDevices() emptied both the registry and every group — the web
@@ -3383,10 +1217,8 @@ class RustPlusBot {
 			this.noteDeviceGroupsChanged({});
 			// The map itself is new: fresh mapSize/seed for grid math right away.
 			if (info) this.serverInfo = info;
-			// Shared per-server event history (heli/cargo/oil timestamps, marker ids,
-			// monuments) is pre-wipe garbage — reset so !heli answers "hasnt been seen
-			// yet" instead of reporting a heli from the old map. Idempotent across the
-			// server's bots.
+			// The shared map (monuments, dimensions, JPEG) belongs to the old world —
+			// drop it so the feed refetches. Idempotent across the server's bots.
 			if (this.feed && this.feed.resetForWipe) this.feed.resetForWipe();
 			// Tracked players reset each wipe too — who's worth tracking changes
 			// with the map.
@@ -3429,7 +1261,6 @@ class RustPlusBot {
 	// How long an id-less !add trusts the pending pairing. Matches the FCM
 	// listener's replay window (stalePush.js) — one story: pair, then name it
 	// within 10 minutes.
-	static PAIRING_FRESH_MS = 10 * 60 * 1000;
 
 	// Confirm EVERY smart-entity pairing in team chat — alarms and storage monitors
 	// used to pair with no feedback at all. Switches/monitors need a team-chosen
@@ -3598,26 +1429,6 @@ class RustPlusBot {
 				queued: info.queuedPlayers != null ? info.queuedPlayers : null,
 				timeText: formatRustTime(timeObj && timeObj.time),
 				onlineNames,
-				events: {
-					heli: {
-						activeGrid:
-							this.feed && this.feed.heliMarker
-								? this.mapCoords(this.feed.heliMarker)
-								: null,
-						leftAt: (this.feed && this.feed.heliLeft) || null,
-						spawnedAt: (this.feed && this.feed.lastHeli) || 0,
-					},
-					cargo: {
-						activeGrid:
-							this.feed && this.feed.cargoMarker
-								? this.mapCoords(this.feed.cargoMarker)
-								: null,
-						leftAt: (this.feed && this.feed.cargoLeft) || null,
-						spawnedAt: (this.feed && this.feed.lastCargo) || 0,
-					},
-					large: { calledAt: (this.feed && this.feed.lastLarge) || null },
-					small: { calledAt: (this.feed && this.feed.lastSmall) || null },
-				},
 			});
 
 			this.botManager.updateStatusPanel(this.discordChannel, embed);
@@ -3640,5 +1451,21 @@ class RustPlusBot {
 		return markerPosition(marker, mapSize);
 	}
 }
+
+// The command surfaces and the dashboard's caches live in their own files and
+// are mixed in here. They are methods, not helpers: each one reads and writes
+// this bot's state and answers in its team chat, so `this` has to stay the bot.
+// What the split buys is that RustPlusBot itself is now about the CONNECTION —
+// dialling, staying up, the team poll, chat, pairing and wipes — instead of
+// also being every leaf command in the product.
+Object.assign(
+	RustPlusBot.prototype,
+	require("./deviceCommands.js"),
+	require("./deviceMaintenance.js"),
+	require("./trackGroupCommands.js"),
+	require("./dashboardState.js"),
+	require("./chatSend.js"),
+	require("./pairingProbe.js"),
+);
 
 module.exports = RustPlusBot;

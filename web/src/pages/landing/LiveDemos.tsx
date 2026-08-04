@@ -40,15 +40,13 @@ const DEMO_REPLIES: Record<string, string> = {
   // Real shape, from timeFormat.wipeMessage: two halves joined by a pipe, and
   // no map size or seed (!wipe has never answered with those).
   "!wipe": "Last wipe 29d 4h ago | next in 1d 20h",
-  // !heli and !cargo used to sit here. Rust+ stopped sending event map
-  // markers, so both are shelved and the demo must not teach them.
   // upkeepInfo's real overview format, not the old prettified one.
   "!upkeep": "main - 41hr00min, farm - 9hr00min, comp - 38min",
   // trackedOnline's real wording: the names, then the count, one line.
   "!online": "Online now: wickedlad, dex - 2 of 6 tracked.",
   "!devices": "6 devices: base (3), sam site, heater, neon sign.",
-  // 30 is what !help lists now: every key in RustCommandHandler's table minus
-  // the three in HIDDEN_FROM_HELP and the ten in SHELVED_COMMANDS.
+  // 30 is what !help lists: every key in RustCommandHandler's table minus the
+  // three in HIDDEN_FROM_HELP.
   "!help": "30 commands: !pop !time !wipe !upkeep !t !track !online !tgnew …",
 };
 
@@ -408,12 +406,6 @@ const TeamDemo: React.FC = () => (
     </div>
   </section>
 );
-
-// EventsDemo lived here until 2026-08-04. It rendered the dashboard Events
-// panel with the hero snapshot's heli and cargo positions. Rust+ stopped
-// sending event map markers, the real panel is hidden (MARKERS_SHELVED in
-// ServerDashboard.tsx), and tsc -b refuses an unused component, so the markup
-// went with it. It is in git at the commit that removed it.
 
 const UpkeepDemo: React.FC = () => (
   <section className="panel">

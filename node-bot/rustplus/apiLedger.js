@@ -33,15 +33,13 @@ const PLAYER_REFILL_PER_SEC = 3;
 const TOKEN_COSTS = {
 	sendTeamMessage: 2,
 	getMap: 5, // full map image — why !wipe-time map refreshes are expensive
-	// Camera features (unused by the bot today, kept for completeness).
-	cameraInput: 0.01,
 };
 const DEFAULT_COST = 1;
 
 // Keys of the sendRequest(data) object that are request PARAMETERS, not the
 // request type. (seq/playerId/playerToken are added inside sendRequest and
 // never appear in `data`, but skip them anyway — defensive.)
-const META_KEYS = new Set(["entityId", "cameraId", "seq", "playerId", "playerToken"]);
+const META_KEYS = new Set(["entityId", "seq", "playerId", "playerToken"]);
 
 // The one AppRequest field that names the request: {entityId, getEntityInfo:{}}
 // -> "getEntityInfo". "unknown" rather than throwing on anything unexpected —

@@ -213,14 +213,13 @@
   mask-image: linear-gradient(90deg, transparent 0, #000 18%);
 }
 
-/* Markers are the live map's own .mm-* elements (App.css), which read three
+/* Markers are the live map's own .mm-* elements (App.css), which read two
    scale vars the dashboard rewrites on every zoom step. Nothing zooms here,
    so they are constants:
-     --marker-scale  team and events, constant screen size on the live map too
-     --zoom-scale    monuments and shops. The live map hands these 0.5 at fit
-                     zoom, because there you zoom in to read a monument name.
-                     A still frame has no zoom, so they are drawn full size.
-     --cluster-scale the counted shop stack, one notch up so the number reads. */
+     --marker-scale  the team, constant screen size on the live map too
+     --zoom-scale    monuments. The live map hands this 0.5 at fit zoom,
+                     because there you zoom in to read a monument name. A still
+                     frame has no zoom, so they are drawn full size. */
 .lp-map-scene {
   position: absolute;
   /* The frame is wider than the hero is tall, so the square scene is cropped
@@ -232,7 +231,6 @@
   height: 100%;
   --marker-scale: 1;
   --zoom-scale: 0.95;
-  --cluster-scale: 1.05;
 }
 
 .lp-map-scene img {
@@ -332,48 +330,6 @@
 }
 
 .lp-legend i.round { border-radius: 50%; }
-.lp-legend i.diamond { width: 7px; height: 7px; transform: rotate(45deg); }
-/* Same pentagon as the map mark (.mm-rock), so the swatch and the thing it
-   names are the same shape. */
-.lp-legend i.pentagon {
-  width: 9px;
-  height: 9px;
-  clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%);
-}
-
-/* ---------- Stat strip ---------- */
-
-.lp-stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  background: var(--bg-header);
-  border-bottom: 1px solid var(--border);
-}
-
-.lp-stat {
-  padding: clamp(18px, 2.4vw, 26px) clamp(16px, 2.4vw, 30px);
-  border-right: 1px solid var(--border);
-}
-
-.lp-stat:last-child { border-right: none; }
-
-.lp-stat b {
-  display: block;
-  font-family: var(--font-mono);
-  font-size: clamp(19px, 2.4vw, 26px);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.lp-stat span {
-  display: block;
-  margin-top: 5px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
 
 /* ---------- Section scaffolding ---------- */
 
@@ -491,31 +447,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Row-list proof (tracked players, switches, upkeep) */
-.lp-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 18px;
-  border-bottom: 1px solid var(--border-soft);
-  font-size: var(--fs-base);
-}
-
-.lp-row:last-child { border-bottom: none; }
-.lp-row .lp-grow { flex: 1; }
-
-.lp-row-meta {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.lp-row.on { background: var(--bg-on); }
-.lp-row.on .lp-row-meta { color: var(--ok); }
-.lp-row.warnrow { background: #1f1a12; border-top: 1px solid var(--border-warn); }
-.lp-row.warnrow .lp-row-meta { color: var(--warn); font-weight: 600; }
-.lp-row.warnrow span:first-of-type { color: var(--warn); font-weight: 600; }
-
 .lp-pill {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -536,54 +467,6 @@
 }
 
 .lp-status.off { background: var(--text-muted); }
-
-/* ---------- Command wall ----------
-   38 commands is the product's actual depth, so it gets shown rather
-   than summarised. Mono columns read as texture from a distance and as
-   a reference up close. */
-
-.lp-cmds {
-  display: grid;
-  gap: 18px;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  /* Groups hug their contents — stretching a 3-command group to the height of
-     an 11-command one leaves a box that's mostly void. */
-  align-items: start;
-}
-
-.lp-cmdgroup {
-  border: 1px solid var(--border);
-  background: var(--bg-panel);
-  display: flex;
-  flex-direction: column;
-}
-
-.lp-cmdgroup h3 {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-}
-
-.lp-cmdlist {
-  padding: 14px 16px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-
-.lp-cmdlist code {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--text-secondary);
-  background: var(--bg-inset);
-  border: 1px solid var(--border-soft);
-  padding: 3px 7px;
-}
 
 /* ---------- Dashboard band ---------- */
 
@@ -860,7 +743,6 @@
     height: 150vw;
     transform: translate(-50%, -50%);
     --zoom-scale: 0.55;
-    --cluster-scale: 0.8;
   }
 
   .lp-scrim {
@@ -875,8 +757,6 @@
   .lp-hero-body { padding-block: 36px 44px; max-width: none; }
   .lp-hero h1 { font-size: clamp(34px, 10vw, 48px); }
   .lp-stats { grid-template-columns: repeat(2, 1fr); }
-  .lp-stat:nth-child(2n) { border-right: none; }
-  .lp-stat:nth-child(-n + 2) { border-bottom: 1px solid var(--border); }
 }
 
 /* ---------- Live-view showcase (#live) ----------
@@ -947,7 +827,6 @@
   .lp-table th,
   .lp-table td { padding-inline: 12px; }
 }
-
 
 /* ==========================================================================
    Marketing pages (marketing/MarketingPage.tsx)

@@ -1,7 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const RustCommandHandler = require("./RustCommandHandler.js");
-const { SHELVED_COMMANDS, SHELVED_NOTICE } = require("./shelvedCommands.js");
 
 // !help used to go out as one 363-char line, which Rust truncates around 128 —
 // everything from !toggle onwards never reached the player. It now splits.
@@ -41,40 +40,35 @@ test("!help still advertises every visible command, and no hidden one", () => {
 	}
 });
 
-test("!help does not advertise a command Rust+ no longer has data for", () => {
-	const all = helpLines().join(" ");
-	for (const cmd of SHELVED_COMMANDS) {
-		// Word boundary: "!watch" is a prefix of "!watchlist", and "!find" would
-		// otherwise be satisfied by nothing at all once both are gone.
-		assert.ok(
-			!new RegExp(`${cmd}\\b`).test(all),
-			`shelved command still advertised: ${cmd}`,
-		);
+// Rust+ stopped sending vending-machine and event map markers in 2026-08
+// (rust_reboot/main #159958), so these commands were DELETED rather than left to
+// answer "not seen" forever. This is the tripwire against one being reintroduced
+// from an old branch without the data behind it.
+test("commands Rust+ no longer carries data for are gone, not just hidden", () => {
+	const sent = [];
+	const handler = newHandler(sent);
+	handler.dispatch("!help", "Nils");
+	const all = sent.join(" ");
+	for (const cmd of [
+		"!heli",
+		"!cargo",
+		"!small",
+		"!large",
+		"!price",
+		"!find",
+		"!compete",
+		"!watch",
+		"!unwatch",
+		"!watchlist",
+	]) {
+		// Word boundary: "!watch" is a prefix of "!watchlist".
+		assert.ok(!new RegExp(`${cmd}\\b`).test(all), `still advertised: ${cmd}`);
+		assert.equal(handler.commands[cmd], undefined, `still dispatchable: ${cmd}`);
 	}
-});
-
-test("a shelved command answers once with why, then goes quiet", () => {
-	const sent = [];
-	const handler = newHandler(sent);
+	// The stub bot has none of their implementations, so any of them firing
+	// would throw rather than fail an assertion.
+	const before = sent.length;
+	handler.dispatch("!price sulfur", "Nils");
 	handler.dispatch("!heli", "Nils");
-	assert.deepEqual(sent, [SHELVED_NOTICE]);
-
-	// Same bot, more shelved commands: the notice costs 2 Rust+ tokens a send,
-	// so spamming !price must not turn into an amplifier.
-	handler.dispatch("!price", "Nils");
-	handler.dispatch("!cargo", "Nils");
-	assert.equal(sent.length, 1);
-
-	// The notice must survive Rust's chat rules, which is why it is one line.
-	assert.ok(SHELVED_NOTICE.length <= 128);
-	// eslint-disable-next-line no-control-regex
-	assert.ok(/^[\x00-\x7F]*$/.test(SHELVED_NOTICE), "must be ASCII");
-});
-
-test("a shelved command never reaches its implementation", () => {
-	const sent = [];
-	const handler = newHandler(sent);
-	// Any of these firing would throw: the bot stub has none of these methods.
-	for (const cmd of SHELVED_COMMANDS) handler.dispatch(`${cmd} sulfur`, "Nils");
-	assert.equal(sent.length, 1, "exactly one notice for the whole burst");
+	assert.equal(sent.length, before, "an unknown command answers nothing at all");
 });

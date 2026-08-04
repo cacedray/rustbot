@@ -1,15 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const {
-	buildStatusEmbed,
-	formatRustTime,
-	eventLine,
-	FOOTER_TAG,
-} = require("./statusPanel.js");
-const { MARKERS_SHELVED } = require("./shelvedCommands.js");
+const { buildStatusEmbed, formatRustTime, FOOTER_TAG } = require("./statusPanel.js");
 
 const NOW = 1_000_000_000_000;
-const minsAgoTs = (m) => NOW - m * 60000;
 const field = (embed, name) => embed.fields.find((f) => f.name.startsWith(name));
 
 test("formatRustTime renders HH:MM and handles edges", () => {
@@ -20,16 +13,7 @@ test("formatRustTime renders HH:MM and handles edges", () => {
 	assert.equal(formatRustTime("nope"), "unknown");
 });
 
-test("eventLine covers active / left / spawned / called / never", () => {
-	assert.equal(eventLine("Heli", { activeGrid: "G12" }, NOW), "Heli: in G12");
-	assert.equal(eventLine("Heli", { leftAt: minsAgoTs(5) }, NOW), "Heli: left 5m ago");
-	assert.equal(eventLine("Heli", { spawnedAt: minsAgoTs(12) }, NOW), "Heli: 12m ago");
-	assert.equal(eventLine("Large Oil", { calledAt: minsAgoTs(3) }, NOW), "Large Oil: 3m ago");
-	assert.equal(eventLine("Cargo", null, NOW), "Cargo: not seen");
-	assert.equal(eventLine("Cargo", { spawnedAt: 0 }, NOW), "Cargo: not seen");
-});
-
-test("buildStatusEmbed renders population, time, teammates and the event field", () => {
+test("buildStatusEmbed renders population, time and teammates", () => {
 	const embed = buildStatusEmbed(
 		{
 			serverName: "Rusticated",
@@ -38,12 +22,6 @@ test("buildStatusEmbed renders population, time, teammates and the event field",
 			queued: 4,
 			timeText: "14:30",
 			onlineNames: ["Alice", "Bob"],
-			events: {
-				heli: { activeGrid: "G12" },
-				cargo: { leftAt: minsAgoTs(8) },
-				large: { calledAt: minsAgoTs(2) },
-				small: null,
-			},
 		},
 		NOW,
 	);
@@ -52,17 +30,10 @@ test("buildStatusEmbed renders population, time, teammates and the event field",
 	assert.equal(field(embed, "Time").value, "14:30");
 	assert.equal(field(embed, "Teammates online").name, "Teammates online (2)");
 	assert.equal(field(embed, "Teammates online").value, "Alice, Bob");
-	// The event field is shelved while Rust+ sends no event markers: every line
-	// would read "not seen" forever in a message that re-edits itself every 60s.
-	// The line renderer itself is still covered by the eventLine test above.
-	if (MARKERS_SHELVED) {
-		assert.equal(field(embed, "Recent events"), undefined);
-	} else {
-		assert.equal(
-			field(embed, "Recent events").value,
-			"Heli: in G12\nCargo: left 8m ago\nLarge Oil: 2m ago\nSmall Oil: not seen",
-		);
-	}
+	// There is no event field. Rust+ stopped sending heli/cargo/oil markers, so
+	// every line in it read "not seen" forever in a message that re-edits itself
+	// every 60s.
+	assert.equal(field(embed, "Recent events"), undefined);
 	assert.equal(embed.footer.text, FOOTER_TAG);
 });
 

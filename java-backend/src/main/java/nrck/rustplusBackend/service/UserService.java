@@ -99,14 +99,6 @@ public class UserService {
         }
     }
 
-    public String testToken(String token) {
-        try {
-            // Read-only check: testing a code must not spend it.
-            return registerTokenService.isValid(token) + "";
-        } catch (Exception e)  {
-            throw new RuntimeException(e);
-        }
-    }
 
     public ResponseEntity<String> uploadCredentials(Authentication authentication, RustPlusCredentials credentials) {
         UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();

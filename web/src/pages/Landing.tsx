@@ -77,10 +77,6 @@ const Landing: React.FC = () => {
                                 <i className="round" />
                                 Your team
                             </span>
-                            {/* Patrol heli, Cargo and Shops sat here until
-                                2026-08-04. Rust+ stopped sending those markers,
-                                so the hero map no longer draws them and the
-                                legend must not claim them. */}
                             <span style={{ color: "var(--warn)" }}>
                                 <i />
                                 Tracked group

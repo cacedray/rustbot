@@ -80,7 +80,7 @@ public class RegisterTokenService {
         String payload = nonce + ":" + expiry;
 
         // Constant-time compare: String.equals bails at the first differing
-        // char, which turns /user/testToken into a timing oracle for guessing
+        // char, which turns token validation into a timing oracle for guessing
         // the MAC byte by byte.
         return java.security.MessageDigest.isEqual(
                 sig.getBytes(), sign(payload).getBytes());

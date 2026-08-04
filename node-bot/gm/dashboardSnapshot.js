@@ -1,14 +1,12 @@
 // Live-dashboard snapshot assembly (web "live map" page) — pure functions over
 // the in-memory state the existing polls already maintain (bot.teamInfo,
-// bot.teamTimesState, bot.serverInfo, feed.*). No I/O, no Rust+ calls; the
+// bot.teamTimesState, bot.serverInfo). No I/O, no Rust+ calls; the
 // callers in BotManager are plain read-throughs, same contract as
 // getTeamSnapshot.
 //
 // Timestamp conventions in the OUTPUT: everything is epoch MILLISECONDS or
 // null ("never"). Inputs are mixed: proto uint32s (spawnTime/deathTime/
-// wipeTime) are unix SECONDS with 0 = never, while MarkerFeed timestamps are
-// already ms but use 0 AND null interchangeably as "never" (lastHeli inits to
-// 0, lastCargo/lastLarge/lastSmall to null) — both normalize to null here.
+// wipeTime) are unix SECONDS with 0 = never — normalized to null here.
 const { AFK_AFTER_MS } = require("../rustplus/teamTimes.js");
 const {
 	isToolCupboard,
@@ -32,10 +30,6 @@ function secToMs(v) {
 function msOrNull(v) {
 	const n = Number(v) || 0;
 	return n > 0 ? n : null;
-}
-
-function point(marker) {
-	return marker ? { x: marker.x, y: marker.y } : null;
 }
 
 // Identity of the CURRENT map: a wipe changes wipeTime (and usually seed), so
@@ -88,34 +82,6 @@ function teamOf(bot, now) {
 				),
 			};
 		}),
-	};
-}
-
-function eventsOf(feed) {
-	if (!feed) return null;
-	return {
-		heli: {
-			active: point(feed.heliMarker),
-			lastSpawn: msOrNull(feed.lastHeli),
-			lastGone: msOrNull(feed.heliLeft),
-			// Where the last SHOT-DOWN heli fell (null after a plain despawn, or
-			// once a wipe cleared it). The client draws it for a while and ages
-			// it out itself — the feed keeps the fact, not the countdown.
-			crash: feed.heliDown
-				? { x: feed.heliDown.x, y: feed.heliDown.y, at: feed.heliDown.at }
-				: null,
-		},
-		cargo: {
-			active: point(feed.cargoMarker),
-			lastSpawn: msOrNull(feed.lastCargo),
-			lastGone: msOrNull(feed.cargoLeft),
-		},
-		largeOil: { lastCalled: msOrNull(feed.lastLarge) },
-		smallOil: { lastCalled: msOrNull(feed.lastSmall) },
-		deepsea: {
-			open: feed.deepseaIds != null,
-			marker: point(feed.deepseaMarker),
-		},
 	};
 }
 
@@ -175,22 +141,6 @@ function tcsOf(deviceStates, now) {
 				slots: upkeepSlots(d.payload),
 			};
 		});
-}
-
-// Vending machines for the map layer. sellOrders are deliberately STRIPPED —
-// they dominate the payload (dozens of orders per shop) and the map only needs
-// dots; shop contents stay a !price/!find feature.
-function vendysOf(feed) {
-	if (!feed || !feed.latestMarkers) return [];
-	return feed.latestMarkers
-		.filter((m) => m.type === 3)
-		.map((m) => ({
-			id: m.id,
-			x: m.x,
-			y: m.y,
-			name: m.name || null,
-			outOfStock: !!m.outOfStock,
-		}));
 }
 
 // Map groups for the dashboard layer: name/position plus members with the
@@ -255,7 +205,6 @@ function pairingOf(bot) {
 function buildDashboardSnapshot(bot, now) {
 	if (!bot) return null;
 	const info = bot.serverInfo || null;
-	const feed = bot.feed || null;
 	return {
 		now,
 		pairing: pairingOf(bot),
@@ -271,8 +220,6 @@ function buildDashboardSnapshot(bot, now) {
 			: null,
 		mapVersion: mapVersionOf(info),
 		team: teamOf(bot, now),
-		events: eventsOf(feed),
-		vendys: vendysOf(feed),
 		groups: groupsOf(bot.groupTracker),
 		trackedPlayers: trackedOf(bot.playerTracker),
 		// In-game clock (lazy 60s getTime while watched). The client extrapolates

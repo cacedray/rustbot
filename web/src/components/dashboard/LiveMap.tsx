@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { MapMeta } from "../../services/dashboardService";
 import {
   CELL_SIZE,
@@ -10,23 +10,11 @@ import {
 
 // The interactive server map: pan/zoom container (CSS transform, no lib) with
 // the map JPEG as base layer and absolutely-positioned DOM markers on top.
-// Marker counts are tiny (~10 team + events + monuments), so DOM beats canvas
-// here — hover/click come free (vendy/group markers use onClick, group
-// placement uses onMapClick → imageToWorld).
+// Marker counts are tiny (~10 team + monuments + groups), so DOM beats canvas
+// here — hover/click come free (group markers use onClick, group placement
+// uses onMapClick → imageToWorld).
 
-export type MarkerKind =
-  | "teammate"
-  | "event-heli"
-  | "event-cargo"
-  | "event-crash"
-  | "monument"
-  | "vendy"
-  | "lab"
-  // RustMaps-only map features: neither is in Rust+'s monument list, so they
-  // arrive from a separate fetch and get their own kinds and toggles.
-  | "well"
-  | "rock"
-  | "group";
+export type MarkerKind = "teammate" | "monument" | "lab" | "group";
 
 export interface MapMarkerItem {
   id: string;
@@ -41,16 +29,13 @@ export interface MapMarkerItem {
   // browser applies the move with transitions off and the next push animates
   // again.
   jump?: boolean;
-  onClick?: () => void; // clickable markers (vendys, groups) open a map panel
+  onClick?: () => void; // clickable markers (groups) open a map panel
 }
 
 export interface MarkerLayerSpec {
   id: string;
   visible: boolean;
   items: MapMarkerItem[];
-  // Stack items that sit within a screen-space radius of each other into one
-  // numbered marker (shops); clusters split apart as the user zooms in.
-  cluster?: boolean;
 }
 
 interface LiveMapProps {
@@ -58,21 +43,13 @@ interface LiveMapProps {
   meta: MapMeta | null;
   layers: MarkerLayerSpec[];
   showGrid?: boolean;
-  // A RustMaps heatmap overlay (transparent PNG) drawn between the base map and
-  // the markers. null when off / not yet fetched.
-  overlayUrl?: string | null;
   dimmed?: boolean; // bot offline — keep the last picture but mute it
   placing?: boolean; // group placement mode: crosshair, markers click-through
   onMapClick?: (world: WorldPoint) => void;
-  // A clicked marker stack hands its members up (the page opens the
-  // multi-shop panel).
-  onClusterClick?: (items: MapMarkerItem[]) => void;
 }
 
 const MAX_ZOOM_OVER_FIT = 8;
 const CLICK_SLOP_PX = 4;
-// Screen distance under which clustered-layer markers stack into one count dot.
-const CLUSTER_SCREEN_PX = 22;
 
 // The in-game grid, drawn once per map as a single SVG over the playable
 // square. viewBox is in WORLD units (y flipped when emitting coords), so
@@ -126,43 +103,7 @@ const GridOverlay: React.FC<{ meta: MapMeta }> = ({ meta }) => {
   );
 };
 
-// A RustMaps CDN heatmap laid over the playable square. RustMaps renders at
-// 1px/world with a fixed 500-world ocean border each side (verified 2026-07-30:
-// image px = worldSize + 1000), so the world square [0,size] is the middle
-// `size` px of a `size+1000` px image. We scale that image to our own px-per-
-// world (playablePx / mapSize) and clip to the playable square — the 500-world
-// border falls outside the clip. The PNGs are transparent (alpha dots), so the
-// base map shows through.
-const RUSTMAPS_BORDER = 500;
-const RustmapsOverlay: React.FC<{ meta: MapMeta; url: string }> = ({ meta, url }) => {
-  const { mapSize, oceanMargin, imageWidth, imageHeight } = meta;
-  const playablePx = imageWidth - 2 * oceanMargin;
-  const k = playablePx / mapSize; // our image-px per world unit
-  const imgSize = (mapSize + 2 * RUSTMAPS_BORDER) * k;
-  const off = RUSTMAPS_BORDER * k;
-  return (
-    <div
-      className="live-overlay-clip"
-      style={{
-        left: oceanMargin,
-        top: oceanMargin,
-        width: playablePx,
-        height: imageHeight - 2 * oceanMargin,
-      }}
-      aria-hidden="true"
-    >
-      <img
-        className="live-overlay-img"
-        src={url}
-        style={{ left: -off, top: -off, width: imgSize, height: imgSize }}
-        draggable={false}
-        alt=""
-      />
-    </div>
-  );
-};
-
-const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, overlayUrl, dimmed, placing, onMapClick, onClusterClick }) => {
+const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dimmed, placing, onMapClick }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   // Pan/zoom lives OUTSIDE React state: mousemove/wheel write the transform
@@ -174,9 +115,6 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, ove
   metaRef.current = meta;
   const clickRef = useRef(onMapClick);
   clickRef.current = onMapClick;
-  // Zoom mirrored into React ONLY so clustered layers re-group on zoom steps
-  // (same-value sets are free; pan never touches it).
-  const [scale, setScale] = useState(1);
 
   // Keep the map covering the viewport: on axes where the scaled image is
   // larger, no edge may move inside; on axes where it's smaller (letterbox at
@@ -200,16 +138,12 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, ove
     const { tx, ty, s, fit } = view.current;
     world.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
     world.style.setProperty("--marker-scale", String(1 / s));
-    // Zoom-following size for monument/vendy/lab/group markers: full size at
+    // Zoom-following size for monument/lab/group markers: full size at
     // half zoom, shrinking toward fit (sqrt damps the swing so max zoom
     // doesn't balloon the labels). Screen scale ends up at sqrt(s/mid).
     const mid = fit * (MAX_ZOOM_OVER_FIT / 2);
     const factor = Math.min(1.5, Math.max(0.45, Math.sqrt(s / mid)));
     world.style.setProperty("--zoom-scale", String(factor / s));
-    // Cluster dots hold a readability floor — a "3" must stay legible at the
-    // far zoom-out where regular markers have shrunk.
-    world.style.setProperty("--cluster-scale", String(Math.max(factor, 0.8) / s));
-    setScale(s);
   }, []);
 
   // COVER-fit, not contain: the square map fills the 16:9 canvas edge to edge
@@ -329,7 +263,6 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, ove
             alt="server map"
             draggable={false}
           />
-          {overlayUrl && <RustmapsOverlay meta={meta} url={overlayUrl} />}
           {showGrid && <GridOverlay meta={meta} />}
           {layers.map((layer) => {
             if (!layer.visible) return null;
@@ -337,7 +270,7 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, ove
               item,
               ...worldToImage(item.world.x, item.world.y, meta),
             }));
-            const markerEl = ({ item, px, py }: (typeof pts)[number]) => (
+            return pts.map(({ item, px, py }) => (
               <div
                 key={`${layer.id}:${item.id}`}
                 className={`mm mm-${item.kind}${item.dead ? " dead" : ""}${
@@ -359,36 +292,7 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, ove
               >
                 {item.label && <span className="mm-label">{item.label}</span>}
               </div>
-            );
-            if (!layer.cluster) return pts.map(markerEl);
-            // Greedy screen-space stacking, anchored on the first item seen in
-            // range; groups re-form on zoom steps (scale is React state).
-            const radius = CLUSTER_SCREEN_PX / scale;
-            const groups: { px: number; py: number; members: typeof pts }[] = [];
-            for (const p of pts) {
-              const g = groups.find((c) => Math.hypot(c.px - p.px, c.py - p.py) < radius);
-              if (g) g.members.push(p);
-              else groups.push({ px: p.px, py: p.py, members: [p] });
-            }
-            return groups.map((g) =>
-              g.members.length === 1 ? (
-                markerEl(g.members[0])
-              ) : (
-                <div
-                  key={`${layer.id}:cluster:${g.members[0].item.id}`}
-                  className="mm mm-vendy-cluster"
-                  style={{ left: g.px, top: g.py }}
-                  title={`${g.members.length} shops`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onPointerUp={(e) => {
-                    e.stopPropagation();
-                    onClusterClick?.(g.members.map((p) => p.item));
-                  }}
-                >
-                  {g.members.length}
-                </div>
-              ),
-            );
+            ));
           })}
         </div>
       )}

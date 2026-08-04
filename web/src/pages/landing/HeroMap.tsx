@@ -96,18 +96,6 @@ const HeroMap: React.FC = () => {
         });
       });
 
-    // The god-rock layer was drawn here until 2026-08-04. Its data came from
-    // the RustMaps v4 API, which this stack no longer calls at all, so the real
-    // dashboard draws no rocks and the hero must not either. HERO_ROCKS is
-    // still in heroSnapshot.ts.
-
-    // The shop stacks and the HELI / CARGO markers were drawn here until
-    // 2026-08-04. This map is a promise about what the dashboard shows, and
-    // Rust+ stopped sending vending and event markers, so the dashboard shows
-    // none of them (MARKERS_SHELVED in ServerDashboard.tsx). The captured data
-    // is still in heroSnapshot.ts, and the stacking maths is preserved below
-    // the fold in git; put both back when the markers come back.
-
     out.push({
       key: "group",
       kind: "group",
@@ -144,7 +132,7 @@ const HeroMap: React.FC = () => {
           className={`mm mm-${m.kind}${m.dead ? " dead" : ""}`}
           style={{ left: pct(m.x, HERO_META.imageWidth), top: pct(m.y, HERO_META.imageHeight) }}
         >
-          {m.kind === "vendy-cluster" ? m.label : m.label && <span className="mm-label">{m.label}</span>}
+          {m.label && <span className="mm-label">{m.label}</span>}
         </div>
       ))}
     </div>

@@ -15,6 +15,10 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
+# ── Python (ops/) ─────────────────────────────────────
+__pycache__/
+*.pyc
+
 # ── Java / Gradle (java-backend) ──────────────────────
 **/.gradle/
 **/build/

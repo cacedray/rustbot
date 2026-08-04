@@ -12,7 +12,7 @@ in-game events to Discord.
 
 | Path | App | Stack | Role |
 |------|-----|-------|------|
-| [`node-bot/`](node-bot/) | Bot runner | Node.js (Express, discord.js, rustplus.js) | Stateless runtime. Runs one Rust+ websocket bot per server (map polling shared per game server via MarkerFeed), listens to FCM push notifications, bridges team chat ↔ Discord, and exposes a REST + status-websocket control surface. |
+| [`node-bot/`](node-bot/) | Bot runner | Node.js (Express, discord.js, rustplus.js) | Stateless runtime. Runs one Rust+ websocket bot per server (map fetching shared per game server via MapFeed), listens to FCM push notifications, bridges team chat ↔ Discord, and exposes a REST + status-websocket control surface. |
 | [`java-backend/`](java-backend/) | Backend | Java 17 / Spring Boot 3.5 + MongoDB | Source of truth. Users, JWT auth, bot/server credentials, Rust+ & FCM credentials, Discord pairings, role-gated `/admin` API. Tells the bot runner which servers to start/stop. |
 | [`bm-gateway/`](bm-gateway/) | BattleMetrics gateway | Node.js (Express) | The stack's ONLY BattleMetrics egress: holds the BM token, enforces a global request budget, caches/dedupes (N bots on one server = 1 upstream roster call), trips a global ban-aware circuit breaker, and exposes a `/stats` request ledger. |
 | [`web/`](web/) | Dashboard | React 19 + Vite + TypeScript | User-facing dashboard + `/admin` panel (bots overview, BM ledger, runtime state) that talks to the backend. |
@@ -34,7 +34,7 @@ upload). See its [README](browser-extension/README.md).
                                     + status WS    ▼      ▼
                                             ┌──────────────┐      ┌────────────┐
                               Rust+ WS ◀─── │   node-bot    │ ───▶ │ bm-gateway │ ──▶ BattleMetrics
-                        (one MarkerFeed     │ (Node runtime)│      │ budget/ban │      (budgeted)
+                          (one MapFeed      │ (Node runtime)│      │ budget/ban │      (budgeted)
                          per game server)   └───────┬──────┘      │ breaker    │
                                                     │ discord.js   └────────────┘
                                                     ▼

@@ -19,7 +19,7 @@ public class RegisterToken {
     @Id
     String id;
 
-    // existsByToken runs on every registration attempt and every /user/testToken
+    // existsByToken runs on every registration attempt
     // — unindexed it was a collection scan of the spent-code ledger.
     @Indexed
     String token;

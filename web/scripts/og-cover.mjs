@@ -44,23 +44,23 @@ try {
 // silently renders as a blank box.
 const mapDataUri = `data:image/jpeg;base64,${(await readFile(resolve(pub, "hero-map.jpg"))).toString("base64")}`;
 
-// Markers, as percentages of the square map render. The heli, the cargo ship and
-// the team are placed the way the landing hero places them (see
-// landing/heroSnapshot.ts): a patrol heli over the forest, cargo out in the
-// eastern water, and an invented team on empty ground, because the position of a
-// real player is exactly what this product does not publish.
+// Markers, as percentages of the square map render, placed the way the landing
+// hero places them (see landing/heroSnapshot.ts). The team and the tracked group
+// are invented: the position of a real player is exactly what this product does
+// not publish.
+//
+// The heli, cargo and shop marks were here until 2026-08-04. Rust+ stopped
+// sending those map markers, so the dashboard draws none of them and a card that
+// still showed them would be advertising a feature that no longer exists. That is
+// the exact failure this script was written to prevent, just in the other
+// direction.
 const MARKERS = [
   { kind: "team", x: 25.5, y: 44.5, label: "jonte" },
   { kind: "team", x: 28.5, y: 47.5 },
   { kind: "team", x: 23.5, y: 49.0, label: "kez" },
-  { kind: "heli", x: 46.0, y: 26.0, label: "heli" },
   // Kept off the right edge on purpose: the scene bleeds past x=1200 and a
   // label centred any further out loses half of itself to the crop.
-  { kind: "cargo", x: 78.0, y: 22.0, label: "cargo" },
-  { kind: "shop", x: 45.0, y: 57.0 },
-  { kind: "shop", x: 57.0, y: 68.0 },
-  { kind: "shop", x: 37.5, y: 63.0 },
-  { kind: "shop", x: 62.0, y: 41.0 },
+  { kind: "group", x: 62.0, y: 41.0, label: "K14" },
 ];
 
 const marker = (m) => `
@@ -127,10 +127,8 @@ const html = `<!doctype html>
     letter-spacing: .06em; color: #e8e5df; text-shadow: 0 1px 3px rgba(0,0,0,.9);
   }
   .team i { border-radius: 50%; background: var(--accent-hover); box-shadow: 0 0 0 2px rgba(224,90,66,.28), 0 1px 4px rgba(0,0,0,.6); }
-  .shop i { border-radius: 50%; width: 9px; height: 9px; background: var(--ok); box-shadow: 0 0 0 2px rgba(122,168,96,.24); }
-  .heli i { width: 13px; height: 13px; background: var(--danger-bright); transform: rotate(45deg); }
-  .heli b, .cargo b { text-transform: uppercase; }
-  .cargo i { width: 12px; height: 12px; background: var(--warn); }
+  .group i { width: 12px; height: 12px; background: var(--warn); box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+  .group b { text-transform: uppercase; }
 
   .body { position: absolute; inset: 0; padding: 58px 64px; display: flex; flex-direction: column; }
 
@@ -183,13 +181,13 @@ const html = `<!doctype html>
       <h1>Your whole server<br />in one dashboard.</h1>
       <p class="lead">
         A hosted Rust+ bot. Live map in the browser,
-        around 40 commands in team chat.
+        30 commands in team chat.
       </p>
 
       <div class="strip">
         <span class="hot">Free during beta</span><s>/</s>
         <span>Live map</span><s>/</s>
-        <span>40 commands</span><s>/</s>
+        <span>30 commands</span><s>/</s>
         <span>Discord bridge</span>
       </div>
     </div>

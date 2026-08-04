@@ -105,13 +105,6 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
         <section id="commands" className="docs-section">
           <h2>Commands</h2>
 
-          {/*
-            The event rows (!heli !cargo !small !large) and the whole Shops
-            table stood here until 2026-08-04. A Rust update stopped Rust+
-            sending vending-machine and event map markers, so the commands are
-            shelved in node-bot/rustplus/shelvedCommands.js. Restore both
-            blocks in the same change that empties that set.
-          */}
           <h3>Server</h3>
           <CmdTable
             rows={[

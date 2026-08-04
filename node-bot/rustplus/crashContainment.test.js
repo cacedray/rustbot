@@ -21,21 +21,14 @@ function makeBot(over = {}) {
 	return Object.assign(bot, over);
 }
 
-test("!heli on a bot with no serverInfo answers instead of killing the process", () => {
+test("mapCoords on a bot with no serverInfo answers instead of killing the process", () => {
 	// The audit's exact path: a rate-limited getInfo at connect leaves serverInfo
 	// undefined, then mapCoords read .mapSize off it and threw from inside a
 	// websocket callback — taking the whole fleet down with it.
-	const bot = makeBot({
-		serverInfo: undefined,
-		feed: { lastHeli: Date.now(), heliMarker: { x: 1000, y: 2000 } },
-	});
-
-	// Chat can no longer reach !heli (rustplus/shelvedCommands.js — Rust+ stopped
-	// sending event markers), so this drives the method the command table points
-	// at. The crash it guards against is in heliInfo, not in the dispatch.
-	assert.doesNotThrow(() => bot.heliInfo(""));
+	const bot = makeBot({ serverInfo: undefined });
+	assert.doesNotThrow(() => bot.handlePlayerDeath({ name: "Nils", x: 1000, y: 2000 }));
 	assert.equal(bot.sent.length, 1);
-	assert.match(bot.sent[0], /Patrol helicopter is currently in unknown/);
+	assert.match(bot.sent[0], /Nils died in unknown/);
 });
 
 test("mapCoords still renders a real grid ref once serverInfo arrives", () => {

@@ -30,10 +30,9 @@ test("classifyAppRequest: garbage never throws — it lands in 'unknown'", () =>
 	assert.equal(classifyAppRequest({ entityId: 5 }), "unknown");
 });
 
-test("cost table: sendTeamMessage 2, getMap 5, camera 0.01, default 1", () => {
+test("cost table: sendTeamMessage 2, getMap 5, default 1", () => {
 	assert.equal(costOf("sendTeamMessage"), 2);
 	assert.equal(costOf("getMap"), 5);
-	assert.equal(costOf("cameraInput"), 0.01);
 	assert.equal(costOf("getTeamInfo"), 1);
 	assert.equal(costOf("someFutureRequest"), 1);
 });

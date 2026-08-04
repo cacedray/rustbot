@@ -29,8 +29,8 @@ function makeBot() {
 	bot.botManager = {
 		logChat: () => {},
 		sendMessageToBoundChannels: () => {},
-		releaseMarkerFeed: () => events.push("feed.release"),
-		getMarkerFeed: () => {
+		releaseMapFeed: () => events.push("feed.release"),
+		getMapFeed: () => {
 			events.push("feed.acquire");
 			return feed;
 		},
@@ -86,13 +86,13 @@ test("the failure path releases the feed and stops both trackers", () => {
 	assert.equal(bot.groupTracker.stopped, true);
 });
 
-test("recovery re-acquires the marker feed", () => {
+test("recovery re-acquires the map feed", () => {
 	const bot = makeBot();
 	bot.stopPollingForPairingFailure();
 
 	bot.exitPairingFailure();
 
-	assert.ok(bot.feed, "no feed means no heli, cargo, vending or map markers, silently");
+	assert.ok(bot.feed, "no feed means no dashboard map, silently");
 	assert.ok(bot.events.includes("feed.acquire"));
 	assert.ok(bot.events.includes("feed.subscribe"));
 });

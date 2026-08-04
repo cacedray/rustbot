@@ -21,12 +21,6 @@ const log = makeLog("app");
 // (The old stdin CLI was removed — it called BotManager methods that no longer
 // exist and containers have no interactive stdin anyway.)
 const botManager = new BotManager();
-// Disk hygiene for the rustmaps overlay cache: drop PNGs for maps that have
-// been wiped away since. Cache-grade and slow-ish (a directory walk), so it is
-// fire-and-forget at boot and never blocks startup.
-if (botManager.rustmapsOverlays && botManager.rustmapsOverlays.disk) {
-	botManager.rustmapsOverlays.disk.prune().catch(() => {});
-}
 const rest = new RestHandler(botManager);
 const wss = new StatusSocket(botManager);
 const fcm = new FCMListener(botManager);

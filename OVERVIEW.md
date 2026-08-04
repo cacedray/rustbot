@@ -15,7 +15,7 @@ flowchart LR
         NGINX["nginx (serves SPA,<br/>proxies /api + /ws)"]
         BE["java-backend<br/>Spring Boot · source of truth<br/>users · bots · JWT · /admin API"]
         MONGO[("MongoDB")]
-        BOT["node-bot<br/>bot runtime<br/>one Rust+ WS per bot<br/>one MarkerFeed per game server"]
+        BOT["node-bot<br/>bot runtime<br/>one Rust+ WS per bot<br/>one MapFeed per game server"]
         GW["bm-gateway<br/>SOLE BattleMetrics egress<br/>budget · cache · ban breaker · ledger"]
     end
 
@@ -31,7 +31,7 @@ flowchart LR
     BOT -->|"WS: running-status updates<br/>login as service account"| BE
     BE -->|"proxy /admin/bm"| GW
     BE -.->|"proxy /admin/runtime → /stats"| BOT
-    BOT <-->|"Rust+ websocket per bot<br/>(chat, markers, team, entities)"| RUST
+    BOT <-->|"Rust+ websocket per bot<br/>(chat, map, team, entities)"| RUST
     BOT -->|"/v1/* (roster, search, players)"| GW
     GW -->|"budgeted, cached,<br/>breaker-guarded HTTPS"| BM
     BOT <-->|"two-way chat bridge,<br/>status panel, slash commands"| DISCORD
@@ -39,7 +39,7 @@ flowchart LR
 ```
 
 Key property: **nothing but `bm-gateway` may talk to BattleMetrics**, and all of a
-game server's bots share **one** marker poll and **one** cached BM roster read.
+game server's bots share **one** map fetch and **one** cached BM roster read.
 
 ## What flows where
 
@@ -84,42 +84,40 @@ sequenceDiagram
     Note over G,BM: on 403 "error code: 1006" (IP ban):<br/>breaker OPENS for ALL traffic 30 min,<br/>callers get 503 {blocked, kind, until} instantly —<br/>zero further upstream calls.
 ```
 
-## Shared per-server polling (MarkerFeed)
+## Shared per-server map (MapFeed)
 
-> ⚠️ **The marker poll is STOPPED since 2026-08-04.** Facepunch stopped sending
-> vending-machine and event map markers over Rust+ (`rust_reboot/main` #159958),
-> measured empty against a live server. `MarkerFeed.tick()` no longer calls
-> `getMapMarkers`; it still fetches the map GEOMETRY (monuments, dimensions,
-> background), which is what the dashboard map needs and which still arrives.
-> Everything below describes what the feed does when the markers come back, and
-> what the code still contains — see `node-bot/rustplus/shelvedCommands.js`.
+The map is server-global, so one fetch serves every bot on a game server.
 
 ```mermaid
 flowchart TB
     subgraph Server["Game server 1.2.3.4:28082"]
-        MF["MarkerFeed (one per server)<br/>getMapMarkers via delegate socket (STOPPED, see above)<br/>heli/cargo/vending/oil state"]
+        MF["MapFeed (one per server)<br/>getMap via delegate socket<br/>monuments + geometry + JPEG"]
         B1["Bot A (team 1)"]
         B2["Bot B (team 2)"]
     end
-    MF -->|"events fan out"| B1
-    MF -->|"events fan out"| B2
+    MF -->|"map geometry + image"| B1
+    MF -->|"map geometry + image"| B2
     B1 -->|"delegate socket<br/>(failover to B if A drops)"| MF
-    B1 -->|"announce to TEAM 1 chat"| T1["Team 1"]
-    B2 -->|"announce to TEAM 2 chat"| T2["Team 2"]
 ```
 
-Shared: vending machines, heli, cargo, CH47/oil calls, event history, the BM roster
-(via the gateway cache). **Never shared:** team info, deaths, tracked lists, type-1
-player markers (each account only sees its own team), and the announcements
-themselves — every bot talks only to its own team.
+`getMap` costs 5 Rust+ tokens, which is why this is shared and why the feed goes
+completely silent once the geometry has landed: it makes no Rust+ call at all
+until a wipe drops it. The JPEG is fetched on demand and cached by wipe
+fingerprint, so every viewer after the first is free. Also shared: the BM roster,
+via the gateway cache. **Never shared:** team info, deaths, tracked lists, and the
+announcements themselves — every bot talks only to its own team.
 
-**Third-party map data: also gone (2026-08-04).** node-bot no longer makes any
-request to `api.rustmaps.com` or `content.rustmaps.com`, so the ore-node heatmap
-and the water-well / god-rock layers are off the live map. What remains is a link
-out: `gm/rustmapsOverlay.js` `getMapUrl()` reads the rustmaps map id out of
-BattleMetrics' own payload (one gateway call per wipe, then cached to
-`refs.json`) and the dashboard renders a button under the map. `RUSTMAPS_API_KEY`
-is unused as a result.
+**Map markers are gone (2026-08-04).** Facepunch stopped sending vending-machine
+and event map markers over Rust+ (`rust_reboot/main` #159958), measured empty
+against a live server. The 1.5s marker poll, the event announcements, the shop
+commands and the shop/event map layers were deleted rather than shelved; git history
+has what went and how to get it back.
+
+**Third-party map data: also gone.** node-bot makes no request to
+`api.rustmaps.com` or `content.rustmaps.com`, so the ore-node heatmap and the
+water-well / god-rock layers are off the live map. What remains is a link out:
+`gm/rustmapsLink.js` reads the rustmaps map id out of BattleMetrics' own payload
+(one gateway call per wipe) and the dashboard renders a button under the map.
 
 ## Per-account limits
 

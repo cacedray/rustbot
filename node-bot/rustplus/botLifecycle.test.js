@@ -45,7 +45,7 @@ function botWithLiveTimers() {
 
 	bot.feed = { unsubscribe() {} };
 	bot.botManager = {
-		releaseMarkerFeed(b) {
+		releaseMapFeed(b) {
 			cleared.push(`feed:${b.botId}`);
 		},
 	};

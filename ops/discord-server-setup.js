@@ -638,11 +638,6 @@ function commandDocBlocks(channelIds) {
 			],
 		},
 		{
-			// The event rows (!heli !cargo !small !large) and the whole Shops
-			// field used to live in this embed. A Rust update stopped Rust+
-			// carrying vending and event map markers, so those commands are
-			// shelved (node-bot/rustplus/shelvedCommands.js). Put them back
-			// here in the same move that empties that set.
 			title: "Server",
 			color: BRAND,
 			description: lines(

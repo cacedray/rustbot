@@ -75,7 +75,6 @@ STACKS = {
         "key": "~/.ssh/rustbot-cloud",
         "container": "mongodb",
         "dir": "/opt/stack/rustplus-mono",
-        "volume": "rustplus-mono_feed_state",
     },
     "dev": {
         "host": "home",                    # the old prod box, demoted 2026-07-28
@@ -84,7 +83,6 @@ STACKS = {
         "key": "~/.ssh/homeserver",
         "container": "mongodb",
         "dir": "/opt/stack/rustplus-mono",
-        "volume": "rustplus-mono_feed_state",
     },
 }
 
@@ -130,7 +128,7 @@ def main() -> int:
     args = ap.parse_args()
 
     stack = STACKS[args.stack]
-    container, stack_dir, feed_volume = stack["container"], stack["dir"], stack["volume"]
+    container, stack_dir = stack["container"], stack["dir"]
 
     host = os.environ.get("RUSTBOT_SSH_HOST", stack["host"])
     port = int(os.environ.get("RUSTBOT_SSH_PORT", stack["port"]))
@@ -177,7 +175,7 @@ def main() -> int:
             f"no container named '{container}' on {host} — this is not the "
             f"'{args.stack}' stack. Refusing to write an archive that would claim it is.")
 
-    run(f"rm -rf {work} && mkdir -p {work}/mongo {work}/env {work}/volumes")
+    run(f"rm -rf {work} && mkdir -p {work}/mongo {work}/env")
 
     # --- 1. the dump ---------------------------------------------------------
     # Credentials are read from the stack's own .env, so this keeps working after
@@ -237,10 +235,6 @@ def main() -> int:
         check=False)
     run(f"docker ps --format '{{{{.Names}}}}\t{{{{.Image}}}}\t{{{{.Status}}}}' "
         f"> {work}/containers.txt")
-    run(f"docker run --rm -v {feed_volume}:/data -v {work}/volumes:/out alpine "
-        f"tar czf /out/feed_state.tar.gz -C /data . 2>/dev/null || true",
-        timeout=300, check=False)
-
     # --- 3b. provenance ------------------------------------------------------
     # So an archive can always answer "which machine did this come from" on its
     # own. The old ones cannot, which is why every pre-2026-07-29 rustplus-prod-*
@@ -253,7 +247,6 @@ def main() -> int:
         "remote_hostname": remote_host,
         "container": container,
         "stack_dir": stack_dir,
-        "feed_volume": feed_volume,
         "taken_utc": stamp,
         "forced_host_override": host != stack["host"],
     }

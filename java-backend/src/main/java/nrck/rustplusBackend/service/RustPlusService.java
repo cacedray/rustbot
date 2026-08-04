@@ -126,7 +126,7 @@ public class RustPlusService {
      * document, and {@code RustPlusBot} has no {@code @Version}, so a save is a
      * full replace with no optimistic locking. While a bot runs, the node is
      * continuously {@code $set}-ing trackedPlayers, teamLastOnline, deviceGroups,
-     * watchedItems and wipeState on that same document — so anything landing
+     * and wipeState on that same document — so anything landing
      * between a user path's read and its save was silently rolled back. Re-pair a
      * running server (routine — every re-pair pushes an FCM notification) and the
      * !track the team added a second ago is gone; two people on a shared bot each
@@ -827,17 +827,6 @@ public class RustPlusService {
         return ResponseEntity.ok(limits);
     }
 
-    public ResponseEntity<?> getAll(Authentication authentication) {
-        UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
-        List<BotStatus> bots = new ArrayList<>();
-        final List<String> runningBots = getRunning();
-
-        userRepository.findByUsername(usrDetails.getUsername()).ifPresent(user ->
-                accessibleBots(user.getId()).forEach(bot ->
-                        bots.add(new BotStatus(bot, runningBots.contains(bot.getId())))));
-        return ResponseEntity.ok(bots);
-    }
-
     private List<String> getAddedUsers(RustPlusBot rustPlusBot) {
         // One $in query instead of a findById per shared user — this runs per
         // bot per status fan-out, so the N+1 multiplied into every push.
@@ -863,18 +852,6 @@ public class RustPlusService {
             }
         });
         return ResponseEntity.ok(new LoginResponse(jwt, username, bots, permissions));
-    }
-
-    public ResponseEntity<UserListResponse> getUserIdsForBot(Authentication authentication, String botId) {
-        // One status for "no such bot" AND "not the owner" — answering 404 for
-        // one and 403 for the other let any logged-in user probe which bot ids
-        // exist. 403-for-both matches every other bot-scoped endpoint.
-        return isBotOwner(authentication, botId).map(bot -> {
-            UserListResponse response = new UserListResponse();
-            userRepository.findAllById(bot.getAllowedUsers()).forEach(user ->
-                    response.addUser(new UserResponse(user.getUsername(), user.getId())));
-            return ResponseEntity.ok(response);
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     public ResponseEntity<String> addDevice(Authentication authentication, String botId, RustDevice device) {
@@ -1016,22 +993,6 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
-    public ResponseEntity<?> getWatchedItems(Authentication authentication, String botId) {
-        return botForServiceOrAccess(authentication, botId)
-                .map(bot -> ResponseEntity.ok(
-                        bot.getWatchedItems() == null ? new HashMap<String, String>() : bot.getWatchedItems()))
-                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    // Full-set replace (trackedPlayers contract): the node-bot owns the !watch
-    // logic and pushes the whole map on every change.
-    public ResponseEntity<String> setWatchedItems(Authentication authentication, String botId, HashMap<String, String> watchedItems) {
-        return botForServiceOrAccess(authentication, botId).map(bot -> {
-            setBotField(botId, "watchedItems", watchedItems == null ? new HashMap<>() : watchedItems);
-            return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
     public ResponseEntity<?> getTrackedGroups(Authentication authentication, String botId) {
         return botForServiceOrAccess(authentication, botId)
                 .map(bot -> ResponseEntity.ok(
@@ -1132,47 +1093,13 @@ public class RustPlusService {
         return true;
     }
 
-    // A RustMaps content-CDN overlay (node-spawn heatmap etc.). Same shape as the
-    // map JPEG proxy — the node resolves + caches it per wipe; we forward the
-    // ETag so a 304 revalidation costs nothing end to end. `layer` is validated
-    // against an allowlist node-side (unknown -> 404), so it's safe to pass through.
-    public ResponseEntity<byte[]> dashboardRustmapsLayer(Authentication auth, String botId, String layer, String ifNoneMatch) {
-        return hasBotAccessNew(auth, botId).map(bot -> {
-            try {
-                HttpHeaders headers = new HttpHeaders();
-                if (ifNoneMatch != null) headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
-                String encodedLayer = java.net.URLEncoder.encode(layer, java.nio.charset.StandardCharsets.UTF_8);
-                ResponseEntity<byte[]> upstream = restTemplate.exchange(
-                        botConfig.REST_URL() + "/bots/rustmapsLayer?botId=" + botId + "&layer=" + encodedLayer,
-                        HttpMethod.GET, new HttpEntity<>(headers), byte[].class);
-                HttpHeaders out = new HttpHeaders();
-                copyHeader(upstream.getHeaders(), out, HttpHeaders.CONTENT_TYPE);
-                copyHeader(upstream.getHeaders(), out, HttpHeaders.ETAG);
-                copyHeader(upstream.getHeaders(), out, HttpHeaders.CACHE_CONTROL);
-                return ResponseEntity.status(upstream.getStatusCode()).headers(out).body(upstream.getBody());
-            } catch (HttpClientErrorException e) {
-                // 404 = overlay not resolvable yet (bot just started, just wiped,
-                // or BM has no map for this server). The node names which.
-                return passThroughError(e, "rustmapsLayer", botId);
-            } catch (Exception e) {
-                log.warn("rustmapsLayer proxy to node-bot failed for bot {}: {}", botId, e.toString());
-                return ResponseEntity.status(HttpStatus.BAD_GATEWAY).<byte[]>build();
-            }
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    /**
-     * Water wells + god rocks for the live map. JSON rather than an image, but
-     * byte-for-byte proxied like the other two so the node's ETag (the wipe
-     * fingerprint) answers 304 end to end and the body passes through untouched.
-     */
     /**
      * The rustmaps.com page for this server's current map, for the button under
      * the live map.
      *
-     * Same proxy shape as the two overlay reads above, and deliberately so: the
-     * node caches the map id per wipe and ETags on the wipe fingerprint, so a
-     * page refresh is a 304 and a wipe busts it. 404 is a NORMAL answer here,
+     * Byte-for-byte proxied like the map JPEG: the node caches the map id per
+     * wipe and ETags on the wipe fingerprint, so a page refresh is a 304 and a
+     * wipe busts it. 404 is a NORMAL answer here,
      * not a fault: BattleMetrics may not list the server at all, or its listing
      * may describe a different Rust world on the same IP, and either way the
      * dashboard just renders no button.
@@ -1194,30 +1121,6 @@ public class RustPlusService {
                 return passThroughError(e, "rustmapsUrl", botId);
             } catch (Exception e) {
                 log.warn("rustmapsUrl proxy to node-bot failed for bot {}: {}", botId, e.toString());
-                return ResponseEntity.status(HttpStatus.BAD_GATEWAY).<byte[]>build();
-            }
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    public ResponseEntity<byte[]> dashboardRustmapsMonuments(Authentication auth, String botId, String ifNoneMatch) {
-        return hasBotAccessNew(auth, botId).map(bot -> {
-            try {
-                HttpHeaders headers = new HttpHeaders();
-                if (ifNoneMatch != null) headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
-                ResponseEntity<byte[]> upstream = restTemplate.exchange(
-                        botConfig.REST_URL() + "/bots/rustmapsMonuments?botId=" + botId,
-                        HttpMethod.GET, new HttpEntity<>(headers), byte[].class);
-                HttpHeaders out = new HttpHeaders();
-                copyHeader(upstream.getHeaders(), out, HttpHeaders.CONTENT_TYPE);
-                copyHeader(upstream.getHeaders(), out, HttpHeaders.ETAG);
-                copyHeader(upstream.getHeaders(), out, HttpHeaders.CACHE_CONTROL);
-                return ResponseEntity.status(upstream.getStatusCode()).headers(out).body(upstream.getBody());
-            } catch (HttpClientErrorException e) {
-                // 404 = no RustMaps API key on this stack, or the map is not
-                // resolvable yet. Both are "no extra markers", not a fault.
-                return passThroughError(e, "rustmapsMonuments", botId);
-            } catch (Exception e) {
-                log.warn("rustmapsMonuments proxy to node-bot failed for bot {}: {}", botId, e.toString());
                 return ResponseEntity.status(HttpStatus.BAD_GATEWAY).<byte[]>build();
             }
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
@@ -1271,29 +1174,6 @@ public class RustPlusService {
     // group actions; the node-bot owns the tracker state and its persistence.
     public ResponseEntity<String> dashboardUntrackPlayer(Authentication auth, String botId, String bmId) {
         return proxyGroupAction(auth, botId, "/bots/untrackPlayer", Map.of("bmId", bmId));
-    }
-
-    // One vending machine's sell orders, proxied on demand (map panel click).
-    // 404 passes through — the marker id vanished (server restart re-keys
-    // entity ids) and the web renders "listing unavailable".
-    public ResponseEntity<String> dashboardVendyDetail(Authentication auth, String botId, String markerId) {
-        return hasBotAccessNew(auth, botId).map(bot -> {
-            try {
-                String body = restTemplate.getForObject(
-                        botConfig.REST_URL() + "/bots/vendyDetail?botId=" + botId
-                                + "&markerId=" + URLEncoder.encode(markerId, StandardCharsets.UTF_8),
-                        String.class);
-                return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
-            } catch (HttpClientErrorException e) {
-                return ResponseEntity.status(e.getStatusCode())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"error\":\"vendy not found\"}");
-            } catch (Exception e) {
-                return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"error\":\"node-bot unreachable\"}");
-            }
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
     // Web dashboard smart-switch toggle: silent setEntityValue on the node
@@ -1351,88 +1231,6 @@ public class RustPlusService {
                 return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                         .contentType(MediaType.APPLICATION_JSON)
                         .body("{\"error\":\"node-bot unreachable\"}");
-            }
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    // ---- Rust+ camera PoC (/camtest) -------------------------------------------
-    // The node-bot answers an ordinary refusal (bot not running, unknown camera id,
-    // pairing rejected) as 409 with the reason in the body, and that reason IS the
-    // page — finding out which cameras answer is the whole point of the PoC. So the
-    // body is passed through rather than collapsed into a bare status code.
-    private ResponseEntity<String> cameraPost(String path, Map<String, Object> payload) {
-        try {
-            String body = restTemplate.postForObject(botConfig.REST_URL() + path, payload, String.class);
-            return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
-        } catch (HttpClientErrorException e) {
-            return ResponseEntity.status(e.getStatusCode())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(e.getResponseBodyAsString());
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body("{\"error\":\"node-bot unreachable\"}");
-        }
-    }
-
-    public ResponseEntity<String> cameraSubscribe(Authentication auth, String botId, String cameraId) {
-        return hasBotAccessNew(auth, botId)
-                .map(bot -> cameraPost("/camera/subscribe", Map.of("botId", botId, "cameraId", cameraId)))
-                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    public ResponseEntity<String> cameraInput(Authentication auth, String botId, Map<String, Object> body) {
-        return hasBotAccessNew(auth, botId).map(bot -> {
-            // HashMap, not Map.of: every one of these is optional (a look-only input
-            // sends no buttons, a button-only input no deltas) and Map.of rejects
-            // nulls. The node-bot clamps and validates them anyway.
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("botId", botId);
-            payload.put("buttons", body == null ? null : body.get("buttons"));
-            payload.put("x", body == null ? null : body.get("x"));
-            payload.put("y", body == null ? null : body.get("y"));
-            return cameraPost("/camera/input", payload);
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    public ResponseEntity<String> cameraUnsubscribe(Authentication auth, String botId) {
-        return hasBotAccessNew(auth, botId)
-                .map(bot -> cameraPost("/camera/unsubscribe", Map.of("botId", botId)))
-                .orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    public ResponseEntity<String> cameraStatus(Authentication auth, String botId) {
-        return hasBotAccessNew(auth, botId).map(bot -> {
-            try {
-                String body = restTemplate.getForObject(
-                        botConfig.REST_URL() + "/camera/status?botId=" + botId, String.class);
-                return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
-            } catch (Exception e) {
-                return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"error\":\"node-bot unreachable\"}");
-            }
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    // No ETag/If-None-Match hop, unlike the map JPEG: every poll wants the NEWEST
-    // frame, so a 304 here would just freeze the picture.
-    public ResponseEntity<byte[]> cameraFrame(Authentication auth, String botId) {
-        return hasBotAccessNew(auth, botId).map(bot -> {
-            try {
-                ResponseEntity<byte[]> upstream = restTemplate.exchange(
-                        botConfig.REST_URL() + "/camera/frame?botId=" + botId,
-                        HttpMethod.GET, new HttpEntity<>(new HttpHeaders()), byte[].class);
-                HttpHeaders out = new HttpHeaders();
-                copyHeader(upstream.getHeaders(), out, HttpHeaders.CONTENT_TYPE);
-                out.set(HttpHeaders.CACHE_CONTROL, "no-store");
-                return ResponseEntity.status(upstream.getStatusCode()).headers(out).body(upstream.getBody());
-            } catch (HttpClientErrorException e) {
-                // 404 = "no frame yet", the normal first ~0.5s after subscribing (the
-                // decoder needs 11 ray broadcasts before it can draw one).
-                return passThroughError(e, "cameraFrame", botId);
-            } catch (Exception e) {
-                return ResponseEntity.status(HttpStatus.BAD_GATEWAY).<byte[]>build();
             }
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }

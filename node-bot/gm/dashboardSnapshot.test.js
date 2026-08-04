@@ -29,14 +29,12 @@ const serverInfo = () => ({
 test("buildDashboardSnapshot is null without a bot, degrades per-field otherwise", () => {
 	assert.equal(buildDashboardSnapshot(null, NOW), null);
 
-	// Bot just constructed: no serverInfo, no teamInfo, no feed yet.
+	// Bot just constructed: no serverInfo, no teamInfo yet.
 	const snap = buildDashboardSnapshot({ botId: "b1" }, NOW);
 	assert.equal(snap.now, NOW);
 	assert.equal(snap.server, null);
 	assert.equal(snap.mapVersion, null);
 	assert.equal(snap.team, null);
-	assert.equal(snap.events, null);
-	assert.deepEqual(snap.vendys, []);
 	assert.deepEqual(snap.groups, []);
 	// A healthy (and an unset) pairing latch must read as null, not as an object
 	// with ok:false — the web treats any truthy `pairing` as "refused".
@@ -335,84 +333,6 @@ test("isAfk requires online + alive + idle past the teamTimes threshold", () => 
 	assert.equal(afkOf(member({ isOnline: false }), stateWith(NOW - AFK_AFTER_MS)), false);
 });
 
-test("events normalize the feed's mixed 0/null 'never' sentinels", () => {
-	// Fresh-feed init values: lastHeli 0, the others null (MarkerFeed ctor).
-	const fresh = buildDashboardSnapshot(
-		{ feed: { lastHeli: 0, lastCargo: null, lastLarge: null, lastSmall: null } },
-		NOW,
-	).events;
-	assert.deepEqual(fresh.heli, {
-		active: null,
-		lastSpawn: null,
-		lastGone: null,
-		crash: null, // nothing has been shot down on this map yet
-	});
-	assert.deepEqual(fresh.cargo, { active: null, lastSpawn: null, lastGone: null });
-	assert.deepEqual(fresh.largeOil, { lastCalled: null });
-	assert.deepEqual(fresh.smallOil, { lastCalled: null });
-	assert.deepEqual(fresh.deepsea, { open: false, marker: null });
-
-	const live = buildDashboardSnapshot(
-		{
-			feed: {
-				heliMarker: { id: 9, x: 1000, y: 2000, type: 8 },
-				lastHeli: NOW - 120_000,
-				heliLeft: null,
-				cargoMarker: null,
-				lastCargo: NOW - 7_200_000,
-				cargoLeft: NOW - 3_600_000,
-				lastLarge: NOW - 780_000,
-				lastSmall: null,
-				deepseaIds: new Set([1, 2]),
-				deepseaMarker: { id: 1, x: -500, y: 4300, type: 3 },
-			},
-		},
-		NOW,
-	).events;
-	assert.deepEqual(live.heli, {
-		active: { x: 1000, y: 2000 },
-		lastSpawn: NOW - 120_000,
-		lastGone: null,
-		crash: null,
-	});
-	assert.deepEqual(live.cargo, {
-		active: null,
-		lastSpawn: NOW - 7_200_000,
-		lastGone: NOW - 3_600_000,
-	});
-	assert.deepEqual(live.largeOil, { lastCalled: NOW - 780_000 });
-	assert.deepEqual(live.smallOil, { lastCalled: null });
-	assert.deepEqual(live.deepsea, { open: true, marker: { x: -500, y: 4300 } });
-});
-
-test("vendys keep only type-3 markers and strip sellOrders", () => {
-	const snap = buildDashboardSnapshot(
-		{
-			feed: {
-				latestMarkers: [
-					{
-						id: 1,
-						type: 3,
-						x: 10,
-						y: 20,
-						name: "Shop",
-						outOfStock: false,
-						sellOrders: [{ itemId: 1, quantity: 5 }],
-					},
-					{ id: 2, type: 3, x: 30, y: 40 }, // nameless vendy
-					{ id: 3, type: 5, x: 50, y: 60 }, // cargo — not a vendy
-					{ id: 4, type: 4, x: 70, y: 80 }, // ch47
-				],
-			},
-		},
-		NOW,
-	);
-	assert.deepEqual(snap.vendys, [
-		{ id: 1, x: 10, y: 20, name: "Shop", outOfStock: false },
-		{ id: 2, x: 30, y: 40, name: null, outOfStock: false },
-	]);
-});
-
 test("mapVersionOf needs mapSize+wipeTime, tolerates a missing seed", () => {
 	assert.equal(mapVersionOf(null), null);
 	assert.equal(mapVersionOf({ mapSize: 4250 }), null);
@@ -513,9 +433,3 @@ test("a group nobody has ever been seen in reports lastSeen null", () => {
 	assert.equal(groups[1].lastSeen, null);
 });
 
-test("snapshot carries the crash site verbatim; null without one", () => {
-	const feed = { heliDown: { x: 120, y: 340, at: NOW - 60_000 } };
-	const snap = buildDashboardSnapshot({ feed }, NOW);
-	assert.deepEqual(snap.events.heli.crash, { x: 120, y: 340, at: NOW - 60_000 });
-	assert.equal(buildDashboardSnapshot({ feed: {} }, NOW).events.heli.crash, null);
-});

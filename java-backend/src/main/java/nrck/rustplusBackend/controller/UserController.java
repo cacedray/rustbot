@@ -74,11 +74,6 @@ public class UserController {
         return accountDeletionService.deleteAccount(username, username);
     }
 
-    @GetMapping("/testToken")
-    public ResponseEntity<String> testToken(Authentication authentication, @RequestParam String token) {
-        return ResponseEntity.ok(userService.testToken(token));
-    }
-
     @PostMapping("/upCred")
     public ResponseEntity<String> uploadRustPlusCred(Authentication authentication, @RequestBody RustPlusCredentials credentials) {
         return userService.uploadCredentials(authentication, credentials);

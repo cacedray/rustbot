@@ -2642,67 +2642,6 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   min-height: 0;
 }
 
-/* ---- events panel ---- */
-
-.lv-ev-grid {
-  padding: 4px 14px 8px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  column-gap: 24px;
-  /* Fill the fixed row height, overflow into an invisible scroll. */
-  flex: 1;
-  min-height: 0;
-  align-content: start;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-
-.lv-ev-grid::-webkit-scrollbar { display: none; }
-
-.lv-ev-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--border-soft);
-}
-
-.lv-ev-row.stale { opacity: 0.7; }
-.lv-ev-row.never { opacity: 0.5; }
-
-.lv-ev-bar {
-  width: 3px;
-  height: 22px;
-  flex: none;
-  background: var(--border);
-}
-
-.lv-ev-row.active .lv-ev-bar { background: var(--danger); }
-.lv-ev-row.recent .lv-ev-bar { background: var(--warn); }
-.lv-ev-row.stale .lv-ev-bar { background: var(--text-muted); }
-
-.lv-ev-body { flex: 1; min-width: 0; }
-
-.lv-ev-title {
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lv-ev-detail { font-size: 11px; color: var(--text-muted); }
-
-.lv-ev-time {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-muted);
-  flex: none;
-}
-
-.lv-ev-row.active .lv-ev-time { color: var(--danger-bright); }
-.lv-ev-row.recent .lv-ev-time { color: var(--warn); }
-
 /* ---- team panel ---- */
 
 .lv-team-grid {
@@ -2797,22 +2736,12 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   transform-origin: 0 0;
   --marker-scale: 1;
   --zoom-scale: 1;
-  --cluster-scale: 1;
 }
 
 .live-map-img {
   display: block;
   pointer-events: none;
   -webkit-user-drag: none;
-}
-
-/* RustMaps heatmap overlay (node spawns etc.): the transparent CDN PNG scaled
-   to our px-per-world and clipped to the playable square — the RustMaps ocean
-   border falls outside the clip. Sits above the base map, below grid/markers. */
-.live-overlay-clip {
-  position: absolute;
-  overflow: hidden;
-  pointer-events: none;
 }
 
 /* "this layer is still fetching", so a slow layer never reads as a dead toggle */
@@ -2828,13 +2757,6 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
 @keyframes live-chip-pulse {
   0%, 100% { opacity: 0.35; }
   50% { opacity: 0.9; }
-}
-
-.live-overlay-img {
-  position: absolute;
-  /* No blanket opacity: the heat map bakes its own per-density alpha, so
-     flattening it here would crush the ramp back into a single wash. */
-  -webkit-user-drag: none;
 }
 
 /* Grid overlay: subtle dark hairlines + mono cell labels tucked into each
@@ -2937,12 +2859,9 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
 }
 
 /* Map-anchored kinds follow the zoom instead (full size at half zoom, small
-   at fit) — team/events above keep constant screen size. */
+   at fit) — teammates above keep constant screen size. */
 .mm-monument,
-.mm-vendy,
 .mm-lab,
-.mm-well,
-.mm-rock,
 .mm-group {
   transform: translate(-50%, -50%) scale(var(--zoom-scale));
 }
@@ -2972,28 +2891,11 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
 
 .mm-teammate.dead .mm-label::after { content: " \2620"; }
 
-/* Events: heli = red diamond, cargo = amber square; mono labels */
-.mm-event-heli::before,
-.mm-event-cargo::before {
-  content: "";
-  width: 10px;
-  height: 10px;
-  box-sizing: border-box;
-}
-
-.mm-event-heli::before {
-  background: var(--danger);
-  transform: rotate(45deg);
-}
-
 /* Everything that moves under its own power glides instead of teleporting: the
    backend streams a fresh position every 2s (DashboardStreamService.POLL_MS),
    and a 2s linear tween lands exactly as the next frame arrives. Markers mount
    with their position already set, so a spawn never animates in from a stale
-   spot, and a layer that unmounts when its event ends can't glide across the
-   map on the next one. */
-.mm-event-heli,
-.mm-event-cargo,
+   spot. */
 .mm-teammate {
   transition:
     left 2s linear,
@@ -3004,37 +2906,6 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
    map in one push; tweening that draws a route they never walked, so the
    client tags those updates (see MapMarkerItem.jump) and they land instantly. */
 .mm.jump { transition: none; }
-
-.mm-event-cargo::before { background: var(--warn); }
-
-.mm-event-heli .mm-label,
-.mm-event-cargo .mm-label {
-  font-family: var(--font-mono);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
-}
-
-.mm-event-heli .mm-label { color: var(--danger-bright); }
-.mm-event-cargo .mm-label { color: var(--warn); }
-
-/* Crash site: hollow diamond, deliberately NOT the filled one the live heli
-   uses — the wreck is a place, not a moving threat. Amber like the other
-   "there's loot here" cues. Ages off the map on its own (CRASH_SHOWN_MS). */
-.mm-event-crash { pointer-events: none; }
-
-.mm-event-crash::before {
-  content: "";
-  width: 10px;
-  height: 10px;
-  box-sizing: border-box;
-  border: 2px solid var(--warn);
-  transform: rotate(45deg);
-}
-
-.mm-event-crash .mm-label {
-  font-family: var(--font-mono);
-  color: var(--warn);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
-}
 
 /* Monuments: dark ink labels straight on the map, no halo (handoff) */
 .mm-monument { pointer-events: none; }
@@ -3048,48 +2919,12 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   text-shadow: none;
 }
 
-/* Shops: green dots with a hard dark ring so they pop off the map JPEG,
-   clickable (sell-order panel) */
-.mm-vendy { cursor: pointer; }
-
 /* Clickable markers get a generous invisible hit pad — the visible dot alone
    (further shrunk by the zoom scale) is a fiddly target. */
-.mm-vendy::after,
-.mm-vendy-cluster::after,
 .mm-group::after {
   content: "";
   position: absolute;
   inset: -10px;
-}
-
-.mm-vendy::before {
-  content: "";
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #4c7a4c;
-  border: 2px solid var(--ok);
-  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.65);
-  box-sizing: border-box;
-}
-
-/* Stacked shops: one dot with the count; click zooms in until they split.
-   Own scale var — the number keeps a readability floor at far zoom-out. */
-.mm-vendy-cluster {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #4c7a4c;
-  border: 2px solid var(--ok);
-  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.65);
-  box-sizing: border-box;
-  justify-content: center;
-  transform: translate(-50%, -50%) scale(var(--cluster-scale));
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  color: #eaf5e2;
-  cursor: pointer;
 }
 
 /* Underwater labs: same square + named like any monument (the name is
@@ -3114,79 +2949,6 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   background: #2c5f6e;
   border: 1.5px solid #9fd7e4;
   box-sizing: border-box;
-}
-
-/* Water wells + god rocks (RustMaps). These first shipped muted and
-   hover-labelled, on the theory that ~31 marks would swamp the map. That was the
-   wrong trade: desaturated fills on a map JPEG that is mostly tan, green and
-   white read as dirt, and a label you have to hunt for with the cursor is not a
-   label. Density is already handled the right way, by two toggles that are off
-   by default, so the marks themselves should be unambiguous.
-
-   Both follow the teammate marker's proven recipe for surviving any biome:
-   saturated fill, white ring, dark halo. That combination is legible on desert,
-   forest, snow and water alike, which no single flat colour is. */
-.mm-well,
-.mm-rock {
-  pointer-events: auto;
-  cursor: default;
-}
-
-.mm-well .mm-label,
-.mm-rock .mm-label {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  /* Inherits .mm-label's dark double text-shadow, which is what lets a bright
-     colour stay readable over a light desert as well as over water. */
-}
-
-/* Well: bright cyan teardrop. Blue reads as water on every biome, and nothing
-   else on the map is cyan. */
-.mm-well .mm-label { color: #7fd4ff; }
-
-.mm-well::before {
-  content: "";
-  width: 10px;
-  height: 10px;
-  border-radius: 50% 50% 50% 0;
-  transform: rotate(-45deg);
-  background: #1f9fe0;
-  border: 1.5px solid #fff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
-  box-sizing: border-box;
-}
-
-/* God rock: near-black slate pentagon with a white ring. It was violet first,
-   which stopped working the moment the node heatmap became purple — a violet
-   chip on a purple wash is invisible, which is the same mistake as the original
-   stone grey on terrain, just with a different background.
-
-   Dark fill + white ring is the one combination that needs no free hue: the fill
-   carries it on light ground (snow, desert, the hot end of the heatmap) and the
-   ring carries it on dark (water, forest). Every saturated colour on this map is
-   already taken — accent red, vendy green, event amber, lab blue, well cyan,
-   heatmap purple — so not competing for one is the robust answer. */
-.mm-rock .mm-label { color: #ece7dd; }
-
-.mm-rock::before {
-  content: "";
-  width: 11px;
-  height: 11px;
-  background: #24272d;
-  border: 1.5px solid #fff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
-  box-sizing: border-box;
-  clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%);
-}
-
-/* Hover pad: the marks shrink with the map at low zoom. */
-.mm-well::after,
-.mm-rock::after {
-  content: "";
-  position: absolute;
-  inset: -8px;
 }
 
 /* Tracked groups: accent diamond + grid-cell name, clickable (member panel) */
@@ -3276,65 +3038,6 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   padding: 10px 0;
   font-size: 12px;
   color: var(--text-muted);
-}
-
-/* Vendy sell-order rows: item | price | stock */
-.lv-vendy-order {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 10px;
-  align-items: baseline;
-  padding: 5px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.lv-vendy-order:last-child { border-bottom: none; }
-
-.lv-vendy-order.out { opacity: 0.45; }
-
-.lv-vendy-item { color: var(--text-primary); }
-
-.lv-vendy-price {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--warn);
-  white-space: nowrap;
-}
-
-.lv-vendy-stock {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-secondary);
-  min-width: 24px;
-  text-align: right;
-}
-
-/* Shop stack: an INVISIBLE scroll region holding regular panel cards with map
-   showing through the gaps. Ends a bit above the layer chips; scrollbar
-   hidden; pointer-events pass through the gaps to the map (cards re-enable). */
-.lv-map-panel-stack {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  bottom: 48px;
-  z-index: 5;
-  width: 280px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  overflow-y: auto;
-  pointer-events: none;
-  scrollbar-width: none;
-}
-
-.lv-map-panel-stack::-webkit-scrollbar { display: none; }
-
-.lv-map-panel-stack .lv-map-panel {
-  position: static;
-  pointer-events: auto;
-  flex: none;
-  width: auto;
-  max-height: none;
 }
 
 /* Group member rows + add form */
@@ -3982,7 +3685,7 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
 }
 
 @media (max-width: 720px) {
-  .lv-ev-grid, .lv-team-grid { grid-template-columns: 1fr; }
+  .lv-team-grid { grid-template-columns: 1fr; }
   .hdr-ident-sub { display: none; }
 }
 

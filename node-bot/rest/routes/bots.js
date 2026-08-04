@@ -228,58 +228,6 @@ module.exports = function (botManager) {
 		}
 	});
 
-	// A RustMaps content-CDN overlay (node-spawn heatmap etc.) for the live map.
-	// Resolved from the server's rustmaps id — one BM call per wipe (bm-gateway),
-	// then a direct CDN GET, both cached by that id so nothing is re-fetched
-	// within a wipe. ETag is the layer + wipe fingerprint, so the 304 path costs
-	// nothing and a wipe busts it. 404 = not resolvable (BM has no map for this
-	// server, gateway blocked, or serverInfo not landed).
-	router.get("/rustmapsLayer", async (req, res) => {
-		const { botId, layer } = req.query;
-		if (!botId || !layer) {
-			return res.status(400).json({ error: "botId and layer required" });
-		}
-		try {
-			const version = botManager.getMapVersion(botId);
-			const etag = version ? `"${layer}:${version}"` : null;
-			if (etag && req.headers["if-none-match"] === etag) {
-				return cacheable(res, etag).status(304).end();
-			}
-			const png = await botManager.getRustmapsLayer(botId, String(layer));
-			if (!png) {
-				return failNoStore(res, 404, "overlay not available", botManager, botId);
-			}
-			if (etag) cacheable(res, etag);
-			res.type("image/png").send(png);
-		} catch (err) {
-			failNoStore(res, 500, "couldnt read overlay", botManager, botId);
-		}
-	});
-
-	// Water wells + god rocks for the live map (RustMaps v4 API, cached by mapid
-	// on disk). JSON rather than an image, but the same caching contract as the
-	// overlay: ETag is the wipe fingerprint, so a page refresh costs nothing and a
-	// wipe busts it. 404 = no API key configured, ref not resolvable, or the API
-	// refused us — all of which the client renders as "no extra markers".
-	router.get("/rustmapsMonuments", async (req, res) => {
-		const { botId } = req.query;
-		if (!botId) return failNoStore(res, 400, "botId required");
-		try {
-			const version = botManager.getMapVersion(botId);
-			const etag = version ? `"monuments:${version}"` : null;
-			if (etag && req.headers["if-none-match"] === etag) {
-				return cacheable(res, etag).status(304).end();
-			}
-			const monuments = await botManager.getRustmapsMonuments(botId);
-			if (!monuments) {
-				return failNoStore(res, 404, "map features not available", botManager, botId);
-			}
-			if (etag) cacheable(res, etag);
-			res.json(monuments);
-		} catch (err) {
-			failNoStore(res, 500, "couldnt read map features", botManager, botId);
-		}
-	});
 
 	// The rustmaps.com link for this server's current map (the dashboard's
 	// link-out button). Same caching contract as the two above — ETag is the wipe
@@ -304,25 +252,6 @@ module.exports = function (botManager) {
 			res.json({ url });
 		} catch (err) {
 			failNoStore(res, 500, "couldnt resolve the rustmaps link", botManager, botId);
-		}
-	});
-
-	// One vendy's sell orders for the map panel — on-demand read of the marker
-	// the feed already holds (sellOrders stay out of the 2s snapshot). 404 =
-	// unknown marker id, a real answer: server restarts re-key entity ids.
-	router.get("/vendyDetail", (req, res) => {
-		const { botId, markerId } = req.query;
-		if (!botId || !markerId) {
-			return res.status(400).json({ error: "botId and markerId required" });
-		}
-		try {
-			const detail = botManager.getVendyDetail(botId, markerId);
-			if (!detail) {
-				return res.status(404).json({ error: "vendy not found" });
-			}
-			res.json(detail);
-		} catch (err) {
-			res.status(500).json({ error: "couldnt read vendy detail" });
 		}
 	});
 
