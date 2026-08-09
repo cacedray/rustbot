@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const RustPlusBot = require("./RustPlusBot.js");
 
-// scanDevices() is one getEntityInfo per paired device, fired concurrently,
+// scanDevices() is one getEntityInfo per paired device, paced in batches,
 // against a bucket the GAME SERVER enforces by disconnecting (25 tokens, 3/s).
 // The dashboard path was guarded by an in-flight flag and a 60s floor; !upkeep
 // went straight through, so five chat lines on a ten-device base was 50 requests

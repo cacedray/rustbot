@@ -12,6 +12,7 @@
 // the 1.5s team poll.
 
 const { currentRate, nextSunEvent } = require("./gameClock.js");
+const { classifyGroupSet } = require("./deviceGroups.js");
 
 const DASHBOARD_TIME_MS = 60 * 1000; // getTime while watched: 1 token/min
 const MAX_TRANSLATE_CHARS = 200;

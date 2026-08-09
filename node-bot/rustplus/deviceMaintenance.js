@@ -22,7 +22,6 @@ const { DASHBOARD_DEVICES_MS } = require("./dashboardState.js");
 
 const UPKEEP_THRESHOLD_SECS = 60 * 60; // 1h
 const DEVICE_MAINTENANCE_MS = 10 * 60 * 1000; // 10 min
-const ENTITY_INFO_TIMEOUT_MS = 8000;
 
 module.exports = {
 	// --- Device maintenance: wipe purge, destroyed-device removal, upkeep ---
@@ -57,6 +56,16 @@ module.exports = {
 	// between destroyed-device cleanup and the upkeep alerts (upkeep used to run its
 	// own full scan). Returns [{ id, name, payload, notFound }], or null when the
 	// device list couldn't be read (backend down — do nothing rather than guess).
+	//
+	// Paced in batches, never one burst: a burst of one getEntityInfo per device
+	// overruns the game server's per-player bucket (25 tokens, 3/s refill, shared
+	// with the 1.5s team poll) as soon as a base passes ~25 devices, and the
+	// server SILENTLY DROPS the excess — no error, just no answer. Object keys
+	// scan in ascending numeric order, so it was always the same highest-id
+	// devices that vanished: measured live on prod 2026-08-09 (Logan's 30-device
+	// base), nw1–nw5 timed out on every scan, the dashboard drew their whole
+	// group as "0/0" and disabled its toggle while chat !t toggled it fine.
+	// Batch size / gap are statics on the class (tests shorten the gap).
 	async scanDevices() {
 		let devices;
 		try {
@@ -65,17 +74,29 @@ module.exports = {
 			return null;
 		}
 		if (!devices) return null;
-		return Promise.all(
-			Object.keys(devices).map(async (id) => {
-				const { payload, type, notFound } = await this.entityInfoOnce(id);
-				return { id, name: devices[id], payload, type, notFound };
-			}),
-		);
+		const Bot = this.constructor;
+		const batchSize = Bot.DEVICE_SCAN_BATCH;
+		const gapMs = Bot.DEVICE_SCAN_GAP_MS;
+		const ids = Object.keys(devices);
+		const out = [];
+		for (let i = 0; i < ids.length; i += batchSize) {
+			if (i > 0 && gapMs > 0) {
+				await new Promise((r) => setTimeout(r, gapMs));
+			}
+			const rows = await Promise.all(
+				ids.slice(i, i + batchSize).map(async (id) => {
+					const { payload, type, notFound } = await this.entityInfoOnce(id);
+					return { id, name: devices[id], payload, type, notFound };
+				}),
+			);
+			out.push(...rows);
+		}
+		return out;
 	},
 
 	// One device scan, shared by everyone who wants one.
 	//
-	// scanDevices() costs one getEntityInfo per paired device, fired concurrently.
+	// scanDevices() costs one getEntityInfo per paired device, paced in batches.
 	// That spends a bucket the GAME SERVER enforces — 25 tokens refilling at 3/s
 	// per player, and exceeding it drops requests and closes the companion socket,
 	// with hot reconnect loops reported to extend the throttle for tens of minutes
@@ -256,5 +277,3 @@ module.exports = {
 		}
 	},
 };
-
-module.exports.ENTITY_INFO_TIMEOUT_MS = ENTITY_INFO_TIMEOUT_MS;

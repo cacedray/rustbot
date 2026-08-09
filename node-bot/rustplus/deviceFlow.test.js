@@ -6,8 +6,10 @@ const RustPlusBot = require("./RustPlusBot.js");
 // injected fakes (no socket, no backend) — the same style as trackFlow.test.js.
 // Object.create skips the constructor (which would dial a real websocket).
 
-// Shorten the entity-info timeout so "device never answers" tests don't take 8s.
+// Shorten the entity-info timeout so "device never answers" tests don't take 8s,
+// and drop the scan's batch gap so multi-batch scans don't take 2.5s a batch.
 RustPlusBot.ENTITY_INFO_TIMEOUT_MS = 25;
+RustPlusBot.DEVICE_SCAN_GAP_MS = 0;
 
 const flush = () => new Promise((r) => setTimeout(r, 5));
 
@@ -586,4 +588,59 @@ test("!groups lists names with state and member count", async () => {
 	const empty = makeBot();
 	await empty.listDeviceGroups();
 	assert.match(empty.sent[0], /No groups yet/);
+});
+
+// The web dashboard's group toggle rode the same classifyGroupSet as chat, but
+// dashboardState.js lost the import in the 2026-08 mixin split — every web
+// toggle threw ReferenceError while !t worked fine. This is the test that was
+// missing.
+test("web group toggle persists the group state and SETs every member", async () => {
+	const bot = makeBot({
+		devices: { 20: "a", 21: "b" },
+		groups: { base: { devices: ["20", "21"], on: false } },
+	});
+	assert.equal(await bot.setGroupValueFromWeb("base", true), true);
+	assert.equal(bot.groupsState.base.on, true);
+	assert.deepEqual(bot.calls.entitySet, [
+		["20", true],
+		["21", true],
+	]);
+
+	// Explicit target state, not a flip: sending the state the user SAW means a
+	// crossed snapshot can't invert the click.
+	assert.equal(await bot.setGroupValueFromWeb("base", true), true);
+	assert.equal(bot.groupsState.base.on, true);
+
+	assert.equal(await bot.setGroupValueFromWeb("nope", true), false);
+	assert.equal(await bot.setGroupValueFromWeb("", true), false);
+});
+
+// A full-burst scan overran the game server's 25-token bucket on bases past
+// ~25 devices and the tail was silently dropped — always the same highest-id
+// devices, which read as a whole group "0/0" on the dashboard. The scan must
+// never have more than one batch of entity reads in flight.
+test("scanDevices paces entity reads in batches instead of one burst", async () => {
+	const devices = {};
+	for (let i = 1; i <= 12; i++) devices[String(100 + i)] = "d" + i;
+	const bot = makeBot({ devices });
+	let inflight = 0;
+	let maxInflight = 0;
+	bot.rustplus.getEntityInfo = (id, cb) => {
+		inflight += 1;
+		maxInflight = Math.max(maxInflight, inflight);
+		setTimeout(() => {
+			inflight -= 1;
+			cb({ response: { entityInfo: { type: 1, payload: { value: false } } } });
+		}, 2);
+	};
+	const rows = await bot.scanDevices();
+	assert.equal(rows.length, 12, "every device still gets scanned");
+	assert.ok(
+		rows.every((r) => r.type === 1 && !r.notFound),
+		"paced reads all land",
+	);
+	assert.ok(
+		maxInflight <= RustPlusBot.DEVICE_SCAN_BATCH,
+		`burst of ${maxInflight} exceeds the batch size`,
+	);
 });

@@ -1359,6 +1359,22 @@ class RustPlusBot {
 	// --- Live Discord status panel ---
 	static STATUS_PANEL_MS = 60 * 1000; // refresh cadence
 
+	// rpRequest's give-up timer. MUST be a static on the CLASS (tests shorten
+	// it): the mixin files export their constants onto the prototype, which
+	// this read never sees — the 2026-08 split parked this value in
+	// deviceMaintenance.js's exports and setTimeout(undefined) means ~1ms, so
+	// every Rust+ read on the split build resolved null before the server
+	// could answer.
+	static ENTITY_INFO_TIMEOUT_MS = 8000;
+
+	// Device-scan pacing (deviceMaintenance.scanDevices): batch size and gap
+	// sized so a full scan stays under the game server's 3/s per-player refill
+	// with the 1.5s team poll running beside it — 5 reads per 2.5s is 2/s,
+	// leaving the poll's ~0.67/s inside the refill. A single burst instead
+	// gets its tail silently dropped once a base passes ~25 devices.
+	static DEVICE_SCAN_BATCH = 5;
+	static DEVICE_SCAN_GAP_MS = 2500;
+
 	// Promisify a getX(callback) Rust+ call with a timeout so a hung request can't stall
 	// the panel refresh. Resolves the raw message (or null).
 	rpRequest(fn) {

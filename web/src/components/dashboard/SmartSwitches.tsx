@@ -70,8 +70,12 @@ const SmartSwitches: React.FC<SmartSwitchesProps> = ({
   }
 
   const byId = new Map<string, DashboardSwitch>(switches.map((sw) => [sw.id, sw]));
-  // Members the scan didn't return (unpowered, destroyed, not a switch) simply
-  // don't draw — the group keeps them, there's just no tile to show.
+  // Members the scan didn't return (unpowered, destroyed, request dropped)
+  // simply don't draw — the group keeps them, there's just no tile to show.
+  // Counts and toggleability run on the STORED membership, not the resolved
+  // tiles: a group whose members a scan missed is still a real group the bot
+  // can SET (chat !t proves it), so it must not read as empty or lock its
+  // ALL toggle.
   const sections = (groups ?? []).map((g) => ({
     group: g,
     members: g.members.map((id) => byId.get(id)).filter((sw): sw is DashboardSwitch => !!sw),
@@ -146,7 +150,7 @@ const SmartSwitches: React.FC<SmartSwitchesProps> = ({
                 ))}
               </span>
               <span className={`lv-sw-count${onCount(members) ? " on" : ""}`}>
-                {onCount(members)}/{members.length} on
+                {onCount(members)}/{group.members.length} on
               </span>
               <span className="lv-sw-gap" />
               <span className="lv-sw-all">ALL</span>
@@ -154,7 +158,7 @@ const SmartSwitches: React.FC<SmartSwitchesProps> = ({
                 type="button"
                 className={`lv-switch${shown ? " on" : ""}`}
                 aria-label={`toggle all in ${group.name}`}
-                disabled={disabled || members.length === 0}
+                disabled={disabled || group.members.length === 0}
                 onClick={() =>
                   flip(key, shown, (t) => toggleDeviceGroup(botId, group.name, t, token))
                 }
