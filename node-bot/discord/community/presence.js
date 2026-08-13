@@ -3,24 +3,25 @@ const { makeLog } = require("../../util/log.js");
 
 const log = makeLog("community").child("presence");
 
-// Discord caps an activity string at 128 characters.
-const MAX_TEXT = 120;
-
 /**
  * The status light in the community server's member list.
  *
- * <p>Three colours, and which one shows is decided by the backend's ALERT TABLE
- * rather than by the raw numbers. That is not an implementation detail, it is the
- * point: every condition in the backend's HealthMonitor carries a grace period
- * sized for normal events, because the game servers reboot daily and take every
- * bot with them. A light wired straight to "are all bots connected" would go red
- * every single day for something nobody needs to look at, and a light that cries
- * wolf daily is one people stop seeing within a month.
+ * <p>The public light is BINARY on purpose: green while the service is live,
+ * red when the backend declares an outage or cannot be reached at all (plus a
+ * yellow boot state before the monitor's first pass). It answers "is Rustbot
+ * up" and nothing else.
  *
- * <p>So: green when nothing has outlived its grace, yellow for a warning, red for
- * a critical one or for a backend that cannot be reached at all. The last of those
- * is the case that matters most and the one a status page hosted on the same box
- * would get wrong.
+ * <p>Backend WARNINGs never move it. They are fleet diagnostics — a game
+ * server rebooting with its bots, a degraded dependency — and they belong to
+ * the ops webhook and the admin panel. This surface sits in a Discord anyone
+ * can join, and even a digit-redacted alert title ("some bots are
+ * disconnected") tells a stranger how the fleet is doing; the light used to
+ * relay exactly that and the per-bot story leaked with it.
+ *
+ * <p>The outage verdict is still the backend's grace-filtered ALERT TABLE, not
+ * raw numbers: every condition in HealthMonitor outlives a grace period sized
+ * for normal events (the daily game-server reboot takes every bot with it), so
+ * red means broken, not busy.
  */
 class StatusPresence {
 	constructor(client, backend, { intervalMs = 60000 } = {}) {
@@ -50,7 +51,9 @@ class StatusPresence {
 			view = describe(await this.backend.health());
 		} catch (err) {
 			// The backend being unreachable IS the status, not an error to swallow.
-			view = { status: "dnd", text: "backend unreachable" };
+			// Same public wording as an outage — naming the internal component is
+			// for this log line, not for a stranger's member list.
+			view = { status: "dnd", text: "service down" };
 			log.debug(`health poll failed: ${err.message}`);
 		}
 		this.apply(view);
@@ -93,50 +96,14 @@ function describe(health) {
 		return { status: "idle", text: "starting up" };
 	}
 
-	if (verdict === "ok") {
-		return { status: "online", text: "service live" };
+	// Binary: an outage is the backend's own verdict that the service as a
+	// whole is broken; everything short of it (ok, degraded) reads as live.
+	// Alert titles never reach this surface — see the class doc.
+	if (verdict === "outage") {
+		return { status: "dnd", text: "service down" };
 	}
 
-	const worst = worstAlert(health);
-	return {
-		status: verdict === "outage" ? "dnd" : "idle",
-		text: clamp(redactCounts(worst) || (verdict === "outage" ? "service outage" : "service degraded")),
-	};
+	return { status: "online", text: "service live" };
 }
 
-/**
- * Strip quantities out of anything shown on the PUBLIC status light.
- *
- * This surface sits in a community Discord that anyone can join, and the numbers
- * that reach it are business metrics, not diagnostics: how many servers we run
- * (so, roughly, how many users) and how many have linked Rust+. The
- * healthy line used to append "· 3 bots" outright, and two backend alert titles
- * still carry counts of their own ("3 of 12 bots are disconnected", "4 of 9 push
- * listeners are running"), so removing only the suffix would have leaked the same
- * fact the moment anything went wrong.
- *
- * Redacted HERE rather than in the backend on purpose: the same alert titles go
- * to the ops webhook, the admin console and /system/health, where the counts are
- * the whole point. This is the one public consumer.
- */
-function redactCounts(text) {
-	if (!text) return text;
-	return String(text)
-		.replace(/\b\d+\s+of\s+\d+\b/g, "some")
-		.replace(/\b\d+\b/g, "some");
-}
-
-/** The loudest thing wrong, preferring CRITICAL over WARNING. */
-function worstAlert(health) {
-	const alerts = Array.isArray(health.alerts) ? health.alerts : [];
-	if (!alerts.length) return null;
-	const critical = alerts.find((a) => a.severity === "CRITICAL");
-	const pick = critical || alerts[0];
-	return pick.title || null;
-}
-
-function clamp(text) {
-	return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text;
-}
-
-module.exports = { StatusPresence, describe, redactCounts };
+module.exports = { StatusPresence, describe };

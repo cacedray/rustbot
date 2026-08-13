@@ -8,15 +8,11 @@ const { PermissionFlagsBits } = require("discord.js");
 // Everything else is a round trip to the gateway and is verified live.
 
 // ── the status light ────────────────────────────────────────────────────────
-// The rule under test: the colour comes from the ALERT table, which is already
-// grace-filtered, never from the raw numbers. A disconnected bot mid-grace is
-// still green, because the game servers reboot daily and a light that goes red
-// every day is a light nobody reads.
-
-// The status light is PUBLIC (anyone can join the community server), so it must
-// never carry a count. How many bots run is roughly how many users there
-// are, and how many push listeners run is how many have linked Rust+. Neither is
-// anyone's business but ours.
+// The rule under test: the public light is BINARY. It answers "is Rustbot up"
+// and nothing else. Warnings are grace-filtered fleet diagnostics (a game
+// server rebooting takes its bots along) for the ops webhook and the admin
+// panel; even a digit-redacted alert title tells a stranger how the fleet is
+// doing, so no alert text reaches this surface at all.
 
 test("green says only that the service is live, never how many bots run", () => {
 	const view = describeHealth({ status: "ok", bots: { total: 3, connected: 3 }, alerts: [] });
@@ -35,58 +31,40 @@ test("the healthy line is identical whatever the fleet size", () => {
 	assert.deepStrictEqual(new Set(texts), new Set(["service live"]));
 });
 
-test("a warning is yellow and shows the alert's title with counts redacted", () => {
+test("a warning does not move the public light off green", () => {
 	const view = describeHealth({
 		status: "degraded",
 		bots: { total: 2, connected: 1 },
 		alerts: [{ severity: "WARNING", title: "1 of 2 bots are disconnected" }],
 	});
-	assert.strictEqual(view.status, "idle");
-	assert.strictEqual(view.text, "some bots are disconnected");
+	assert.strictEqual(view.status, "online");
+	assert.strictEqual(view.text, "service live");
 });
 
-test("the fcm alert cannot leak how many users have linked Rust+", () => {
-	const view = describeHealth({
-		status: "degraded",
-		alerts: [{ severity: "WARNING", title: "4 of 9 push listeners are running" }],
-	});
-	assert.strictEqual(view.text, "some push listeners are running");
-});
-
-test("no digit survives into the public status text", () => {
-	for (const title of [
-		"1 of 2 bots are disconnected",
-		"4 of 9 push listeners are running",
-		"7 bot(s) cannot post to team chat",
-		"12 servers unreachable",
-	]) {
-		const view = describeHealth({ status: "outage", alerts: [{ severity: "CRITICAL", title }] });
-		assert.ok(!/\d/.test(view.text), `leaked a number: ${view.text}`);
-	}
-});
-
-test("count-free titles are still shown verbatim - they are the useful ones", () => {
-	for (const title of [
-		"every running bot is disconnected",
-		"no Rust+ push listeners are running",
-		"MongoDB is unreachable",
-		"the Discord bot is not connected",
-	]) {
-		const view = describeHealth({ status: "outage", alerts: [{ severity: "CRITICAL", title }] });
-		assert.strictEqual(view.text, title);
-	}
-});
-
-test("critical wins over a warning that was raised first", () => {
+test("an outage is red and says so in fixed words, never the alert's", () => {
 	const view = describeHealth({
 		status: "outage",
-		alerts: [
-			{ severity: "WARNING", title: "bm-gateway is not answering" },
-			{ severity: "CRITICAL", title: "MongoDB is unreachable" },
-		],
+		alerts: [{ severity: "CRITICAL", title: "every running bot is disconnected" }],
 	});
 	assert.strictEqual(view.status, "dnd");
-	assert.strictEqual(view.text, "MongoDB is unreachable");
+	assert.strictEqual(view.text, "service down");
+});
+
+test("no alert title, count or digit ever reaches the public status text", () => {
+	for (const verdict of ["degraded", "outage"]) {
+		for (const title of [
+			"1 of 2 bots are disconnected",
+			"4 of 9 push listeners are running",
+			"7 bot(s) cannot post to team chat",
+			"MongoDB is unreachable",
+		]) {
+			const view = describeHealth({
+				status: verdict,
+				alerts: [{ severity: verdict === "outage" ? "CRITICAL" : "WARNING", title }],
+			});
+			assert.ok(["service live", "service down"].includes(view.text), `leaked: ${view.text}`);
+		}
+	}
 });
 
 test("unknown is yellow, not green: the first pass has not run yet", () => {
@@ -97,15 +75,6 @@ test("unknown is yellow, not green: the first pass has not run yet", () => {
 
 test("a body with no status at all is treated as unknown, never as ok", () => {
 	assert.strictEqual(describeHealth({}).status, "idle");
-});
-
-test("an alert title longer than Discord allows is truncated, not dropped", () => {
-	const view = describeHealth({
-		status: "outage",
-		alerts: [{ severity: "CRITICAL", title: "x".repeat(400) }],
-	});
-	assert.ok(view.text.length <= 120);
-	assert.ok(view.text.endsWith("…"));
 });
 
 // ── the invite link ─────────────────────────────────────────────────────────
