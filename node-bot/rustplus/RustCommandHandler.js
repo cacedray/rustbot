@@ -367,6 +367,14 @@ class RustCommandHandler {
 				this.rustBot.toggleTeamTimes();
 			},
 			"!discord": (args) => {
+				// The bind key IS the server name — before it has arrived
+				// (first getInfo pending) the pasted command would bind nothing.
+				if (!this.rustBot.serverName) {
+					this.rustBot.sendTeamMessage(
+						"Still waiting for the server's name - try !discord again in a minute.",
+					);
+					return;
+				}
 				// Two messages: a short explainer, then the exact command to
 				// copy-paste into the target Discord channel to bind it. One
 				// server per channel — binding elsewhere keeps them separate.

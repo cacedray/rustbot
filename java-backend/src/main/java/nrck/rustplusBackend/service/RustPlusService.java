@@ -553,7 +553,13 @@ public class RustPlusService {
                 String serverName = Objects.requireNonNull(
                         restTemplate.getForObject(botConfig.REST_URL() + "/bots" + "/name?botId=" + botId, String.class))
                         .replaceAll("^\"|\"$", "");
+                if (serverName.isBlank()) {
+                    return;
+                }
                 setBotField(botId, "name", serverName);
+            } catch (HttpClientErrorException.NotFound e) {
+                // No name yet: the bot's first getInfo usually takes longer than
+                // these 3 seconds. Not an error — updateName pushes it later.
             } catch (Exception e) {
                 log.warn("server-name fetch for bot {} failed: {}", botId, e.getMessage());
             }
@@ -1316,6 +1322,13 @@ public class RustPlusService {
 
     public ResponseEntity<?> updateServerName(Authentication authentication, String botId, String serverName) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
+            // The name is the bot doc's display identity everywhere (Bots list,
+            // Discord bind key). A bot that hasn't finished its first getInfo has
+            // none — never let a blank or a stringified JS undefined overwrite
+            // the last known name.
+            if (serverName == null || serverName.isBlank() || "undefined".equals(serverName)) {
+                return ResponseEntity.ok("ignored");
+            }
             setBotField(botId, "name", serverName);
             webSocketUpdate();
             return ResponseEntity.ok("success");

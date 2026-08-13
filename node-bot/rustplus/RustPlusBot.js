@@ -65,7 +65,12 @@ try {
 }
 
 class RustPlusBot {
-	serverName = "undefined";
+	// null until the first successful getInfo (pairingProbe) answers with the
+	// server's name. Must stay falsy, not a placeholder string: this value is
+	// rendered verbatim by the admin panel and persisted to the backend, and the
+	// old literal "undefined" here survived truthiness checks all the way to the
+	// screen whenever getInfo was slow or the pairing was latched.
+	serverName = null;
 	// The bot shares the owner's Steam identity in team chat, so steamId can't tell the
 	// bot's own lines apart from the owner typing. We remember what we send and match it
 	// back on echo: relaySends = lines we've already surfaced to Discord ourselves (Discord

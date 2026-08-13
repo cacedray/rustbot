@@ -78,14 +78,19 @@ module.exports = function (botManager) {
 			return res.status(400).json({ error: "botId required" });
 		}
 
-		try {
-			// res.send, not res.text — res.text isn't an express method, so this
-			// endpoint 500'd on EVERY call and the backend's post-create name fetch
-			// never worked (names only arrived via the bot's own updateName push).
-			res.send(botManager.getServerName(botId));
-		} catch (err) {
-			res.status(500).json({ error: "couldnt find servername" });
+		// 404 covers both an unknown bot and one whose first getInfo hasn't
+		// answered yet: either way there is no name, and answering with a body
+		// here is how the literal string "undefined" used to get PERSISTED into
+		// the backend's bot doc. The caller falls back to the bot's own
+		// updateName push.
+		const name = botManager.getServerName(botId);
+		if (!name) {
+			return res.status(404).json({ error: "no server name yet" });
 		}
+		// res.send, not res.text — res.text isn't an express method, so this
+		// endpoint 500'd on EVERY call and the backend's post-create name fetch
+		// never worked (names only arrived via the bot's own updateName push).
+		res.send(name);
 	});
 
 	router.post("/start", (req, res) => {

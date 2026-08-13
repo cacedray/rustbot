@@ -22,6 +22,23 @@ const Servers = () => {
     return owners.size ? [...owners].join(", ") : "—";
   };
 
+  // The runtime name is null until a bot's first getInfo lands (and for a
+  // latched pairing it can stay null for a long time), but the persisted bot
+  // doc usually still knows the name from a previous run — same join as
+  // ownersOf. "undefined" is skipped defensively: old node-bot versions
+  // persisted that literal into some docs.
+  const nameOf = (s: { serverKey: string; serverName: string | null }): string => {
+    if (s.serverName) return s.serverName;
+    const botIds = (runtime?.bots ?? [])
+      .filter((b) => b.server === s.serverKey)
+      .map((b) => b.botId);
+    for (const id of botIds) {
+      const doc = overview?.bots.find((b) => b.id === id);
+      if (doc?.name && doc.name !== "undefined") return doc.name;
+    }
+    return "(unnamed)";
+  };
+
   return (
     <section className="panel">
       <div className="panel-head">
@@ -50,7 +67,7 @@ const Servers = () => {
           <tbody>
             {servers.map((s) => (
               <tr key={s.serverKey}>
-                <td>{s.serverName || "(unnamed)"}</td>
+                <td>{nameOf(s)}</td>
                 <td className="admin-path">{s.serverKey}</td>
                 <td className="num">
                   <span className={`admin-slot${s.atCeiling ? " full" : ""}`}>

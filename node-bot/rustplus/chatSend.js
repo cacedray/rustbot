@@ -105,7 +105,7 @@ module.exports = {
 			if (this.discordChannel) {
 				this.botManager.sendMessageToBoundChannels(
 					this.discordChannel,
-					`⚠️ ${this.serverName !== "undefined" ? this.serverName : "The server"} is refusing the bot's team-chat messages - ${why}. ` +
+					`⚠️ ${this.serverName || "The server"} is refusing the bot's team-chat messages - ${why}. ` +
 						"Bot announcements will be mirrored here until in-game chat works again.",
 				);
 			}

@@ -7,6 +7,7 @@ const {
 } = require("./dashboardSnapshot.js");
 const { RustMapsLinks } = require("./rustmapsLink.js");
 const { deviceRows, groupCount } = require("./devicesSnapshot.js");
+const { rollupServers } = require("./serverRollup.js");
 const { connectionUptime } = require("../fcm/mcsHeartbeat.js");
 const { makeLog } = require("../util/log.js");
 const { TokenBucket } = require("../util/tokenBucket.js");
@@ -311,7 +312,11 @@ class BotManager {
 	}
 
 	getServerName(botId) {
-		return this.runningServers[botId].serverName;
+		// null both for an unknown bot and for one whose first getInfo hasn't
+		// answered yet — callers (the backend's post-create name fetch) must not
+		// persist a placeholder.
+		const bot = this.runningServers[botId];
+		return (bot && bot.serverName) || null;
 	}
 
 	getStatus() {
@@ -382,26 +387,7 @@ class BotManager {
 			// `rustplus` snapshots above model the per-PLAYER token bucket, which
 			// (at 5 bots x ~1.33 tok/s vs a 15 tok/s per-IP refill, ~44%) can never
 			// be the binding limit. Count connections, not tokens.
-			servers: Object.values(
-				bots.reduce((acc, b) => {
-					const s = (acc[b.server] ??= {
-						serverKey: b.server,
-						serverName: b.serverName,
-						connections: 0,
-						connected: 0,
-						maxConnectionsPerIp: RustPlusBot.MAX_CONNECTIONS_PER_IP,
-						tokensPerMin: 0,
-						callsPerMin: 0,
-					});
-					s.connections += 1;
-					if (b.wsConnected) s.connected += 1;
-					if (b.rustplus) {
-						s.tokensPerMin += b.rustplus.lastMinTokens || 0;
-						s.callsPerMin += b.rustplus.lastMinCalls || 0;
-					}
-					return acc;
-				}, {}),
-			).map((s) => ({ ...s, atCeiling: s.connections >= s.maxConnectionsPerIp })),
+			servers: rollupServers(bots, RustPlusBot.MAX_CONNECTIONS_PER_IP),
 			feeds: Object.entries(this.mapFeeds).map(([serverKey, feed]) => ({
 				serverKey,
 				subscribers: feed.size,
