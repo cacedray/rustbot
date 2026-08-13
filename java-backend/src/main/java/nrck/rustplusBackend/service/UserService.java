@@ -1,6 +1,5 @@
 package nrck.rustplusBackend.service;
 
-import nrck.rustplusBackend.AuthUtils;
 import nrck.rustplusBackend.BackendConfig;
 import nrck.rustplusBackend.UsrDetails;
 import nrck.rustplusBackend.model.FCMCredentials;
@@ -35,7 +34,6 @@ public class UserService {
 
     private final BackendConfig.BotConfig botConfig;
     private final RestTemplate restTemplate;
-    private final RegisterTokenService registerTokenService;
     private final UserRepository userRepository;
     private final RustPlusCredentialsRepository rustPlusCredentialsRepository;
     private final CacheService cacheService;
@@ -71,7 +69,7 @@ public class UserService {
      */
     private final boolean fcmListenByDefault;
 
-    public UserService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, RegisterTokenService registerTokenService, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository, CacheService cacheService, RestoreExecutor restoreExecutor,
+    public UserService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository, CacheService cacheService, RestoreExecutor restoreExecutor,
                        org.springframework.data.mongodb.core.MongoTemplate mongoTemplate,
                        @Value("${app.fcm-listen-by-default:true}") boolean fcmListenByDefault) {
         this.mongoTemplate = mongoTemplate;
@@ -79,26 +77,10 @@ public class UserService {
         this.restoreExecutor = restoreExecutor;
         this.botConfig = botConfig;
         this.restTemplate = restTemplate;
-        this.registerTokenService = registerTokenService;
         this.userRepository = userRepository;
         this.rustPlusCredentialsRepository = rustPlusCredentialsRepository;
         this.cacheService = cacheService;
     }
-
-    // Answers a real 403 on denial. It used to return 200 with the body
-    // "Forbidden", so a caller checking the status code read a refusal as a
-    // successfully minted invite code.
-    public ResponseEntity<String> generateRegistrationToken(Authentication authentication) {
-        if (!AuthUtils.hasAuthOrAdmin(authentication, "generateRegistrationToken")) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Forbidden");
-        }
-        try {
-            return ResponseEntity.ok(registerTokenService.generateToken());
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
-    }
-
 
     public ResponseEntity<String> uploadCredentials(Authentication authentication, RustPlusCredentials credentials) {
         UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();

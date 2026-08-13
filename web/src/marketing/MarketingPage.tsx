@@ -102,7 +102,7 @@ const MarketingPage: React.FC<{ page: PublicPage }> = ({ page }) => {
                     <div className="mk-head">
                         <span className="lp-eyebrow accent">
                             <i className="lp-dot live" />
-                            Invite only
+                            Free to use
                         </span>
                         <h1>{page.h1}</h1>
                         {page.intro && <p className="lp-lead">{page.intro}</p>}
@@ -117,10 +117,10 @@ const MarketingPage: React.FC<{ page: PublicPage }> = ({ page }) => {
             </main>
 
             {/* The "Get access" call to action that closed every one of these
-                pages is gone (2026-08-04). Rustbot is invite only and is not
-                being offered publicly, so these pages describe it and stop.
-                PublicFoot still links them to each other, which is navigation
-                rather than persuasion. */}
+                pages is gone (2026-08-04) and stays gone after sign-ups opened
+                (2026-08-13): the pages say Rustbot is free and describe it, no
+                closing pitch. PublicFoot still links them to each other, which
+                is navigation rather than persuasion. */}
             <PublicFoot />
         </div>
     );

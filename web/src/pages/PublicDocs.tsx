@@ -26,9 +26,10 @@ const PublicDocs: React.FC = () => {
                 <DocsBody />
             </main>
 
-            {/* No "Get access" call to action: this is a command reference, and
-                Rustbot is invite only (2026-08-04). The list is useful to someone
-                who already has an account and honest to someone who does not. */}
+            {/* No "Get access" call to action, even with sign-ups open
+                (2026-08-13): this is a command reference. The list is useful to
+                someone who already has an account and honest to someone who
+                does not. */}
             <PublicFoot />
         </div>
     );

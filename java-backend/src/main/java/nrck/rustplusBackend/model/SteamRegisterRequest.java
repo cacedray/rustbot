@@ -9,8 +9,8 @@ import lombok.Setter;
 /**
  * Second step of a first-time Steam login: the callback handed the browser a
  * short-lived registration ticket (proving WHICH SteamID was just verified),
- * and the user picks a username + supplies an invite code. No password — the
- * account's credential IS the Steam login.
+ * and the user picks a username. No password — the account's credential IS
+ * the Steam login. No invite code either: sign-ups are open since 2026-08-13.
  */
 @Getter @Setter
 public class SteamRegisterRequest {
@@ -25,7 +25,4 @@ public class SteamRegisterRequest {
     @Pattern(regexp = "^[A-Za-z0-9_-]+$",
             message = "Username may only contain letters, digits, underscores and hyphens.")
     String username;
-
-    @NotBlank(message = "An invite code is required.")
-    String oneTimeToken;
 }

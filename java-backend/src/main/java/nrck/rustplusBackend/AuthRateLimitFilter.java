@@ -59,7 +59,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         String path = request.getServletPath();
         // Steam endpoints join the brake: /callback triggers an outbound
         // check_authentication POST per hit (amplification if hammered),
-        // /register spends invite-code guesses, /link checks passwords.
+        // /register creates accounts (open sign-up, so the limiter is the only
+        // brake on bulk creation), /link checks passwords.
         // /auth/steam/login is a cheap local redirect and stays unthrottled.
         return !(path.startsWith("/auth/login")
                 || path.startsWith("/auth/steam/callback")

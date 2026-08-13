@@ -129,17 +129,10 @@ const LAYOUT = {
 					topic: "Start here. Rules, what this bot is, and how to get it running.",
 					rules: true, // becomes the Community rules channel
 				},
-				{
-					name: "request-beta-access",
-					topic: "Ask for a beta invite: react to the post and a staff member "
-						+ "will look at it. Reactions only, no posting.",
-					// Content is owned by the community bot
-					// (node-bot/discord/community), which edits its own post in place
-					// on every start rather than adding a second copy. It needs
-					// botAccess because the readonly preset denies @everyone
-					// SEND_MESSAGES, and this bot is not the one running this script.
-					botAccess: "community",
-				},
+				// #request-beta-access lived here until 2026-08-13, when sign-ups
+				// opened and the beta-access queue was deleted. This script never
+				// deletes channels, so on the live server the old channel (and
+				// #beta-requests below in STAFF) has to be removed by hand.
 				{
 					name: "announcements",
 					topic: "Releases, downtime notices, wipe-day news. Follow this channel to get it in your own server.",
@@ -219,15 +212,8 @@ const LAYOUT = {
 					// See discord/community/commitWatcher.js.
 					botAccess: "community",
 				},
-				{
-					name: "beta-requests",
-					topic: "The beta-access queue. One card per request: ✅ approves, DMs "
-						+ "the sign-up link and grants Beta Tester. ❌ denies.",
-					// The queue's ONLY state store: each card's footer carries the
-					// requester's id and whether it is still open, so a redeploy
-					// mid-queue loses nothing. Nothing in Mongo backs this.
-					botAccess: "community",
-				},
+				// #beta-requests (the queue's card store) lived here until
+				// 2026-08-13 — see the note on INFORMATION above.
 				{
 					name: "alerts",
 					topic: "Automated alerts from the backend health monitor. ALERT_WEBHOOK_URL points here.",
@@ -380,7 +366,8 @@ function overwritesFor(access, ids, botAccess) {
 			"EMBED_LINKS", "MANAGE_WEBHOOKS"), 0n);
 	}
 
-	// Composes ON TOP of the preset above, for the beta-access channels.
+	// Composes ON TOP of the preset above, for the channels the community bot
+	// writes into (#announcements, #rust-commits).
 	//
 	// The community bot (node-bot/discord/community) is a SEPARATE Discord
 	// application from the one running this script — it has to be, because a bot's
@@ -390,9 +377,9 @@ function overwritesFor(access, ids, botAccess) {
 	// in a staff channel it cannot even see the messages, and in a readonly one it
 	// cannot post.
 	//
-	// MANAGE_MESSAGES is the one that looks surprising. It clears each person's
-	// reaction after reading it, which is what keeps the request post at a count of
-	// one and, more importantly, is what lets somebody ask again after a denial.
+	// MANAGE_MESSAGES is the one that looks surprising: in an Announcement
+	// channel it is what lets the bot PUBLISH its own release notices, without
+	// which followers in other servers receive nothing.
 	if (botAccess === "community") {
 		if (communityBot) {
 			push(communityBot, bits("VIEW_CHANNEL", "SEND_MESSAGES", "READ_MESSAGE_HISTORY",
@@ -1030,10 +1017,9 @@ async function main() {
 		}
 		if (communityBotMissing) {
 			console.log(`   NOTE  no managed role named "${COMMUNITY_BOT_ROLE}" in this server,`);
-			console.log("         so the beta-access channels were left without a grant for it.");
-			console.log("         Invite the community bot, then re-run.");
-			console.log("         Its role must also sit ABOVE \"Beta Tester\" or it cannot");
-			console.log("         hand that role out on approval.");
+			console.log("         so its channels (#announcements, #rust-commits) were left");
+			console.log("         without a grant for it. Invite the community bot,");
+			console.log("         then re-run.");
 		}
 
 		// 5. AutoMod. Cheap, and it is running before the first stranger arrives

@@ -15,7 +15,6 @@ import java.util.List;
  *   <li>{@link #OWNER} — may change other accounts' authorities. Nothing else does.</li>
  *   <li>{@link #ADMIN} — the whole admin panel, and implicitly every operator
  *       permission below it (see {@link AuthUtils#hasAuthOrAdmin}).</li>
- *   <li>{@link #INVITE} — may mint invite codes, and nothing more.</li>
  * </ul>
  * {@link #SERVICE} sits outside the ladder: it marks the node-bot's own account,
  * not a person.
@@ -44,9 +43,6 @@ public final class Authorities {
      */
     public static final String SERVICE = "service";
 
-    /** May mint one-time invite codes. Registration is invite-gated. */
-    public static final String INVITE = "generateRegistrationToken";
-
     /**
      * One grantable authority as the admin panel shows it. The label and blurb
      * live here rather than in the SPA so there is exactly one description of
@@ -66,9 +62,7 @@ public final class Authorities {
     public static final List<Grantable> GRANTABLE = List.of(
             new Grantable(ADMIN, "Admin",
                     "Sees every bot in the system, can start and stop any of them, "
-                            + "and can read the live consoles and chat logs."),
-            new Grantable(INVITE, "Invites",
-                    "Can mint one-time invite codes from their own user settings."));
+                            + "and can read the live consoles and chat logs."));
 
     /**
      * Authorities that used to mean something and no longer do.
@@ -79,12 +73,16 @@ public final class Authorities {
      * the accounts that had it, where it reads like a live grant to anyone
      * looking at the user list and has to be looked up to discover it is inert.
      *
+     * <p>{@code generateRegistrationToken} gated {@code GET /user/genToken},
+     * the invite-code mint deleted with the whole invite gate when sign-ups
+     * opened (2026-08-13).
+     *
      * <p>Stripped from live documents at boot by {@code StartupBootstrap}, rather
      * than by a one-off database edit: that way every stack cleans itself on the
      * next deploy, and a restore of a backup predating the cleanup does not
      * quietly bring it back.
      */
-    public static final List<String> RETIRED = List.of("addAuthorities");
+    public static final List<String> RETIRED = List.of("addAuthorities", "generateRegistrationToken");
 
     public static boolean isGrantable(String authority) {
         return GRANTABLE.stream().anyMatch(g -> g.name().equals(authority));

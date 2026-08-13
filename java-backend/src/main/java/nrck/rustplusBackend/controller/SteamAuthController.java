@@ -13,7 +13,6 @@ import nrck.rustplusBackend.model.SteamRegisterRequest;
 import nrck.rustplusBackend.model.User;
 import nrck.rustplusBackend.repo.UserRepository;
 import nrck.rustplusBackend.service.LoginAttemptService;
-import nrck.rustplusBackend.service.RegisterTokenService;
 import nrck.rustplusBackend.service.RustPlusService;
 import nrck.rustplusBackend.service.SteamAuthService;
 import org.slf4j.Logger;
@@ -41,12 +40,13 @@ import java.util.UUID;
  * Steam --redirect--> GET /auth/steam/callback?o=origin&openid.*
  *   verified + known steamId   -> 302 origin/login#steam_token=&lt;jwt&gt;
  *   verified + unknown steamId -> 302 origin/login#steam_ticket=&lt;ticket&gt;&steam_name=...
- * SPA --POST /auth/steam/register (ticket+username+invite)--> LoginResponse
+ * SPA --POST /auth/steam/register (ticket+username)--> LoginResponse
  * SPA --POST /auth/steam/link (ticket+username+password)-----> LoginResponse
  * </pre>
  *
- * Registration stays INVITE-GATED (same one-time codes as password signup) —
- * Steam only proves who you are, not that you're allowed in yet. The persona
+ * Registration is OPEN since 2026-08-13 (the invite gate and its one-time
+ * codes were deleted): a verified Steam login plus a free username is the
+ * whole requirement, with the per-IP rate limit as the spam brake. The persona
  * name is captured on every login (User.steamName) so in-game chat names can
  * be mapped to accounts. Tokens travel in the URL FRAGMENT, which never
  * reaches server logs; the SPA consumes and strips it immediately.
@@ -65,21 +65,19 @@ public class SteamAuthController {
     private final SteamAuthService steamAuthService;
     private final JwtService jwtService;
     private final UserRepository userRepository;
-    private final RegisterTokenService registerTokenService;
     private final RustPlusService rustPlusService;
     private final PasswordEncoder passwordEncoder;
     private final LoginAttemptService loginAttemptService;
     private final EventLog events;
 
     public SteamAuthController(SteamAuthService steamAuthService, JwtService jwtService,
-                               UserRepository userRepository, RegisterTokenService registerTokenService,
+                               UserRepository userRepository,
                                RustPlusService rustPlusService, PasswordEncoder passwordEncoder,
                                LoginAttemptService loginAttemptService, EventLog events) {
         this.events = events;
         this.steamAuthService = steamAuthService;
         this.jwtService = jwtService;
         this.userRepository = userRepository;
-        this.registerTokenService = registerTokenService;
         this.rustPlusService = rustPlusService;
         this.passwordEncoder = passwordEncoder;
         this.loginAttemptService = loginAttemptService;
@@ -116,7 +114,7 @@ public class SteamAuthController {
         if (existing.isEmpty()) {
             // First time we see this Steam account: hand the browser a
             // short-lived proof-of-verification and let the SPA collect the
-            // username + invite code. No account exists yet.
+            // username. No account exists yet.
             Map<String, Object> claims = new HashMap<>();
             claims.put(TICKET_PURPOSE_CLAIM, TICKET_PURPOSE);
             if (persona != null) claims.put(TICKET_PERSONA_CLAIM, persona);
@@ -157,56 +155,42 @@ public class SteamAuthController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body("Steam sign-in expired - start again.");
         }
-        // Claim the invite BEFORE anything else, and give it back if no account
-        // comes of it. Validating here and spending at the bottom meant N
-        // concurrent requests with one code all passed the check before any of
-        // them reached the write — one invite, N accounts, and invites are the
-        // whole access control for the beta. See RegisterTokenService.claim.
-        if (!registerTokenService.claim(request.getOneTimeToken())) {
-            return new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
+        if (ReservedUsernames.isReserved(request.getUsername())) {
+            return ResponseEntity.badRequest().body("That username is reserved. Please pick another.");
         }
-        boolean accountCreated = false;
+        if (userRepository.existsByUsername(request.getUsername())) {
+            return ResponseEntity.badRequest().body("Username already in use");
+        }
+        String steamId = ticket.getSubject();
+        if (userRepository.findBySteamId(steamId).isPresent()) {
+            return ResponseEntity.badRequest().body("This Steam account already has an account here.");
+        }
+
+        User user = new User();
+        user.setUsername(request.getUsername());
+        // No usable password: the credential IS Steam. A random encoded value
+        // (rather than null) keeps every password-comparing code path safe,
+        // and matches nothing anyone can type.
+        user.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
+        user.setSteamId(steamId);
+        user.setSteamName(ticket.get(TICKET_PERSONA_CLAIM, String.class));
+        user.setGrantedAuthorities(new ArrayList<>());
         try {
-            if (ReservedUsernames.isReserved(request.getUsername())) {
-                return ResponseEntity.badRequest().body("That username is reserved. Please pick another.");
-            }
-            if (userRepository.existsByUsername(request.getUsername())) {
-                return ResponseEntity.badRequest().body("Username already in use");
-            }
-            String steamId = ticket.getSubject();
-            if (userRepository.findBySteamId(steamId).isPresent()) {
-                return ResponseEntity.badRequest().body("This Steam account already has an account here.");
-            }
-
-            User user = new User();
-            user.setUsername(request.getUsername());
-            // No usable password: the credential IS Steam. A random encoded value
-            // (rather than null) keeps every password-comparing code path safe,
-            // and matches nothing anyone can type.
-            user.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
-            user.setSteamId(steamId);
-            user.setSteamName(ticket.get(TICKET_PERSONA_CLAIM, String.class));
-            user.setGrantedAuthorities(new ArrayList<>());
-            try {
-                userRepository.save(user);
-            } catch (DuplicateKeyException e) {
-                // Username OR steamId lost a creation race — either way no
-                // account was made, so the finally block hands the code back.
-                return ResponseEntity.badRequest().body("Username or Steam account already in use");
-            }
-            accountCreated = true;
-            log.info("steam register: created {} for steamId {}", user.getUsername(), steamId);
-            events.event("auth.register.ok")
-                    .with("user", user.getUsername())
-                    .with("steamId", steamId)
-                    .with("method", "steam")
-                    .info();
-
-            String jwt = jwtService.generateToken(UsrDetails.fromUser(user));
-            return rustPlusService.loginResponse(jwt, user.getUsername());
-        } finally {
-            if (!accountCreated) registerTokenService.release(request.getOneTimeToken());
+            userRepository.save(user);
+        } catch (DuplicateKeyException e) {
+            // Username OR steamId lost a creation race — either way no
+            // account was made.
+            return ResponseEntity.badRequest().body("Username or Steam account already in use");
         }
+        log.info("steam register: created {} for steamId {}", user.getUsername(), steamId);
+        events.event("auth.register.ok")
+                .with("user", user.getUsername())
+                .with("steamId", steamId)
+                .with("method", "steam")
+                .info();
+
+        String jwt = jwtService.generateToken(UsrDetails.fromUser(user));
+        return rustPlusService.loginResponse(jwt, user.getUsername());
     }
 
     @PostMapping("/link")

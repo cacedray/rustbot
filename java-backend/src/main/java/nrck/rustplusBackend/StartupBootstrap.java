@@ -116,24 +116,16 @@ public class StartupBootstrap implements ApplicationRunner {
      * live database), which would leave the long-standing prod service account
      * without the authority the /discord routes are now gated on.
      *
-     * <p>{@link Authorities#INVITE} rides along because the community Discord bot
-     * mints invite codes for approved beta requests and logs in as this same
-     * account. It widens nothing that matters: {@code service} already bypasses
-     * every per-bot access check, so anything holding these credentials could
-     * already do far more than hand out a registration code. What it does cost is
-     * attribution, which is why {@code GET /user/genToken} takes a {@code for=}
-     * label — {@code actor} is "server" for every code this path mints.
+     * <p>The invite authority used to ride along here for the community Discord
+     * bot's beta queue; it retired with the invite gate (2026-08-13) and
+     * {@link #pruneRetiredAuthorities} takes it back off.
      */
     private void ensureServiceAuthority() {
         userRepository.findByUsername(SERVICE_ACCOUNT_USERNAME).ifPresent(user -> {
-            boolean changed = false;
-            for (String authority : new String[]{SERVICE_AUTHORITY, Authorities.INVITE}) {
-                if (user.hasAuthority(authority)) continue;
-                user.addAuthority(authority);
-                log.info("Bootstrap: granted '{}' to {}", authority, SERVICE_ACCOUNT_USERNAME);
-                changed = true;
-            }
-            if (changed) userRepository.save(user);
+            if (user.hasAuthority(SERVICE_AUTHORITY)) return;
+            user.addAuthority(SERVICE_AUTHORITY);
+            log.info("Bootstrap: granted '{}' to {}", SERVICE_AUTHORITY, SERVICE_ACCOUNT_USERNAME);
+            userRepository.save(user);
         });
     }
 

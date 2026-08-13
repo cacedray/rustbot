@@ -111,24 +111,24 @@ export type SteamAuthResult =
   | { ok: false; error: string };
 
 // Finish a first-time Steam sign-in: the short-lived ticket proves which
-// SteamID was verified; the invite code is what actually admits the account.
+// SteamID was verified; a free username is all that's left to supply.
 export const steamRegisterApi = async (
   ticket: string,
   username: string,
-  oneTimeToken: string,
 ): Promise<SteamAuthResult> => {
   try {
     const res = await fetch(`${BASE_URL}/steam/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ticket, username, oneTimeToken }),
+      body: JSON.stringify({ ticket, username }),
     });
     if (res.ok) return { ok: true, data: await res.json() };
     const body = (await res.text().catch(() => "")).trim();
     if (res.status === 401) {
+      // The only 401 left is an expired registration ticket.
       return {
         ok: false,
-        error: body || "That invite code is invalid, expired, or already used.",
+        error: body || "Steam sign-in expired - start again.",
       };
     }
     return { ok: false, error: body || `Registration failed (${res.status}).` };

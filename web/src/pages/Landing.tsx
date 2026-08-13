@@ -15,8 +15,8 @@ import "../landing.css";
 //      be the wrong kind of advertising. The hero map takes that furthest: it
 //      is the dashboard's own map view over a frozen snapshot (see
 //      landing/HeroMap.tsx), not a picture of one.
-//   2. It says invite-only, because that is what the service is right now.
-//      No price, no tier grid, since there is no billing to point at yet.
+//   2. It says free to use, and no more than that (2026-08-13, sign-ups open).
+//      No price grid, no CTA blocks: the page states it and moves on.
 //   3. No em dashes in anything a visitor reads. They are the house style in
 //      comments, and they read as machine-written in marketing copy.
 //
@@ -54,12 +54,13 @@ const Landing: React.FC = () => {
                             prerender: "no Node.js" has to appear in the RAW response
                             of "/", which it cannot in a client-rendered SPA. */}
                         <p className="lp-lead lp-claim">
-                            Rustbot is hosted and invite only. No Node.js, no VPS, no
+                            Rustbot is hosted and free. No Node.js, no VPS, no
                             self-hosting.
                         </p>
-                        {/* The invite CTA that used to sit here is gone (2026-08-04).
-                            Rustbot is not taking signups, so the only action offered
-                            is reading on. */}
+                        {/* The invite CTA that used to sit here is gone (2026-08-04)
+                            and was not brought back when sign-ups opened (2026-08-13):
+                            the claim line above says free, the bar has Log in, and
+                            that is the whole funnel by choice. */}
                         <div className="lp-hero-actions">
                             <a className="lp-btn" href="#live">
                                 Preview the dashboard
@@ -361,9 +362,9 @@ const Landing: React.FC = () => {
 
             {/* Nothing between the setup steps and the footer. There was a
                 pricing section here, then briefly an "Invite only." section that
-                replaced it. Both are gone: the page describes what the bot does
-                and ends. Access is not a subject the landing page needs to raise,
-                because it is not asking anyone for anything. */}
+                replaced it. Both are gone and stay gone with sign-ups open: the
+                page describes what the bot does and ends. The hero's claim line
+                already says it is free; repeating it here would be a pitch. */}
             <PublicFoot />
         </div>
     );

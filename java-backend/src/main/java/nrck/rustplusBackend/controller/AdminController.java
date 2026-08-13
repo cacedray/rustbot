@@ -176,9 +176,9 @@ public class AdminController {
 
     /**
      * Grant or revoke one authority on another account — the supported way to
-     * make somebody an admin, or to let them hand out invite codes, without
-     * editing the environment and restarting (or editing Mongo by hand, which is
-     * what this replaces and which no backup restore preserves).
+     * make somebody an admin without editing the environment and restarting
+     * (or editing Mongo by hand, which is what this replaces and which no
+     * backup restore preserves).
      *
      * <p>Reaching this route only proves the caller is an admin. The check that
      * matters — the OWNER tier — is inside {@link AuthorityService}, along with

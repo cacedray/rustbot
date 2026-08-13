@@ -1,11 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const { describe: describeHealth } = require("./presence.js");
-const { inviteLink, parseCard, canReview } = require("./betaAccess.js");
-const { PermissionFlagsBits } = require("discord.js");
 
-// The three pieces of this bot that are pure decisions rather than Discord calls.
+// The pieces of this bot that are pure decisions rather than Discord calls.
 // Everything else is a round trip to the gateway and is verified live.
+// (The beta-access queue's tests left with the queue itself, 2026-08-13.)
 
 // ── the status light ────────────────────────────────────────────────────────
 // The rule under test: the public light is BINARY. It answers "is Rustbot up"
@@ -75,49 +74,6 @@ test("unknown is yellow, not green: the first pass has not run yet", () => {
 
 test("a body with no status at all is treated as unknown, never as ok", () => {
 	assert.strictEqual(describeHealth({}).status, "idle");
-});
-
-// ── the invite link ─────────────────────────────────────────────────────────
-// Codes are `nonce/expiry/sig`. The slashes MUST be encoded: unencoded they read
-// as path separators to anything sitting between Discord and the app.
-
-test("the code is encoded, slashes included", () => {
-	const link = inviteLink("https://rustbot.ccdray.com", "abc/1234567890/sig");
-	assert.strictEqual(
-		link,
-		"https://rustbot.ccdray.com/login?invite=abc%2F1234567890%2Fsig",
-	);
-});
-
-test("a trailing slash on the app url does not double up", () => {
-	const link = inviteLink("https://rustbot.ccdray.com/", "a/b/c");
-	assert.ok(link.startsWith("https://rustbot.ccdray.com/login?invite="));
-});
-
-// ── the review card as the only state store ─────────────────────────────────
-// There is no database behind the queue: the card's footer IS the record, so a
-// redeploy mid-queue has to be able to read its own writing back.
-
-const card = (footer, authorId = "self") => ({
-	author: { id: authorId },
-	embeds: [{ footer: { text: footer } }],
-});
-
-test("a card round-trips the requester id and its state", () => {
-	const parsed = parseCard(card("rustbot-beta-review · 12345 · open"), "self");
-	assert.deepStrictEqual(parsed, { userId: "12345", state: "open" });
-});
-
-test("somebody else's message is not a card", () => {
-	assert.strictEqual(parseCard(card("rustbot-beta-review · 1 · open", "someone"), "self"), null);
-});
-
-test("our own message without the marker is not a card", () => {
-	assert.strictEqual(parseCard(card("just a footer"), "self"), null);
-});
-
-test("a truncated footer is refused rather than half-read", () => {
-	assert.strictEqual(parseCard(card("rustbot-beta-review · 12345"), "self"), null);
 });
 
 // ── release announcements ──────────────────────────────────────────────────
@@ -206,23 +162,4 @@ test("the shipped v0.2.0 announcement is well formed", () => {
 	assert.ok(!release.body.includes("—"), "no em dashes in user-facing copy");
 	// The channel mention has to be a real id or it renders as dead text.
 	assert.match(release.body, /<#\d{17,20}>/);
-});
-
-// ── who may approve ────────────────────────────────────────────────────────
-// The channel is staff-only by construction; this is the belt for the day its
-// overwrites get widened by accident.
-
-const member = (...flags) => ({
-	permissions: { has: (flag) => flags.includes(flag) },
-});
-
-test("admin, manage-guild and moderator all count as reviewers", () => {
-	assert.ok(canReview(member(PermissionFlagsBits.Administrator)));
-	assert.ok(canReview(member(PermissionFlagsBits.ManageGuild)));
-	// Moderator in the server layout holds KickMembers and NOT ManageGuild.
-	assert.ok(canReview(member(PermissionFlagsBits.KickMembers)));
-});
-
-test("a plain member cannot approve, even seeing the channel", () => {
-	assert.ok(!canReview(member(PermissionFlagsBits.SendMessages)));
 });

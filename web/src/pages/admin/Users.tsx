@@ -1,49 +1,23 @@
 import { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { setUserAuthority } from "../../services/adminService";
-import { generateRegistrationToken } from "../../services/botservices";
-import { inviteLink } from "../../services/invite";
-import { copyText } from "../../utils/clipboard";
 import { useAdminData, fmtDuration } from "./AdminData";
 import { StateDot, fixedRole, otherRoles } from "./shared";
 
-// Accounts: invite-only onboarding on top, then every account with its bot
-// count, status and roles. The role-chip rules are ported exactly from the old
-// panel — owner/service dashed+locked, admin implies invites, owner-only edits,
-// and the backend's refusal text shown verbatim.
+// Accounts: every account with its bot count, status and roles. The role-chip
+// rules are ported exactly from the old panel — owner/service dashed+locked,
+// owner-only edits, and the backend's refusal text shown verbatim. The invite
+// mint that used to sit on top went with the invite gate (2026-08-13):
+// sign-ups are open now.
 
 const NEW_ACCOUNT_MS = 7 * 24 * 60 * 60 * 1000;
 
 const Users = () => {
   const { token, isOwner } = useAuth();
   const { overview, refresh } = useAdminData();
-  const [authCode, setAuthCode] = useState<string | null>(null);
-  const [codeError, setCodeError] = useState<string | null>(null);
-  const [minting, setMinting] = useState(false);
-  const [codeCopied, setCodeCopied] = useState(false);
   // "<username>:<authority>" of the role toggle currently in flight.
   const [roleBusy, setRoleBusy] = useState<string | null>(null);
   const [roleError, setRoleError] = useState<string | null>(null);
-
-  // Mint a one-time registration code. Each click is a NEW code — the old one
-  // stays valid until it's used or expires, so handing out two is fine.
-  const mintAuthCode = async () => {
-    setMinting(true);
-    setCodeError(null);
-    setCodeCopied(false);
-    const code = await generateRegistrationToken(token);
-    if (code) setAuthCode(code);
-    else setCodeError("could not mint a code, check the backend");
-    setMinting(false);
-  };
-
-  // What lands on the clipboard is the LINK, not the bare code: it carries the
-  // code through the Steam round trip. The chip still shows the code, because
-  // that is what identifies this invite in the audit log.
-  const copyAuthCode = async () => {
-    if (!authCode) return;
-    setCodeCopied(await copyText(inviteLink(authCode)));
-  };
 
   const setRole = async (username: string, authority: string, value: boolean) => {
     const key = `${username}:${authority}`;
@@ -68,32 +42,6 @@ const Users = () => {
 
   return (
     <>
-      <section className="panel">
-        <div className="panel-head">
-          <h2 className="panel-title">Onboarding</h2>
-          <span className="panel-meta">registration is invite-only</span>
-        </div>
-        <div className="admin-body">
-          <div className="chip-row">
-            <button className="ghost-btn" onClick={mintAuthCode} disabled={minting}>
-              {minting ? "Minting…" : "New invite code"}
-            </button>
-            {authCode && (
-              <button className="chip code-chip" title="Click to copy the invite link" onClick={copyAuthCode}>
-                {authCode}
-              </button>
-            )}
-            <span className="panel-meta">
-              {authCode
-                ? codeCopied
-                  ? "invite LINK copied ✓"
-                  : "click the code to copy the invite link · one use · expires in 24h"
-                : codeError || "mints a one-use sign-up link — registration is invite-only"}
-            </span>
-          </div>
-        </div>
-      </section>
-
       <section className="panel">
         <div className="panel-head">
           <h2 className="panel-title">Users</h2>
@@ -145,9 +93,9 @@ const Users = () => {
                           {roles.map((role) => {
                             const held = u.authorities.includes(role.name);
                             // Admin carries every operator permission implicitly
-                            // (backend AuthUtils.hasAuthOrAdmin), so rendering
-                            // "Invites" as off next to an admin who can already
-                            // mint codes would simply be wrong.
+                            // (backend AuthUtils.hasAuthOrAdmin), so rendering an
+                            // operator role as off next to an admin who already
+                            // holds it implicitly would simply be wrong.
                             const implied =
                               !held && role.name !== "admin" && u.authorities.includes("admin");
                             const key = `${u.username}:${role.name}`;

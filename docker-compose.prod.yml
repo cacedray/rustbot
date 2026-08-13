@@ -31,9 +31,11 @@
 # (or put STACK_VERSION in .env, which is what the deploy script does)
 #
 # Secrets come from a sibling .env exactly as on the home server:
-#   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD, BOT_CONTROL_KEY,
+#   JWT_SECRET, BACKEND_PASSWORD, BOT_CONTROL_KEY,
 #   DISCORD_TOKEN, BATTLEMETRICS, BM_GATEWAY_KEY,
 #   MONGO_ROOT_USER, MONGO_ROOT_PASSWORD, MONGO_APP_USER, MONGO_APP_PASSWORD
+#   (REGISTER_SECRET retired with the invite gate, 2026-08-13 — a leftover
+#   value in .env is harmless)
 
 x-logging: &default-logging
   driver: json-file
@@ -116,7 +118,6 @@ services:
       BM_GATEWAY_URL: http://bmgateway:3000
       BM_GATEWAY_KEY: ${BM_GATEWAY_KEY:?set BM_GATEWAY_KEY in .env - openssl rand -base64 32}
       JWT_SECRET: ${JWT_SECRET}
-      REGISTER_SECRET: ${REGISTER_SECRET}
       SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}
       ADMIN_USERS: Nils
       # The owner tier — the only accounts that can hand out authorities in the

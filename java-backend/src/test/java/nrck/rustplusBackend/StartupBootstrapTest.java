@@ -40,13 +40,16 @@ class StartupBootstrapTest {
 
     @Test
     void retiredAuthoritiesAreStrippedAtBoot() {
-        User legacy = user("admin", Authorities.INVITE, "addAuthorities");
+        // "generateRegistrationToken" is the retired invite authority — a live
+        // database still carries it on the service account and on anyone who
+        // could mint invites before sign-ups opened.
+        User legacy = user("admin", Authorities.ADMIN, "addAuthorities", "generateRegistrationToken");
         when(userRepository.findAll()).thenReturn(List.of(legacy));
 
         bootstrap.run(null);
 
-        // The retired one goes; the live one it sat next to must not.
-        assertEquals(List.of(Authorities.INVITE), legacy.authorityNames());
+        // The retired ones go; the live one they sat next to must not.
+        assertEquals(List.of(Authorities.ADMIN), legacy.authorityNames());
         verify(userRepository).save(legacy);
     }
 

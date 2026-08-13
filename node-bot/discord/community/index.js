@@ -2,7 +2,7 @@
 require("dotenv").config();
 
 const express = require("express");
-const { Client, GatewayIntentBits, Partials } = require("discord.js");
+const { Client, GatewayIntentBits } = require("discord.js");
 const consoleBuffer = require("../../util/consoleBuffer.js");
 const {
 	requireControlKey,
@@ -12,7 +12,6 @@ const {
 const { makeLog } = require("../../util/log.js");
 const { BackendClient } = require("./backendClient.js");
 const { StatusPresence } = require("./presence.js");
-const { BetaAccess } = require("./betaAccess.js");
 const { Announcements } = require("./announcements.js");
 const { CommitWatcher } = require("./commitWatcher.js");
 
@@ -24,24 +23,21 @@ const log = makeLog("community");
 // A SECOND Discord application, not the product bot, and the split is forced
 // rather than chosen: a bot's presence is global across every guild it is in, so
 // the product bot cannot show "service live" here without showing the same line
-// in every user's own server. This one is in exactly one guild and owns two jobs
-// there:
-//
-//   1. the status light in the member list, driven by the backend's alert table;
-//   2. the beta-access queue: react to ask, staff approve, invite link by DM.
+// in every user's own server. This one is in exactly one guild and owns the
+// status light in the member list, release announcements, and the Facepunch
+// commit watcher. (The beta-access queue lived here too until sign-ups opened
+// and the invite gate was deleted, 2026-08-13.)
 //
 // It runs as its own container from the same image, the way the Discord bridge
 // does, so a crash in here cannot take the product bot's gateway session down
 // with it.
 //
-// Intents are deliberately minimal: Guilds and GuildMessageReactions, neither of
-// which is privileged. The flow is reaction-driven and never reads message
-// content, and single members are fetched over REST, so MessageContent and
-// GuildMembers are both unnecessary. Nothing to toggle in the dev portal.
+// Intents are deliberately minimal: Guilds only, which is not privileged.
+// Nothing here reads message content or member lists; channel history for the
+// announcement dedupe is fetched over REST. Nothing to toggle in the dev portal.
 const PORT = Number(process.env.COMMUNITY_PORT || 2278);
 const TOKEN = process.env.COMMUNITY_DISCORD_TOKEN;
 const GUILD_ID = process.env.COMMUNITY_GUILD_ID || "";
-const APP_URL = process.env.PUBLIC_APP_URL || "https://rustbot.ccdray.com";
 const POLL_MS = Number(process.env.COMMUNITY_POLL_SECONDS || 60) * 1000;
 
 const backend = new BackendClient({
@@ -57,23 +53,27 @@ const COMMIT_PING_USER_ID = process.env.COMMIT_WATCH_PING_USER_ID || "";
 
 let client = null;
 let presence = null;
-let beta = null;
-let betaReady = false;
 let commits = null;
 
 if (!TOKEN) {
 	// Not an error, and the same rule the Discord bridge follows: the dev stack
 	// runs this service with no token on purpose, so it can never open a second
-	// gateway session on production's token or edit production's request post.
+	// gateway session on production's token or edit production's announcements.
 	log.info("COMMUNITY_DISCORD_TOKEN unset — gateway disabled, HTTP surface only");
 } else {
-	client = new Client({
-		intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessageReactions],
-		// Reactions arrive on messages this process never saw (the request post
-		// outlives every restart), and without partials discord.js drops those
-		// events silently — which looks exactly like a bot that is ignoring clicks.
-		partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User],
-	});
+	client = new Client({ intents: [GatewayIntentBits.Guilds] });
+
+	// The one guild this bot serves: COMMUNITY_GUILD_ID when set, else the
+	// single guild it is in — and a refusal to guess between several. (The same
+	// rule the beta queue applied before it was deleted.)
+	const resolveGuild = async () => {
+		if (GUILD_ID) return client.guilds.fetch(GUILD_ID);
+		const guilds = await client.guilds.fetch();
+		if (guilds.size !== 1) {
+			throw new Error(`in ${guilds.size} guilds and COMMUNITY_GUILD_ID unset - refusing to guess`);
+		}
+		return guilds.first().fetch();
+	};
 
 	client.once("ready", async () => {
 		log.info(`connected as ${client.user.tag}`);
@@ -81,30 +81,28 @@ if (!TOKEN) {
 		presence = new StatusPresence(client, backend, { intervalMs: POLL_MS });
 		presence.start();
 
-		beta = new BetaAccess(client, backend, { guildId: GUILD_ID, appUrl: APP_URL });
+		let guild = null;
 		try {
-			betaReady = await beta.start();
+			guild = await resolveGuild();
 		} catch (err) {
-			// The status light is the more visible half and must survive a broken
-			// queue: a missing channel should not cost the whole process.
-			log.error(`beta access failed to start: ${err.message}`);
+			// The status light is the more visible job and must survive a broken
+			// guild lookup: it needs no guild at all.
+			log.error(`guild resolution failed: ${err.message}`);
 		}
 
-		// Release announcements, reusing the guild the queue already resolved.
-		// Guarded separately and deliberately last: a release notice must never be
-		// able to take down the status light or the request queue.
-		if (beta.guild) {
+		if (guild) {
+			// Guarded separately: a release notice must never be able to take
+			// down the status light.
 			try {
-				await new Announcements(client, beta.guild).run();
+				await new Announcements(client, guild).run();
 			} catch (err) {
 				log.error(`announcements failed: ${err.message}`);
 			}
 
-			// Guarded on its own for the same reason as the two above: a missing
-			// #rust-commits channel, or a Facepunch outage, must not cost the status
-			// light or the beta queue.
+			// Guarded on its own for the same reason: a missing #rust-commits
+			// channel, or a Facepunch outage, must not cost the status light.
 			try {
-				commits = new CommitWatcher(client, beta.guild, {
+				commits = new CommitWatcher(client, guild, {
 					intervalMs: COMMIT_INTERVAL_MS,
 					pingUserId: COMMIT_PING_USER_ID,
 				});
@@ -136,7 +134,6 @@ app.get("/healthz", (req, res) => {
 		uptimeSec: Math.round(process.uptime()),
 		gateway: !!TOKEN,
 		ready: !!(client && client.isReady && client.isReady()),
-		betaAccess: betaReady,
 	});
 });
 
@@ -145,8 +142,7 @@ app.get("/healthz", (req, res) => {
 // no control surface" — true of control, and /console is a READ surface. Both
 // sibling processes gate the identical endpoint, and util/controlKey.js states
 // the project's own threat model: the ports are not published, but inside the
-// compose network is not a security boundary. The buffer holds the Discord
-// usernames and ids of beta requesters and every staff approval or denial.
+// compose network is not a security boundary.
 app.use((req, res, next) => {
 	if (matchesControlKey(req.get(CONTROL_HEADER), controlKey)) return next();
 	log.warn(`rejected unauthenticated ${req.method} ${req.originalUrl} from ${req.ip}`);

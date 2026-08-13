@@ -43,10 +43,12 @@ export type PublicPage = {
 };
 
 // This used to be called CTA_NOTE, and it was one: "Join the Discord and ask
-// for access, and you will be approved." Renamed and rewritten 2026-08-04, when
-// Rustbot stopped being offered publicly. It states the position instead of
-// soliciting, which is the whole difference between a description and an advert.
-const ACCESS_NOTE = "Rustbot is invite only. There is no public sign-up.";
+// for access, and you will be approved." Rewritten 2026-08-04 to "invite only",
+// and again 2026-08-13 when sign-ups opened and the invite gate was deleted.
+// It still states the position instead of soliciting: one plain sentence, no
+// pitch, no urgency. That restraint is deliberate (the owner's call), so keep
+// it a statement even though anyone may now sign up.
+const ACCESS_NOTE = "Rustbot is free to use. Signing up is a Steam sign-in and a username.";
 
 export const PUBLIC_PAGES: PublicPage[] = [
     {
@@ -67,7 +69,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
         // least intended audience of any string in the product.
         title: "Rustbot: a hosted Rust+ and Discord bot",
         description:
-            "A hosted Rust+ bot with a live dashboard, around 30 commands in team chat, and a Discord bridge. Invite only, with no public sign-up.",
+            "A hosted Rust+ bot with a live dashboard, around 30 commands in team chat, and a Discord bridge. Free to use.",
         kind: "landing",
     },
 
@@ -82,7 +84,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
         navLabel: "Access",
         title: "Access and hosting | Rustbot",
         description:
-            "Rustbot is a hosted Rust+ Discord bot: no Node.js, no VPS and no self-hosting. It is invite only, with no public sign-up.",
+            "Rustbot is a hosted Rust+ Discord bot: no Node.js, no VPS and no self-hosting. It is free to use.",
         h1: "How access and hosting work",
         intro: "Who it runs for, and what hosted means.",
         kind: "blocks",
@@ -96,12 +98,12 @@ export const PUBLIC_PAGES: PublicPage[] = [
             {
                 kind: "p",
                 text:
-                    "Rustbot is invite only. It runs for a small group of people who were invited to it directly, and it is not open for sign-ups. There is no waiting list and no request to make.",
+                    "Rustbot is free to use. Sign in with Steam, pick a username, and pair a server from inside the game. There is no invite code and no waiting list.",
             },
             {
                 kind: "p",
                 text:
-                    "That is a deliberate limit rather than a temporary one. Everything the bot does egresses a single connection, and a handful of accounts is the size it is built to serve well.",
+                    "It is a small service by design. Everything the bot does egresses a single connection, and a busy game server offers it a limited number of slots, so it is built to serve a modest number of teams well rather than everyone at once.",
             },
             { kind: "h", text: "What an account covers" },
             {

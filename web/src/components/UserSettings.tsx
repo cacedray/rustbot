@@ -1,9 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useBots } from "../context/BotsContext";
 import { useAuth } from "../context/AuthContext";
-import { generateRegistrationToken, generatePairingToken, linkRustPlus, deleteOwnAccount } from "../services/botservices";
+import { generatePairingToken, linkRustPlus, deleteOwnAccount } from "../services/botservices";
 import Switch from "./Switch";
-import { inviteLink } from "../services/invite";
 import { copyText } from "../utils/clipboard";
 
 type SavedConfig = { deviceTail: string | null };
@@ -43,15 +42,12 @@ const UserSettings: React.FC = () => {
     const [open, setOpen] = useState(false);
     const [listenState, setListenState] = useState(false);
     const { savedJson, startListen, getFcmState } = useBots();
-    const { token, canInvite, user, clearLocalSession } = useAuth();
+    const { token, user, clearLocalSession } = useAuth();
 
     const [savedConfig, setSavedConfig] = useState<SavedConfig | null>(null);
     const [deleteConfirm, setDeleteConfirm] = useState("");
     const [deleting, setDeleting] = useState(false);
     const [deleteError, setDeleteError] = useState<string | null>(null);
-    const [regToken, setRegToken] = useState<string | null>(null);
-    const [genError, setGenError] = useState(false);
-    const [regCopied, setRegCopied] = useState(false);
     const [pairToken, setPairToken] = useState<string | null>(null);
     const [pairError, setPairError] = useState(false);
     const [pairCopied, setPairCopied] = useState(false);
@@ -96,14 +92,6 @@ const UserSettings: React.FC = () => {
     useEffect(() => {
         if (open) probeExtension();
     }, [open, probeExtension]);
-
-    const handleGenerateToken = async () => {
-        setGenError(false);
-        setRegCopied(false);
-        const result = await generateRegistrationToken(token);
-        if (result) setRegToken(result);
-        else setGenError(true);
-    };
 
     // On success we deliberately do NOT call logout(): the account is gone, so the
     // revoke call it makes would 401 against a user that no longer exists. Clear
@@ -244,41 +232,6 @@ const UserSettings: React.FC = () => {
                         <div className="bot-settings-header">
                             <h2>User Settings</h2>
                         </div>
-
-                        {/* Shown to anyone actually holding the grant, not only to
-                            admins — the owner can hand "Invites" to a regular
-                            account from the admin panel, and this is where that
-                            person then uses it. canInvite covers admins too (admin
-                            implies every operator permission, backend-side). */}
-                        {canInvite && (
-                            <section className="settings-card">
-                                <h3>Invite codes</h3>
-                                <div className="cred-sub">
-                                    Sign-ups are invite-only. Each link admits one account and
-                                    expires in 24 hours.
-                                </div>
-                                <button className="primary-btn" onClick={handleGenerateToken}>
-                                    Generate invite link
-                                </button>
-                                {regToken && (
-                                    <div
-                                        className="token-box"
-                                        title="Click to copy"
-                                        onClick={async () =>
-                                            setRegCopied(await copyText(inviteLink(regToken)))
-                                        }
-                                    >
-                                        <code>{inviteLink(regToken)}</code>
-                                        <span className="token-hint">
-                                            {regCopied
-                                                ? "Copied to clipboard ✓"
-                                                : "Send this to the new user, click to copy. The code travels in the link, so all they do is sign in through Steam."}
-                                        </span>
-                                    </div>
-                                )}
-                                {genError && <p className="settings-error">Could not generate a code.</p>}
-                            </section>
-                        )}
 
                         <section className="settings-card">
                             <h3>Link Discord</h3>

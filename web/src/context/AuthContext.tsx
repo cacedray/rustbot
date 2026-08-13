@@ -9,8 +9,6 @@ type AuthResult = {
   error: string;
 };
 
-// Authority that lets a user mint one-time invite codes.
-const INVITE_PERMISSION = "generateRegistrationToken";
 // Authority for the system admin panel (/admin) — granted via ADMIN_USERS at
 // boot, or by the owner from the panel's own Users table.
 const SYSTEM_ADMIN_PERMISSION = "admin";
@@ -56,8 +54,6 @@ interface AuthContextType {
   token: TOKEN;
   user: string | null;
   permissions: string[];
-  /** May mint invite codes — either directly, or via admin, which covers it. */
-  canInvite: boolean;
   isSystemAdmin: boolean;
   /** May change other accounts' authorities. Nobody else can, admins included. */
   isOwner: boolean;
@@ -271,14 +267,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // someone the API would then 403 on every call.
   const isSystemAdmin = permissions.includes(SYSTEM_ADMIN_PERMISSION);
   const isOwner = permissions.includes(OWNER_PERMISSION);
-  // The system admin implicitly holds every operator permission — matches
-  // AuthUtils.hasAuthOrAdmin on the backend. Keeping these two grants separate
-  // is what hid auth-code creation from the admin panel: the only account with
-  // "admin" never had the older "generateRegistrationToken" grant.
-  const canInvite = isSystemAdmin || permissions.includes(INVITE_PERMISSION);
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, restoring, token, user, permissions, canInvite, isSystemAdmin, isOwner, getBotsFromLogin, login, adoptSession, logout, clearLocalSession }}>
+    <AuthContext.Provider value={{ isAuthenticated, restoring, token, user, permissions, isSystemAdmin, isOwner, getBotsFromLogin, login, adoptSession, logout, clearLocalSession }}>
       {children}
     </AuthContext.Provider>
   );

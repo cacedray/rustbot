@@ -75,11 +75,11 @@ const ogImage =
 // understand what the site IS: an application, in a browser.
 //
 // It used to carry `offers: {price: "0"}`, which is how you make "free" a
-// machine-readable claim. That was removed 2026-08-04 along with the rest of the
-// marketing surface: Rustbot is invite only and is not on offer, and an Offer in
+// machine-readable claim. Removed 2026-08-04 with the rest of the sales layer,
+// and deliberately NOT restored when sign-ups opened (2026-08-13): an Offer in
 // structured data is a literal advertisement, the kind search engines render as
-// a price on a result card. There is nothing being sold, so nothing here says
-// there is.
+// a price on a result card, and the owner wants "free" stated quietly in the
+// copy rather than promoted.
 const jsonLd = (page) =>
   JSON.stringify({
     "@context": "https://schema.org",

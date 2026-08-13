@@ -6,16 +6,13 @@ const log = makeLog("community").child("backend");
 const REQUEST_TIMEOUT_MS = 10000;
 
 /**
- * The two java-backend calls this process needs, and nothing else.
+ * The one java-backend call this process needs (the health picture behind the
+ * status light), and nothing else.
  *
  * Deliberately NOT RestHandler: that class is the bot runtime's own control
- * surface and pulls in express, cors and the whole route tree with it. Two calls
- * do not justify any of that.
- *
- * It logs in as the SAME service account node-bot uses, which is exactly why
- * `GET /user/genToken` grew a `for=` parameter: without it every code minted here
- * would be attributed to "server" and the audit trail could not tell an approved
- * beta request from a machine minting codes on its own.
+ * surface and pulls in express, cors and the whole route tree with it. One call
+ * does not justify any of that. It logs in as the SAME service account node-bot
+ * uses.
  */
 class BackendClient {
 	constructor({ url, username, password }) {
@@ -73,8 +70,8 @@ class BackendClient {
 
 		let res = await send();
 		if (res.status === 401 || res.status === 403) {
-			// 403 too: a token minted before the service account was granted
-			// generateRegistrationToken carries the old authorities until it rolls.
+			// 403 too: a token minted before an authority change on the service
+			// account carries the old authorities until it rolls.
 			this.token = null;
 			await this.login();
 			res = await send();
@@ -86,24 +83,6 @@ class BackendClient {
 	/** The health picture behind the status presence. */
 	health() {
 		return this.request("/system/health");
-	}
-
-	/**
-	 * Mint a one-time invite code.
-	 *
-	 * @param subject free-form "who this is for", recorded on the invite.minted
-	 *                event. The backend sanitises it, so a Discord display name
-	 *                cannot forge a log line.
-	 */
-	async mintInvite(subject) {
-		const query = subject ? `?for=${encodeURIComponent(subject)}` : "";
-		const code = await this.request(`/user/genToken${query}`, { asText: true });
-		if (!code || code === "Forbidden") {
-			// Almost always one thing: the service account has not been granted
-			// generateRegistrationToken, which StartupBootstrap does at boot.
-			throw new Error("backend refused to mint an invite code");
-		}
-		return code;
 	}
 }
 

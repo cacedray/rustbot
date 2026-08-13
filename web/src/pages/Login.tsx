@@ -2,15 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { meApi, steamRegisterApi, steamLinkApi } from '../services/authService';
-import { captureInviteFromUrl, peekInvite, clearInvite } from '../services/invite';
 import AppFooter from '../components/AppFooter';
 
 // Sign-in is Steam-first: the backend runs Steam OpenID and comes back to
 // /login with a URL FRAGMENT — #steam_token=<jwt> for a known account,
 // #steam_ticket=<ticket>&steam_name=<persona> for a first visit (then the
-// user picks a username + enters an invite code, or links an existing
-// password account). The password form stays as a small fallback: the
-// service account and any not-yet-linked legacy account still need it.
+// user picks a username, or links an existing password account). Sign-ups
+// are open since 2026-08-13; the invite-code step is gone. The password form
+// stays as a small fallback: the service account and any not-yet-linked
+// legacy account still need it.
 
 type Mode = 'signin' | 'steam-finish';
 
@@ -27,36 +27,16 @@ const Login: React.FC = () => {
   // Shared form fields (finish-setup AND the password fallback).
   const [userName, setUserName] = useState('');
   const [password, setPassword] = useState('');
-  const [authCode, setAuthCode] = useState('');
   const [showPasswordLogin, setShowPasswordLogin] = useState(false);
-
-  // An invite that arrived in the link rather than being typed. Kept as its own
-  // flag instead of inferring it from a non-empty authCode: it changes what the
-  // form says and whether the code box is shown at all.
-  const [linkedInvite, setLinkedInvite] = useState(false);
 
   const { isAuthenticated, restoring, login, adoptSession } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
     if (isAuthenticated) {
-      // A code left in the stash would otherwise be prefilled into the next
-      // sign-up that happens in this tab.
-      clearInvite();
       navigate('/dashboard', { replace: true });
     }
   }, [isAuthenticated, navigate]);
-
-  // An invite link arrives as ?invite=<code> on the first visit. After that the
-  // browser goes off to Steam and comes back to a fresh mount carrying a fragment
-  // instead of a query, so the second read is from the stash. Declared before the
-  // fragment effect below, which strips the URL down to its path.
-  useEffect(() => {
-    const code = captureInviteFromUrl() ?? peekInvite();
-    if (!code) return;
-    setAuthCode(code);
-    setLinkedInvite(true);
-  }, []);
 
   // Consume the Steam callback fragment exactly once, then strip it from the
   // URL so the token/ticket doesn't linger in the address bar or history.
@@ -115,9 +95,6 @@ const Login: React.FC = () => {
     setSteamName('');
     setUserName('');
     setPassword('');
-    // Keep a code that arrived in a link: backing out of Finish setup means "not
-    // this account", not "throw the invite away".
-    setAuthCode(linkedInvite ? peekInvite() ?? '' : '');
     setError('');
   };
 
@@ -140,11 +117,10 @@ const Login: React.FC = () => {
       : await (async () => {
           const problem = usernameProblem();
           if (problem) return { ok: false as const, error: problem };
-          return steamRegisterApi(steamTicket, userName, authCode);
+          return steamRegisterApi(steamTicket, userName);
         })();
     setLoading(false);
     if (result.ok) {
-      clearInvite();                 // spent: the account exists now
       adoptSession(result.data);
       navigate('/dashboard', { replace: true });
     } else {
@@ -195,7 +171,7 @@ const Login: React.FC = () => {
           <section className='panel login-card'>
             <div className='panel-head'>
               <span className='panel-title'>Sign in</span>
-              <span className='panel-meta'>{linkedInvite ? 'invite ready' : 'invite only'}</span>
+              <span className='panel-meta'>free to use</span>
             </div>
 
             <div className='login-body'>
@@ -208,9 +184,7 @@ const Login: React.FC = () => {
                 Sign in through Steam
               </button>
               <p className='login-hint'>
-                {linkedInvite
-                  ? 'Your invite is ready. Sign in through Steam, then pick a username to finish.'
-                  : 'First time here? Sign in through Steam, then pick a username and enter your invite code.'}
+                First time here? Sign in through Steam and pick a username. Rustbot is free to use.
               </p>
 
               {showPasswordLogin && (
@@ -247,18 +221,14 @@ const Login: React.FC = () => {
               <span className='panel-title'>
                 {linkExisting ? 'Link your account' : 'Finish setup'}
               </span>
-              <span className='panel-meta'>
-                {!linkExisting && linkedInvite ? 'invite ready' : 'invite only'}
-              </span>
+              <span className='panel-meta'>free to use</span>
             </div>
             <div className='login-body'>
               <p className='login-hint'>
                 Signed in through Steam{steamName ? ` as ${steamName}` : ''}.{' '}
                 {linkExisting
                   ? 'This PERMANENTLY attaches your Steam to the account below - from then on that account signs in through Steam. Only do this for your own existing account.'
-                  : linkedInvite
-                    ? 'Pick a username to create your account. Your invite is already applied.'
-                    : 'Pick a username and enter your invite code to create your account.'}
+                  : 'Pick a username to create your account.'}
               </p>
               <form onSubmit={handleSteamFinish}>
                 <input
@@ -269,42 +239,13 @@ const Login: React.FC = () => {
                   placeholder='Username'
                   required
                 />
-                {linkExisting ? (
+                {linkExisting && (
                   <input
                     className='field'
                     type='password'
                     value={password}
                     onChange={e => setPassword(e.target.value)}
                     placeholder='Password'
-                    required
-                  />
-                ) : linkedInvite ? (
-                  <div className='invite-applied'>
-                    <span>Invite applied</span>
-                    <button
-                      type='button'
-                      className='link-btn'
-                      onClick={() => {
-                        // The escape hatch for a link whose code is expired or
-                        // already spent. Without it a stale link is a dead end:
-                        // the only visible failure would be "invalid invite code"
-                        // over a field the person cannot reach. Dropping the flag
-                        // is what reveals the ordinary field below.
-                        setLinkedInvite(false);
-                        setAuthCode('');
-                        clearInvite();
-                      }}
-                    >
-                      Use a different code
-                    </button>
-                  </div>
-                ) : (
-                  <input
-                    className='field'
-                    type='password'
-                    value={authCode}
-                    onChange={e => setAuthCode(e.target.value)}
-                    placeholder='Invite Code'
                     required
                   />
                 )}

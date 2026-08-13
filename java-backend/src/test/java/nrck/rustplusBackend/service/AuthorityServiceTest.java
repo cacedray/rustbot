@@ -168,11 +168,11 @@ class AuthorityServiceTest {
     @Test
     void grantsDoNotDuplicate() {
         User logan = target("logan");
-        logan.addAuthority(Authorities.INVITE);
-        logan.addAuthority(Authorities.INVITE);
+        logan.addAuthority(Authorities.ADMIN);
+        logan.addAuthority(Authorities.ADMIN);
 
-        assertEquals(List.of(Authorities.INVITE), logan.authorityNames());
-        assertTrue(logan.removeAuthority(Authorities.INVITE));
-        assertFalse(logan.hasAuthority(Authorities.INVITE));
+        assertEquals(List.of(Authorities.ADMIN), logan.authorityNames());
+        assertTrue(logan.removeAuthority(Authorities.ADMIN));
+        assertFalse(logan.hasAuthority(Authorities.ADMIN));
     }
 }

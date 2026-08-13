@@ -61,11 +61,11 @@ export const PublicBar: React.FC<{ sectionLinks?: boolean }> = ({ sectionLinks =
                 </nav>
                 <div className="lp-bar-spacer" />
                 <div className="lp-bar-actions">
-                    {/* No sign-up call to action here. Rustbot is invite only and
-                        is not taking public signups, so the bar offers the one
-                        thing a visitor can actually do: log in if they already
-                        have an account. A button inviting a stranger to ask for
-                        access would be advertising something that is closed. */}
+                    {/* One action in the bar, kept deliberately quiet even with
+                        sign-ups open (2026-08-13): Log in is also where a first
+                        sign-up starts (Steam sign-in, then pick a username), so
+                        a louder "Sign up free" button would add pitch, not a
+                        path. */}
                     {isAuthenticated ? (
                         <Link className="lp-btn accent sm" to="/dashboard">
                             Open dashboard

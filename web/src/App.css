@@ -896,8 +896,8 @@
   background: var(--bg-on-hover);
 }
 
-/* Held or implied, but not ours to change: owner, the service account, and the
-   invite grant an admin already carries. Dashed = a statement, not a button. */
+/* Held or implied, but not ours to change: owner, the service account, and any
+   operator grant an admin already carries. Dashed = a statement, not a button. */
 .role-chip.fixed {
   cursor: default;
   border-style: dashed;
@@ -2131,30 +2131,6 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   font-size: var(--fs-sm);
   line-height: 1.6;
   text-wrap: pretty;
-}
-
-/* Stands in for the invite-code field when the code arrived in the link. It has
-   to read as a filled-in requirement rather than as a notice, hence the field's
-   own box and height, and it keeps the escape hatch for a stale link next to the
-   thing it replaces. */
-.invite-applied {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  font-size: var(--fs-sm);
-}
-
-.invite-applied > span {
-  color: var(--ok);
-}
-
-.invite-applied > span::before {
-  content: '✓';
-  margin-right: 8px;
 }
 
 .login-switch-stack {

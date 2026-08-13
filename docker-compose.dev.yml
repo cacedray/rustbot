@@ -32,9 +32,11 @@
 # above keeps resolving regardless of where this file is checked out.
 #
 # Secrets are read from a sibling .env file (gitignored, created on the server):
-#   JWT_SECRET, REGISTER_SECRET, BACKEND_PASSWORD, BOT_CONTROL_KEY,
+#   JWT_SECRET, BACKEND_PASSWORD, BOT_CONTROL_KEY,
 #   DISCORD_TOKEN, BATTLEMETRICS, BM_GATEWAY_KEY,
 #   MONGO_ROOT_USER, MONGO_ROOT_PASSWORD, MONGO_APP_USER, MONGO_APP_PASSWORD
+#   (REGISTER_SECRET retired with the invite gate, 2026-08-13 — a leftover
+#   value in .env is harmless)
 #
 # MongoDB now runs with --auth (2026-07-27). On a stack that already holds data
 # the users must be created BEFORE this file is deployed:
@@ -141,7 +143,6 @@ services:
       BM_GATEWAY_URL: http://dev-bmgateway:3000
       BM_GATEWAY_KEY: ${BM_GATEWAY_KEY:?set BM_GATEWAY_KEY in .env - openssl rand -base64 32}
       JWT_SECRET: ${JWT_SECRET}
-      REGISTER_SECRET: ${REGISTER_SECRET}
       # StartupBootstrap: create-only / grant-only, both idempotent on the live DB
       # (the server account already exists there; the grant is a no-op once done).
       SERVICE_ACCOUNT_PASSWORD: ${BACKEND_PASSWORD}

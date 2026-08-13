@@ -191,20 +191,6 @@ export const removeUser = async (botId: string, username: string, token: TOKEN):
   }
 };
 
-// Asks the backend to mint a registration token (admin only). Returns the token
-// string, or null if the user isn't allowed / the request failed.
-export const generateRegistrationToken = async (token: TOKEN): Promise<string | null> => {
-  try {
-    const res = await authedFetch("/user/genToken", token, { method: "GET" });
-    if (!res.ok) return null;
-    const value = (await res.text()).trim();
-    return value && value !== "Forbidden" ? value : null;
-  } catch (err) {
-    console.error("Generate registration token failed:", err);
-    return null;
-  }
-};
-
 // Mints a one-time Discord pairing token for the logged-in user. They paste it into
 // Discord as `!pair <token>` to link their Discord account. Returns the
 // token string, or null on failure.
