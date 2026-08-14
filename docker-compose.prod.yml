@@ -191,6 +191,8 @@ services:
       # Each endpoint is +5 Rust+ sockets per game server. Unset = direct-only,
       # exactly the pre-pool behavior.
       EGRESS_PROXIES: ${EGRESS_PROXIES:-}
+      # TESTING knob: per-endpoint capacity override (default = the measured 5).
+      EGRESS_CAPACITY_PER_ENDPOINT: ${EGRESS_CAPACITY_PER_ENDPOINT:-}
       # The dashboard's map-JPEG LRU (~1 MB per map watched). 32 MB process-wide
       # is the code default and was right on a 32 GB host; on a small box this
       # is the single largest tunable in node-bot. It costs a re-fetch (5 Rust+

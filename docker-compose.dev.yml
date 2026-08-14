@@ -231,6 +231,8 @@ services:
       # Each endpoint is +5 Rust+ sockets per game server. Unset = direct-only,
       # exactly the pre-pool behavior.
       EGRESS_PROXIES: ${EGRESS_PROXIES:-}
+      # TESTING knob: per-endpoint capacity override (default = the measured 5).
+      EGRESS_CAPACITY_PER_ENDPOINT: ${EGRESS_CAPACITY_PER_ENDPOINT:-}
       # Facepunch keys push registrations by (Steam account, DeviceId), so the
       # LAST stack to link an account wins. THE DEFAULT IS THE DEV ID, not
       # prod's: it used to fall back to prod's historical value and rely on this

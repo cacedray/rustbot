@@ -48,10 +48,16 @@ class BotManager {
 		// Which source IP each bot's Rust+ socket leaves through. Extra IPs
 		// arrive as SOCKS5 proxies in EGRESS_PROXIES; unset = direct-only and
 		// everything behaves exactly as before the pool existed. Capacity per
-		// endpoint is the measured 5-sockets-per-source-IP game-server ceiling.
+		// endpoint is the measured 5-sockets-per-source-IP game-server ceiling;
+		// EGRESS_CAPACITY_PER_ENDPOINT overrides it for TESTING only (a low
+		// value makes the spill reachable with two bots instead of six).
+		const capacity =
+			Number(process.env.EGRESS_CAPACITY_PER_ENDPOINT) > 0
+				? Number(process.env.EGRESS_CAPACITY_PER_ENDPOINT)
+				: RustPlusBot.MAX_CONNECTIONS_PER_IP;
 		this.egressPool = new EgressPool(
 			parseEgressEndpoints(process.env.EGRESS_PROXIES),
-			RustPlusBot.MAX_CONNECTIONS_PER_IP,
+			capacity,
 		);
 		// endpoint id -> one shared SocksProxyAgent; sockets are per-dial, the
 		// agent just carries the proxy target, so per-endpoint reuse is safe.
@@ -59,7 +65,7 @@ class BotManager {
 		if (this.egressPool.endpoints.length > 1) {
 			log.info(
 				`egress pool: ${this.egressPool.endpoints.map((e) => e.id).join(", ")} ` +
-					`(${RustPlusBot.MAX_CONNECTIONS_PER_IP} sockets per endpoint per game server)`,
+					`(${this.egressPool.capacity} sockets per endpoint per game server)`,
 			);
 		}
 	}
@@ -439,7 +445,7 @@ class BotManager {
 			// is in `egress.perServer` below and per-bot `egress` above).
 			servers: rollupServers(
 				bots,
-				RustPlusBot.MAX_CONNECTIONS_PER_IP * this.egressPool.endpoints.length,
+				this.egressPool.capacity * this.egressPool.endpoints.length,
 			),
 			egress: this.egressPool.snapshot(),
 			feeds: Object.entries(this.mapFeeds).map(([serverKey, feed]) => ({
