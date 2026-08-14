@@ -87,9 +87,11 @@ export interface RuntimeBot {
 
 // Per GAME SERVER, the grain the platform's hard ceiling is keyed on: a server
 // accepts 5 concurrent Rust+ websockets per source IP and refuses the 6th
-// (measured 2026-07-29). Every bot here shares one egress IP, so `connections`
-// against `maxConnectionsPerIp` is literally "how full is this server for
-// everyone". Optional so an older node-bot image renders without it.
+// (measured 2026-07-29). Since the egress pool (node-bot rustplus/egressPool.js)
+// `maxConnectionsPerIp` arrives as 5 x the number of egress endpoints, so
+// `connections` against it is still literally "how full is this server for
+// everyone" — the n/10 on the Servers view means two egress IPs are configured.
+// Optional so an older node-bot image renders without it.
 export interface RuntimeServer {
   serverKey: string;
   serverName: string | null;
