@@ -448,7 +448,9 @@ class RustPlusBot {
 					? `connected to ${this.server}:${this.port}`
 					: `reconnected after ${formatDuration(downMs)} down (${attempts} attempt${attempts === 1 ? "" : "s"})`,
 			);
-			if (!first) {
+			// No "back online" row while the pairing latch holds — those
+			// reconnects are the reprobe's own dials, not server recoveries.
+			if (!first && !this.pairingBroken) {
 				this.botManager.logChat(this.botId, {
 					kind: "system",
 					sender: null,
@@ -495,6 +497,11 @@ class RustPlusBot {
 				? `connection lost (${reason}) - reconnecting`
 				: `cannot reach ${this.server}:${this.port} (${reason}) - retrying`,
 		);
+		// While the pairing latch holds, socket drops are routine (the server may
+		// kill an unpaired client's connection on a short clock, and the reprobe
+		// redials twice an hour) — the operator log line above is enough; a chat
+		// row per cycle is how one bot collected 2500+ junk rows.
+		if (this.pairingBroken) return;
 		// One admin-log row per outage (transitions only, like the log lines).
 		// "Did the bot break?" usually means "the SERVER was down" — make that
 		// readable in the panel without shell access to the container logs.
@@ -632,17 +639,19 @@ class RustPlusBot {
 
 	keepConAlive() {
 		if (this.stopped) return;
+		// A REJECTED pairing makes BOTH branches below meaningless. Silence: the
+		// bot has stopped polling, so "no responses for 30s" is the correct
+		// steady state, not a fault. A dead socket: a server that refuses the
+		// pairing may also kill the connection on a short clock (Rustopia
+		// 2026-08: every ~95s, for two weeks) — the backoff redial loop here
+		// churned a chat-row pair per cycle, 2500+ junk rows on one bot. While
+		// latched, the half-hour reprobe owns the socket; nothing here checks
+		// or dials.
+		if (this.pairingBroken) return;
 		const rp = this.rustplus;
 		const ws = rp && rp.websocket;
 
 		if (rp && ws && rp.isConnected()) {
-			// A REJECTED pairing makes silence meaningless: the bot has stopped
-			// polling altogether, so nothing is expected to answer and "no responses
-			// for 30s" is the correct steady state, not a fault. Left to run, the
-			// guard below redialled every 30s forever and wrote an admin-log row
-			// each time. A genuinely dead socket still surfaces through the
-			// 'error'/'disconnected' events, which do not depend on traffic.
-			if (this.pairingBroken) return;
 			// Half-open guard: "connected" is only trusted while responses flow.
 			// Without this, a server whose reboot never closed our TCP link reads
 			// as up for the whole outage, and the eventual RST logs it as "down 1s".

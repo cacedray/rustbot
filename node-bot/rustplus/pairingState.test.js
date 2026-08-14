@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const {
 	PAIRING_FAIL_STREAK,
+	PAIRING_RECOVER_STREAK,
 	initPairing,
 	classifyInfoResponse,
 	stepPairing,
@@ -89,14 +90,56 @@ test("an ok verdict clears a pending streak without any event", () => {
 	assert.strictEqual(back.next.broken, false);
 });
 
-test("an ok verdict after latching recovers", () => {
+test("a single ok while latched does NOT recover - flip-flop protection", () => {
+	// Rustopia 2026-08: a server that dropped the pairing still answered the
+	// occasional real getInfo between refusals. One good answer must not
+	// un-latch the bot, or full polling resumes against a wall of refusals.
 	let s = initPairing();
 	s = stepPairing(s, "rejected", 1000, "not_found").next;
 	s = stepPairing(s, "rejected", 2000, "not_found").next;
 	assert.strictEqual(s.broken, true);
 	const r = stepPairing(s, "ok", 3000);
-	assert.strictEqual(r.event, "recovered");
-	assert.deepStrictEqual(r.next, { broken: false, rejects: 0, since: 0, error: null });
+	assert.strictEqual(r.event, null);
+	assert.strictEqual(r.next.broken, true);
+	assert.strictEqual(r.next.oks, 1);
+	// The latch's own metadata survives the pending streak.
+	assert.strictEqual(r.next.since, 2000);
+	assert.strictEqual(r.next.error, "not_found");
+});
+
+test("the configured ok streak recovers", () => {
+	let s = initPairing();
+	s = stepPairing(s, "rejected", 1000, "not_found").next;
+	s = stepPairing(s, "rejected", 2000, "not_found").next;
+	let ev = null;
+	for (let i = 0; i < PAIRING_RECOVER_STREAK; i++) {
+		const r = stepPairing(s, "ok", 3000 + i);
+		s = r.next;
+		ev = r.event;
+	}
+	assert.strictEqual(ev, "recovered");
+	assert.deepStrictEqual(s, {
+		broken: false,
+		rejects: 0,
+		oks: 0,
+		since: 0,
+		error: null,
+	});
+});
+
+test("a rejection mid-recovery-streak resets the streak", () => {
+	let s = initPairing();
+	s = stepPairing(s, "rejected", 1000, "not_found").next;
+	s = stepPairing(s, "rejected", 2000, "not_found").next;
+	s = stepPairing(s, "ok", 3000).next;
+	assert.strictEqual(s.oks, 1);
+	s = stepPairing(s, "rejected", 4000, "not_found").next;
+	assert.strictEqual(s.oks, 0);
+	assert.strictEqual(s.broken, true);
+	// The next lone ok starts over - still no recovery.
+	const r = stepPairing(s, "ok", 5000);
+	assert.strictEqual(r.event, null);
+	assert.strictEqual(r.next.oks, 1);
 });
 
 test("a latched state tracks the freshest error", () => {

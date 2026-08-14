@@ -20,6 +20,8 @@ const SERVER_INFO_MAX_ATTEMPTS = 8;
 const SERVER_INFO_SLOW_RETRY_MS = 5 * 60 * 1000;
 const PAIRING_PROBE_MS = 3000;
 const PAIRING_REPROBE_MS = 30 * 60 * 1000;
+// How long the reprobe gives a self-initiated dial before asking getInfo.
+const PAIRING_DIAL_WAIT_MS = 15000;
 
 module.exports = {
 	// Every grid ref this bot ever prints is computed from serverInfo.mapSize, so
@@ -42,8 +44,20 @@ module.exports = {
 	// (a re-pair restarts it outright) or the server changing its mind. One token
 	// every half hour keeps the door open without polling a wall.
 
-	setServerInfo(attempt = 0) {
+	setServerInfo(attempt = 0, chain) {
+		// ONE live retry chain at a time. Every (re)connect's startUp() arms a
+		// fresh chain, and the superseded chains' timers used to keep firing
+		// alongside it — measured 2026-08-14 against a server that kills the
+		// socket every ~95s: ~10 stacked chains hammering getInfo at ~39/min.
+		// A stale chain bails at its next tick; retries carry their chain id.
+		if (chain === undefined) {
+			this.serverInfoChain = (this.serverInfoChain || 0) + 1;
+			chain = this.serverInfoChain;
+		} else if (chain !== this.serverInfoChain) {
+			return;
+		}
 		this.rustplus.getInfo((res) => {
+			if (this.stopped || chain !== this.serverInfoChain) return;
 			const response = (res && res.response) || null;
 			// getInfo is the closest thing Rust+ has to a login result (no team, no
 			// entity, no map, no permissions involved), so classify it BEFORE
@@ -57,13 +71,18 @@ module.exports = {
 			}
 			if (this.pairingBroken) {
 				// Latched: enterPairingFailure owns the slow re-probe clock. Falling
-				// through here would stack a second chain on top of it.
+				// through here would stack a second chain on top of it. One good
+				// answer starts the recovery streak (pairingState) — fetch the
+				// confirming sample in seconds, not at the next half-hour tick.
+				if (verdict === "ok") {
+					this.later(() => this.setServerInfo(0, chain), PAIRING_PROBE_MS);
+				}
 				return;
 			}
 			if (verdict === "rejected") {
 				// Refused but not latched yet. Nothing below applies (there is no
 				// info to read), so just get the confirming sample.
-				this.later(() => this.setServerInfo(), PAIRING_PROBE_MS);
+				this.later(() => this.setServerInfo(0, chain), PAIRING_PROBE_MS);
 				return;
 			}
 
@@ -91,7 +110,7 @@ module.exports = {
 				);
 			}
 			this.later(
-				() => this.setServerInfo(attempt + 1),
+				() => this.setServerInfo(attempt + 1, chain),
 				slow
 					? SERVER_INFO_SLOW_RETRY_MS
 					: SERVER_INFO_RETRY_MS,
@@ -168,7 +187,26 @@ module.exports = {
 				this.rustplus.websocket &&
 				this.rustplus.isConnected()
 			);
-			if (connected) this.setServerInfo();
+			if (connected) {
+				this.setServerInfo();
+				return;
+			}
+			// keepConAlive deliberately leaves a latched bot's socket down (a
+			// server that refuses the pairing may also kill the socket on a
+			// short clock — Rustopia, every ~95s — and the backoff redial loop
+			// wrote a chat-row pair per cycle). So the probe dials for itself
+			// and asks once the handshake has had time to land.
+			this.cleanupRustplusInstance();
+			this.initConnection();
+			this.later(() => {
+				if (this.stopped || !this.pairingBroken) return;
+				const up = !!(
+					this.rustplus &&
+					this.rustplus.websocket &&
+					this.rustplus.isConnected()
+				);
+				if (up) this.setServerInfo();
+			}, PAIRING_DIAL_WAIT_MS);
 		}, PAIRING_REPROBE_MS);
 	},
 

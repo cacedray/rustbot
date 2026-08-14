@@ -40,7 +40,22 @@ const REJECTIONS = Object.freeze({
 // probe that follows costs one token. Same reasoning as chatMute.js.
 const PAIRING_FAIL_STREAK = 2;
 
-const EMPTY = Object.freeze({ broken: false, rejects: 0, since: 0, error: null });
+// Recovery is symmetric: two consecutive OK answers, not one. Observed live
+// (Rustopia US Large, 2026-08-01..14): a server whose registry dropped the
+// pairing still answered the occasional real getInfo between not_found
+// refusals and ~95s socket kills. A single flip-flop answer un-latched the
+// bot, full polling resumed against refusals, and the cycle wrote 2500+
+// offline/online chat rows in two weeks. One good answer starts the streak;
+// only a server that answers twice in a row is believed.
+const PAIRING_RECOVER_STREAK = 2;
+
+const EMPTY = Object.freeze({
+	broken: false,
+	rejects: 0,
+	oks: 0,
+	since: 0,
+	error: null,
+});
 
 function initPairing() {
 	return { ...EMPTY };
@@ -69,23 +84,41 @@ function classifyInfoResponse(response) {
 function stepPairing(state, verdict, now, error = null) {
 	const prev = state || EMPTY;
 	if (verdict !== "rejected") {
-		return {
-			next: { ...EMPTY },
-			event: prev.broken ? "recovered" : null,
-		};
+		if (!prev.broken) {
+			return { next: { ...EMPTY }, event: null };
+		}
+		// Latched: build the recovery streak instead of clearing on sight.
+		const oks = (prev.oks || 0) + 1;
+		if (oks >= PAIRING_RECOVER_STREAK) {
+			return { next: { ...EMPTY }, event: "recovered" };
+		}
+		return { next: { ...prev, oks }, event: null };
 	}
 	const rejects = prev.rejects + 1;
 	if (prev.broken) {
 		// Already latched: keep the original `since` so the UI can say how long,
 		// but track the freshest error - a server can go not_found -> banned.
+		// A rejection also resets any recovery streak in progress.
 		return {
-			next: { broken: true, rejects, since: prev.since, error: error || prev.error },
+			next: {
+				broken: true,
+				rejects,
+				oks: 0,
+				since: prev.since,
+				error: error || prev.error,
+			},
 			event: null,
 		};
 	}
 	const broken = rejects >= PAIRING_FAIL_STREAK;
 	return {
-		next: { broken, rejects, since: broken ? now : 0, error: error || null },
+		next: {
+			broken,
+			rejects,
+			oks: 0,
+			since: broken ? now : 0,
+			error: error || null,
+		},
 		event: broken ? "broken" : null,
 	};
 }
@@ -104,6 +137,7 @@ function describePairing(state) {
 module.exports = {
 	REJECTIONS,
 	PAIRING_FAIL_STREAK,
+	PAIRING_RECOVER_STREAK,
 	initPairing,
 	classifyInfoResponse,
 	stepPairing,
