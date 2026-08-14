@@ -1075,7 +1075,19 @@ public class RustPlusService {
         // every 5 seconds per open tab. Keyed by the full message, so a CHANGE of
         // reason still reports at once — that transition is the informative part.
         if (shouldLogProxyFailure(what + "|" + botId + "|" + detail)) {
-            log.warn("{} unavailable for bot {}: {} {}", what, botId, e.getStatusCode(), detail);
+            // A 404 here is an INTENDED outcome, not a fault: the node answered
+            // "this resource is deliberately unavailable right now" (map not
+            // fetched yet, rustmaps link unresolvable for this world) and the
+            // {error, reason} body already reaches the browser. The dashboard
+            // re-asks about once a minute per open tab — the same period as the
+            // throttle above — so an expected 404 wrote a WARN per minute per
+            // viewer for as long as the tab stayed open. Genuine anomalies
+            // (401/403/5xx out of the node) stay at warn.
+            if (e.getStatusCode().value() == 404) {
+                log.debug("{} unavailable for bot {}: {} {}", what, botId, e.getStatusCode(), detail);
+            } else {
+                log.warn("{} unavailable for bot {}: {} {}", what, botId, e.getStatusCode(), detail);
+            }
         }
         HttpHeaders out = new HttpHeaders();
         out.setContentType(MediaType.APPLICATION_JSON);
