@@ -11,6 +11,11 @@ const { rollupServers } = require("./serverRollup.js");
 const { connectionUptime } = require("../fcm/mcsHeartbeat.js");
 const { makeLog } = require("../util/log.js");
 const { TokenBucket } = require("../util/tokenBucket.js");
+const {
+	parseEgressEndpoints,
+	EgressPool,
+} = require("../rustplus/egressPool.js");
+const { SocksProxyAgent } = require("socks-proxy-agent");
 
 const log = makeLog("manager");
 
@@ -39,7 +44,46 @@ class BotManager {
 	// channelId -> when we last told that channel it was going too fast.
 	discordThrottleNoticeAt = {};
 
-	constructor() {}
+	constructor() {
+		// Which source IP each bot's Rust+ socket leaves through. Extra IPs
+		// arrive as SOCKS5 proxies in EGRESS_PROXIES; unset = direct-only and
+		// everything behaves exactly as before the pool existed. Capacity per
+		// endpoint is the measured 5-sockets-per-source-IP game-server ceiling.
+		this.egressPool = new EgressPool(
+			parseEgressEndpoints(process.env.EGRESS_PROXIES),
+			RustPlusBot.MAX_CONNECTIONS_PER_IP,
+		);
+		// endpoint id -> one shared SocksProxyAgent; sockets are per-dial, the
+		// agent just carries the proxy target, so per-endpoint reuse is safe.
+		this.egressAgents = {};
+		if (this.egressPool.endpoints.length > 1) {
+			log.info(
+				`egress pool: ${this.egressPool.endpoints.map((e) => e.id).join(", ")} ` +
+					`(${RustPlusBot.MAX_CONNECTIONS_PER_IP} sockets per endpoint per game server)`,
+			);
+		}
+	}
+
+	// RustPlusBot.initConnection asks here on every (re)dial; assignment is
+	// sticky per bot so a reconnect keeps its IP (see egressPool.js).
+	egressFor(botId, serverKey) {
+		const { endpoint, overflow } = this.egressPool.assign(botId, serverKey);
+		if (overflow) {
+			log.warn(
+				`egress: every endpoint at capacity for ${serverKey} - assigning ` +
+					`${endpoint.id} anyway; the game server will refuse the extra socket`,
+			);
+		}
+		if (!endpoint.url) return { id: endpoint.id, agent: null };
+		this.egressAgents[endpoint.id] ??= new SocksProxyAgent(endpoint.url);
+		return { id: endpoint.id, agent: this.egressAgents[endpoint.id] };
+	}
+
+	// Called from RustPlusBot.stop() — the one terminal teardown path — so a
+	// stopped bot's slot frees no matter who initiated the stop.
+	egressRelease(botId) {
+		this.egressPool.release(botId);
+	}
 
 	// One-line health snapshot for the heartbeat in index.js.
 	//
@@ -338,6 +382,9 @@ class BotManager {
 					botId,
 					server: `${bot.server}:${bot.port}`,
 					serverName: bot.serverName,
+					// Which egress endpoint this bot's socket leaves through
+					// ("direct" or a proxy label from EGRESS_PROXIES).
+					egress: bot.egressId || "direct",
 					wsConnected: !!(
 						bot.rustplus &&
 						bot.rustplus.websocket &&
@@ -387,7 +434,14 @@ class BotManager {
 			// `rustplus` snapshots above model the per-PLAYER token bucket, which
 			// (at 5 bots x ~1.33 tok/s vs a 15 tok/s per-IP refill, ~44%) can never
 			// be the binding limit. Count connections, not tokens.
-			servers: rollupServers(bots, RustPlusBot.MAX_CONNECTIONS_PER_IP),
+			// The ceiling scales with the egress pool: each endpoint is its own
+			// source IP, so capacity is 5 x endpoints (per-endpoint distribution
+			// is in `egress.perServer` below and per-bot `egress` above).
+			servers: rollupServers(
+				bots,
+				RustPlusBot.MAX_CONNECTIONS_PER_IP * this.egressPool.endpoints.length,
+			),
+			egress: this.egressPool.snapshot(),
 			feeds: Object.entries(this.mapFeeds).map(([serverKey, feed]) => ({
 				serverKey,
 				subscribers: feed.size,

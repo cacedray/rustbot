@@ -17,6 +17,7 @@
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
     "push-receiver": "^2.1.1",
+    "socks-proxy-agent": "^10.1.0",
     "ws": "^8.18.3"
   }
 }

@@ -187,6 +187,10 @@ services:
       BM_GATEWAY_KEY: ${BM_GATEWAY_KEY:?set BM_GATEWAY_KEY in .env - openssl rand -base64 32}
       # !translate. Unset = the command replies "isn't set up" instead of erroring.
       DEEPL_API_KEY: ${DEEPL_API_KEY:-}
+      # Extra egress IPs as comma-separated socks5:// URLs (rustplus/egressPool.js).
+      # Each endpoint is +5 Rust+ sockets per game server. Unset = direct-only,
+      # exactly the pre-pool behavior.
+      EGRESS_PROXIES: ${EGRESS_PROXIES:-}
       # The dashboard's map-JPEG LRU (~1 MB per map watched). 32 MB process-wide
       # is the code default and was right on a 32 GB host; on a small box this
       # is the single largest tunable in node-bot. It costs a re-fetch (5 Rust+

@@ -346,6 +346,22 @@ class RustPlusBot {
 			this.playerId,
 			this.playerToken,
 		);
+		// Egress selection: which source IP this socket leaves through, sticky
+		// per bot (a reconnect keeps its IP — see rustplus/egressPool.js). The
+		// agent rides `wsOptions`, which the patch-proto.js edit makes the
+		// library pass into its websocket constructor. Guarded because test
+		// stubs hand in a bare botManager; no pool = direct, the old behavior.
+		if (this.botManager && typeof this.botManager.egressFor === "function") {
+			const egress = this.botManager.egressFor(
+				this.botId,
+				`${this.server}:${this.port}`,
+			);
+			this.egressId = egress.id;
+			if (egress.agent) {
+				this.rustplus.wsOptions = { agent: egress.agent };
+				this.log.info(`egress via ${egress.id}`);
+			}
+		}
 		// Count every outgoing request against the game server's token buckets.
 		// Assigning on the INSTANCE shadows the prototype method, so the library's
 		// internal this.sendRequest() calls (sendTeamMessage, getInfo, …) hit the
@@ -703,6 +719,12 @@ class RustPlusBot {
 	stop() {
 		if (this.stopped) return;
 		this.stopped = true;
+
+		// Free this bot's egress slot (stop() is the one terminal teardown
+		// path, so every stop route frees it exactly once).
+		if (this.botManager && typeof this.botManager.egressRelease === "function") {
+			this.botManager.egressRelease(this.botId);
+		}
 
 		// The tracker's 60s poll was NEVER stopped — playerTracker.stop() existed but had
 		// no caller. Every stopped or re-paired bot left one running forever, pinning the
