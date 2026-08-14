@@ -61,21 +61,21 @@ except ImportError:                                     # pragma: no cover
 
 # A stack is a MACHINE plus what to dump on it.
 #
-# ⚠ BOTH STACKS LIVE ON THE HOME SERVER since 2026-08-04 (the netcup VPS was shut
-# down and prod moved back). The host used to be the thing that told them apart —
-# that is gone, so `container`, `dir` and `project` are now load-bearing, and the
-# compose-project check below is what actually stops `--stack prod` dumping dev.
-# Do not "simplify" any of those three back into a shared default.
+# Since 2026-08-14 prod lives on the hetzner VPS again (203.0.113.10) and dev
+# stays on the home server. The home box still holds a STOPPED copy of the old
+# prod project with the same container names — the compose-project check below
+# is what stops a mis-pointed entry from dumping the wrong stack, so keep
+# `container`, `dir` and `project` explicit per stack.
 #
 # The `test` stack is gone — its containers and network were removed 2026-07-28.
 # An entry for a stack that does not exist is not harmless: it would dump nothing
 # and still produce a plausibly-named archive.
 STACKS = {
     "prod": {
-        "host": "home",
+        "host": "203.0.113.10",              # hetzner VPS, `ssh rustbot`
         "port": 22,
         "user": "rustbot",
-        "key": "~/.ssh/homeserver",
+        "key": "~/.ssh/rustbot-cloud",
         "container": "mongodb",            # prod keeps the canonical names
         "dir": "/opt/stack/rustplus-prod",
         "project": "rustplus-prod",
