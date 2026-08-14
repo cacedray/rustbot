@@ -1510,14 +1510,26 @@ class RustPlusBot {
 // What the split buys is that RustPlusBot itself is now about the CONNECTION —
 // dialling, staying up, the team poll, chat, pairing and wipes — instead of
 // also being every leaf command in the product.
-Object.assign(
-	RustPlusBot.prototype,
+//
+// Applied by PROPERTY DESCRIPTOR, not Object.assign. Object.assign EVALUATES
+// getters at assign time and copies the resulting value: pairingProbe's
+// `get pairingBroken()` became the constant `false` on the prototype, so from
+// the mixin split until 2026-08-14 the whole latch read as never-latched -
+// stats showed pairingRejected:false on genuinely rejected bots, the latch's
+// quiet mode never engaged, and the reject retry loop ran a 3s getInfo cycle
+// forever (~39/min measured on prod). Descriptors copy the getter itself.
+for (const mixin of [
 	require("./deviceCommands.js"),
 	require("./deviceMaintenance.js"),
 	require("./trackGroupCommands.js"),
 	require("./dashboardState.js"),
 	require("./chatSend.js"),
 	require("./pairingProbe.js"),
-);
+]) {
+	Object.defineProperties(
+		RustPlusBot.prototype,
+		Object.getOwnPropertyDescriptors(mixin),
+	);
+}
 
 module.exports = RustPlusBot;
