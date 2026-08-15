@@ -79,6 +79,9 @@ STACKS = {
         "container": "mongodb",            # prod keeps the canonical names
         "dir": "/opt/stack/rustplus-prod",
         "project": "rustplus-prod",
+        # Lands in the filename so a directory listing is unambiguous:
+        # rustplus-prod-vps-20260815T191200Z.tar.gz
+        "file_label": "vps",
     },
     "dev": {
         "host": "home",
@@ -88,6 +91,7 @@ STACKS = {
         "container": "dev-mongodb",        # dev moved aside to dev-* (see the compose file)
         "dir": "/opt/stack/rustplus-mono",
         "project": "rustplus-mono",
+        "file_label": "home",
     },
 }
 
@@ -170,9 +174,10 @@ def main() -> int:
         return out.strip()
 
     stamp = run("date -u +%Y%m%dT%H%M%SZ")
+    label = stack.get("file_label", args.stack)
     work = f"/tmp/rustbot-backup-{args.stack}-{stamp}"
-    name = f"rustplus-{args.stack}-{stamp}"
-    print(f"== {args.stack} @ {stamp}")
+    name = f"rustplus-{args.stack}-{label}-{stamp}"
+    print(f"== {args.stack} ({label}) @ {stamp}")
 
     # Refuse to dump a machine that is not running the stack it claims to be.
     # Cheap, and it catches a wrong host that somehow got past the check above.
