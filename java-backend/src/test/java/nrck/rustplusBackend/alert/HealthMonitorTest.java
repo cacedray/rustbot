@@ -2,6 +2,7 @@ package nrck.rustplusBackend.alert;
 
 import nrck.rustplusBackend.BackendConfig;
 import nrck.rustplusBackend.RustPlusAppWebsocketConnector;
+import nrck.rustplusBackend.repo.BotRepository;
 import nrck.rustplusBackend.repo.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,7 @@ class HealthMonitorTest {
     private RustPlusAppWebsocketConnector connector;
     private RestTemplate restTemplate;
     private UserRepository userRepository;
+    private BotRepository botRepository;
 
     /** Lets a test move the clock past a grace period without sleeping for 20 minutes. */
     private Instant now = Instant.parse("2026-07-27T12:00:00Z");
@@ -45,14 +47,16 @@ class HealthMonitorTest {
         connector = mock(RustPlusAppWebsocketConnector.class);
         restTemplate = mock(RestTemplate.class);
         userRepository = mock(UserRepository.class);
+        botRepository = mock(BotRepository.class);
 
         when(connector.isConnected()).thenReturn(true);
         when(userRepository.count()).thenReturn(8L);
         when(userRepository.countExpectedFcmListeners()).thenReturn(2L);
+        when(botRepository.findAllById(any())).thenReturn(java.util.List.of());
 
         monitor = new HealthMonitor(router, connector, restTemplate,
                 new BackendConfig.BotConfig("http://node:2266", "ws://node:7090/ws", "key"),
-                userRepository) {
+                userRepository, botRepository) {
             @Override Instant now() { return now; }
         };
         // No gateway configured by default; the gateway tests set it.
@@ -168,6 +172,50 @@ class HealthMonitorTest {
         monitor.check();
 
         verify(router).raise(eq("bots.down"), eq(Alert.Severity.CRITICAL), anyString(), anyString());
+    }
+
+    /**
+     * The alert must hand over the botId -> human mapping itself. Everything in
+     * the pipeline names bots by id, and before this the only way to learn WHOSE
+     * bot was down was opening each one in the admin panel.
+     */
+    @Test
+    void aDownBotIsNamedWithIdOwnerAndServer() {
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[{"botId":"b1","serverName":"Rustafied","wsConnected":false},
+                                 {"botId":"b2","serverName":"Rustoria","wsConnected":true}],
+                         "fcmConnections":2,"discord":{"enabled":false}}
+                        """);
+        var doc = new nrck.rustplusBackend.model.RustPlusBot();
+        doc.setId("b1");
+        doc.setOwnerName("nils");
+        when(botRepository.findAllById(any())).thenReturn(java.util.List.of(doc));
+
+        monitor.check();
+        advance(HealthMonitor.GRACE_BOTS.plusMinutes(1));
+        monitor.check();
+
+        verify(router).raise(eq("bots.down"), eq(Alert.Severity.WARNING),
+                anyString(), contains("botId: b1, user: nils, server: Rustafied"));
+    }
+
+    /** Mongo being down already has its own alert; it must never cost this one. */
+    @Test
+    void anOwnerLookupFailureStillAlertsWithAFallbackLabel() {
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[{"botId":"b1","serverName":"Rustafied","wsConnected":false}],
+                         "fcmConnections":2,"discord":{"enabled":false}}
+                        """);
+        when(botRepository.findAllById(any())).thenThrow(new RuntimeException("mongo down"));
+
+        monitor.check();
+        advance(HealthMonitor.GRACE_BOTS.plusMinutes(1));
+        monitor.check();
+
+        verify(router).raise(eq("bots.down"), eq(Alert.Severity.CRITICAL),
+                anyString(), contains("botId: b1, user: ?, server: Rustafied"));
     }
 
     /**

@@ -6,6 +6,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import nrck.rustplusBackend.BackendConfig;
 import nrck.rustplusBackend.RustPlusAppWebsocketConnector;
+import nrck.rustplusBackend.repo.BotRepository;
 import nrck.rustplusBackend.repo.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +17,7 @@ import org.springframework.web.client.RestTemplate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -72,6 +74,7 @@ public class HealthMonitor {
     private final RestTemplate restTemplate;
     private final BackendConfig.BotConfig botConfig;
     private final UserRepository userRepository;
+    private final BotRepository botRepository;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Value("${bm-gateway.url:}")
@@ -123,6 +126,10 @@ public class HealthMonitor {
         static final BotCounts NONE = new BotCounts(0, 0);
     }
 
+    /** One affected bot as /stats names it; the owner is resolved in {@link #describe}. */
+    private record BotRef(String botId, String serverName) {
+    }
+
     private record FcmCounts(int live, long expected) {
         static final FcmCounts NONE = new FcmCounts(0, 0);
     }
@@ -134,12 +141,13 @@ public class HealthMonitor {
 
     public HealthMonitor(AlertRouter alerts, RustPlusAppWebsocketConnector connector,
                          RestTemplate restTemplate, BackendConfig.BotConfig botConfig,
-                         UserRepository userRepository) {
+                         UserRepository userRepository, BotRepository botRepository) {
         this.alerts = alerts;
         this.connector = connector;
         this.restTemplate = restTemplate;
         this.botConfig = botConfig;
         this.userRepository = userRepository;
+        this.botRepository = botRepository;
     }
 
     @PostConstruct
@@ -233,14 +241,16 @@ public class HealthMonitor {
             return BotCounts.NONE;
         }
 
-        List<String> down = new ArrayList<>();
-        List<String> muted = new ArrayList<>();
+        List<BotRef> down = new ArrayList<>();
+        List<BotRef> muted = new ArrayList<>();
         for (JsonNode bot : bots) {
+            BotRef ref = new BotRef(bot.path("botId").asText("?"),
+                    bot.path("serverName").asText("?"));
             if (!bot.path("wsConnected").asBoolean(false)) {
-                down.add(bot.path("serverName").asText(bot.path("botId").asText("?")));
+                down.add(ref);
             }
             if (bot.path("chatMuted").asBoolean(false)) {
-                muted.add(bot.path("serverName").asText(bot.path("botId").asText("?")));
+                muted.add(ref);
             }
         }
 
@@ -254,7 +264,7 @@ public class HealthMonitor {
                     all ? Alert.Severity.CRITICAL : Alert.Severity.WARNING,
                     all ? "every running bot is disconnected"
                             : down.size() + " of " + total + " bots are disconnected",
-                    "servers: " + shortList(down));
+                    shortList(describe(down)));
         }
 
         if (muted.isEmpty()) {
@@ -277,7 +287,7 @@ public class HealthMonitor {
             degraded("bots.chat-muted", GRACE_CHAT_MUTE, Alert.Severity.INFO,
                     muted.size() + " bot(s) cannot post to team chat",
                     "the game server is refusing sends (usually: paired account offline) - "
-                            + shortList(muted));
+                            + shortList(describe(muted)));
         }
 
         return new BotCounts(total, total - down.size());
@@ -431,10 +441,37 @@ public class HealthMonitor {
         return (minutes / 60) + "h" + (minutes % 60) + "m";
     }
 
-    /** Keep an alert readable when 40 bots are down: name a few, count the rest. */
+    /**
+     * "botId: ..., user: ..., server: ..." per affected bot. Everything else in
+     * the pipeline identifies bots by id alone, and mapping an id to a human
+     * means opening each bot in the admin panel — the alert should hand over
+     * the mapping instead. Owner names come from Mongo in one findAllById; if
+     * that read fails the entries fall back to "user: ?" (mongo.unreachable is
+     * its own alert, and a degraded label must never cost this alert).
+     */
+    private List<String> describe(List<BotRef> refs) {
+        Map<String, String> owners = new HashMap<>();
+        try {
+            botRepository.findAllById(refs.stream().map(BotRef::botId).toList())
+                    .forEach(doc -> owners.put(doc.getId(), doc.getOwnerName()));
+        } catch (Exception e) {
+            log.debug("owner lookup for alert detail failed: {}", e.toString());
+        }
+        List<String> out = new ArrayList<>(refs.size());
+        for (BotRef ref : refs) {
+            String owner = owners.get(ref.botId());
+            out.add("botId: " + ref.botId()
+                    + ", user: " + (owner == null || owner.isBlank() ? "?" : owner)
+                    + ", server: " + ref.serverName());
+        }
+        return out;
+    }
+
+    /** Keep an alert readable when 40 bots are down: name a few, count the rest.
+     *  Joined with ";" because the entries themselves contain commas. */
     private static String shortList(List<String> names) {
-        if (names.size() <= 5) return String.join(", ", names);
-        return String.join(", ", names.subList(0, 5)) + " and " + (names.size() - 5) + " more";
+        if (names.size() <= 5) return String.join("; ", names);
+        return String.join("; ", names.subList(0, 5)) + " and " + (names.size() - 5) + " more";
     }
 
     @PreDestroy
