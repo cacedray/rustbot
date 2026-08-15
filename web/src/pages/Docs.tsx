@@ -223,6 +223,11 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
             rows={[
               { cmd: '!promote "name"', desc: "Hand team lead to a teammate (works while the bot holds lead)." },
               { cmd: "!teamtimes", desc: "Toggle online/offline + AFK announcements in team chat (off by default)." },
+              { cmd: "!discord", desc: "Print the exact !bind line to paste into a Discord channel." },
+              {
+                cmd: "!translate <lang> <text>",
+                desc: "Translate the text. Non-Latin results go to Discord, because Rust chat is ASCII-only.",
+              },
               { cmd: "!help", desc: "List every command in chat." },
             ]}
           />

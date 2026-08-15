@@ -790,6 +790,17 @@
   padding-block: clamp(40px, 6vw, 76px) clamp(48px, 7vw, 88px);
 }
 
+/* The command reference wears .lp for the bar/footer, and .lp p / .lp h1
+   zero every margin. That is right on the landing page and wrong here: the
+   intro's "quotes" chip sat on the nav chips below. These restore the docs
+   spacing without touching the landing page. */
+.lp .docs-page h1 { margin: 0 0 8px; }
+.lp .docs-intro { margin: 0 0 22px; }
+.lp .docs-nav { margin-bottom: 16px; }
+.lp .docs-section h2 { margin: 30px 0 12px; }
+.lp .docs-section h3 { margin: 20px 0 8px; }
+.lp .docs-note { margin: 2px 0 8px; }
+
 /* Same reading measure as the public command reference (.docs-page, 840px), so
    the two kinds of public page do not feel like two different sites. The
    landing page keeps the wide --lp-max: it is scanned, these are read. */

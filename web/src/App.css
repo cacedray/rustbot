@@ -2430,6 +2430,8 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
 
 /* Inline code chip — the md-file backtick look */
 .docs-cmd {
+  display: inline-block;
+  vertical-align: baseline;
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
   color: var(--text-primary);
