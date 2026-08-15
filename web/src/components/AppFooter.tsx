@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import { DISCORD_COMMUNITY_URL } from "../links";
 
 // The one bottom bar, mirroring AppHeader: every page renders THIS as the last
@@ -12,12 +13,6 @@ import { DISCORD_COMMUNITY_URL } from "../links";
 // never see.
 //
 // Layout lives in App.css under "Site footer".
-
-// In the design handoff, off until the pages behind them exist — a footer link
-// that 404s on every page is worse than one link fewer. Set either of these
-// (or the VITE_ overrides) and that half of the pair appears.
-const PRIVACY_URL = import.meta.env.VITE_PRIVACY_URL || "";
-const TERMS_URL = import.meta.env.VITE_TERMS_URL || "";
 
 const AppFooter: React.FC = () => (
     <footer className="site-footer">
@@ -35,18 +30,10 @@ const AppFooter: React.FC = () => (
                 <span className="site-footer-dot" aria-hidden="true" />
                 Discord support
             </a>
-            {PRIVACY_URL && (
-                <>
-                    <span className="site-footer-sep" aria-hidden="true">·</span>
-                    <a href={PRIVACY_URL}>Privacy</a>
-                </>
-            )}
-            {TERMS_URL && (
-                <>
-                    <span className="site-footer-sep" aria-hidden="true">·</span>
-                    <a href={TERMS_URL}>Terms</a>
-                </>
-            )}
+            <span className="site-footer-sep" aria-hidden="true">·</span>
+            <Link to="/privacy">Privacy</Link>
+            <span className="site-footer-sep" aria-hidden="true">·</span>
+            <Link to="/impressum">Impressum</Link>
         </nav>
     </footer>
 );

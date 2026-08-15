@@ -100,10 +100,12 @@ const MarketingPage: React.FC<{ page: PublicPage }> = ({ page }) => {
             <main className="mk-main">
                 <div className="lp-wrap">
                     <div className="mk-head">
-                        <span className="lp-eyebrow accent">
-                            <i className="lp-dot live" />
-                            Free to use
-                        </span>
+                        {!page.legal && (
+                            <span className="lp-eyebrow accent">
+                                <i className="lp-dot live" />
+                                Free to use
+                            </span>
+                        )}
                         <h1>{page.h1}</h1>
                         {page.intro && <p className="lp-lead">{page.intro}</p>}
                     </div>

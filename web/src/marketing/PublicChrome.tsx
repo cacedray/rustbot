@@ -105,6 +105,8 @@ export const PublicFoot: React.FC = () => (
                 <a href={DISCORD_COMMUNITY_URL} target="_blank" rel="noopener noreferrer">
                     Discord
                 </a>
+                <Link to="/privacy">Privacy</Link>
+                <Link to="/impressum">Impressum</Link>
                 <Link to="/login">Log in</Link>
             </nav>
         </footer>
