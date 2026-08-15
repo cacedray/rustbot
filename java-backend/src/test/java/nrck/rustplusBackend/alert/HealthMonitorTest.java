@@ -200,6 +200,54 @@ class HealthMonitorTest {
                 anyString(), contains("botId: b1, user: nils, server: Rustafied"));
     }
 
+    /**
+     * The 2026-08-15 all-nighter: a pairing-latched bot is deliberately offline,
+     * and its 30-min reprobe socket is up for about one monitor pass. Counted as
+     * an ordinary disconnected bot, that produced a WARNING/RESOLVED pair every
+     * half hour, forever. Latched bots belong to their own condition, at a
+     * severity the webhook never delivers — only the owner can fix a dead
+     * pairing, and the dashboard already tells them.
+     */
+    @Test
+    void aPairingRejectedBotIsItsOwnInfoConditionNotADownBot() {
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[{"botId":"b1","wsConnected":false,"pairingRejected":true}],
+                         "fcmConnections":2,"discord":{"enabled":false}}
+                        """);
+
+        monitor.check();
+        advance(HealthMonitor.GRACE_BOTS.plusMinutes(1));
+        monitor.check();
+
+        verify(router, never()).raise(eq("bots.down"), any(), anyString(), anyString());
+        verify(router).raise(eq("bots.pairing-rejected"), eq(Alert.Severity.INFO),
+                contains("re-pair"), contains("botId: b1"));
+    }
+
+    /**
+     * The latched bot must also leave the down MATH: with it excluded from the
+     * denominator, the one genuinely-down bot of the remaining two reads
+     * "1 of 2", and every non-latched bot down still escalates to CRITICAL.
+     */
+    @Test
+    void latchedBotsAreExcludedFromTheDownDenominator() {
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[{"botId":"b1","wsConnected":false,"pairingRejected":true},
+                                 {"botId":"b2","serverName":"one","wsConnected":false},
+                                 {"botId":"b3","serverName":"two","wsConnected":true}],
+                         "fcmConnections":2,"discord":{"enabled":false}}
+                        """);
+
+        monitor.check();
+        advance(HealthMonitor.GRACE_BOTS.plusMinutes(1));
+        monitor.check();
+
+        verify(router).raise(eq("bots.down"), eq(Alert.Severity.WARNING),
+                contains("1 of 2"), contains("botId: b2"));
+    }
+
     /** Mongo being down already has its own alert; it must never cost this one. */
     @Test
     void anOwnerLookupFailureStillAlertsWithAFallbackLabel() {

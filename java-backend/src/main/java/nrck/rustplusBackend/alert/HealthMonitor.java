@@ -238,15 +238,32 @@ public class HealthMonitor {
             // Nothing running is a legitimate state (everyone stopped their bots).
             resolve("bots.down");
             resolve("bots.chat-muted");
+            resolve("bots.pairing-rejected");
             return BotCounts.NONE;
         }
 
         List<BotRef> down = new ArrayList<>();
         List<BotRef> muted = new ArrayList<>();
+        List<BotRef> rejected = new ArrayList<>();
+        int disconnected = 0;
         for (JsonNode bot : bots) {
             BotRef ref = new BotRef(bot.path("botId").asText("?"),
                     bot.path("serverName").asText("?"));
-            if (!bot.path("wsConnected").asBoolean(false)) {
+            boolean up = bot.path("wsConnected").asBoolean(false);
+            if (!up) {
+                disconnected++;
+            }
+            if (bot.path("pairingRejected").asBoolean(false)) {
+                // The game server refuses this bot's PAIRING; the latch keeps it
+                // deliberately offline and reprobes on its own 30-min clock. To
+                // this check that read as an ordinary disconnected bot, and the
+                // reprobe socket (up for about one monitor pass every half hour)
+                // kept resolving and re-arming bots.down — a WARNING/RESOLVED
+                // pair every 30 minutes, all night, measured 2026-08-15 on prod.
+                // It is not an ops fault: only the owner can fix it (re-pair),
+                // and the dashboard banner + admin runtime column already say so.
+                rejected.add(ref);
+            } else if (!up) {
                 down.add(ref);
             }
             if (bot.path("chatMuted").asBoolean(false)) {
@@ -254,17 +271,33 @@ public class HealthMonitor {
             }
         }
 
+        // Latched bots are out of the down math entirely — including the
+        // denominator, so "every running bot is disconnected" still means US
+        // when the only survivor is a bot that is down by design.
+        int considered = total - rejected.size();
         if (down.isEmpty()) {
             resolve("bots.down");
         } else {
             // All of them at once is a different fault from one of them: one bot
             // is that game server having a bad day, all bots is us.
-            boolean all = down.size() == total;
+            boolean all = down.size() == considered;
             degraded("bots.down", GRACE_BOTS,
                     all ? Alert.Severity.CRITICAL : Alert.Severity.WARNING,
                     all ? "every running bot is disconnected"
-                            : down.size() + " of " + total + " bots are disconnected",
+                            : down.size() + " of " + considered + " bots are disconnected",
                     shortList(describe(down)));
+        }
+
+        if (rejected.isEmpty()) {
+            resolve("bots.pairing-rejected");
+        } else {
+            // INFO like bots.chat-muted, for the same reason: visible in the log
+            // and /admin/alerts, never delivered to Discord (the webhook floor is
+            // WARNING). The latch flag holds steady through its own reprobes, so
+            // unlike wsConnected this raises once and stays until recovery.
+            degraded("bots.pairing-rejected", GRACE_BOTS, Alert.Severity.INFO,
+                    rejected.size() + " bot(s) refused by their game server (re-pair needed)",
+                    shortList(describe(rejected)));
         }
 
         if (muted.isEmpty()) {
@@ -290,7 +323,10 @@ public class HealthMonitor {
                             + shortList(describe(muted)));
         }
 
-        return new BotCounts(total, total - down.size());
+        // The snapshot counts sockets, not judgements: a latched bot is excluded
+        // from the ALERT above but is still not serving anyone, so the status
+        // presence must not count it as connected.
+        return new BotCounts(total, total - disconnected);
     }
 
     /**
