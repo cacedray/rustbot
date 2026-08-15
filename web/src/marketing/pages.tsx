@@ -18,6 +18,7 @@ export type Block =
     | { kind: "p"; text: string }
     | { kind: "h"; text: string }
     | { kind: "ul"; items: string[] }
+    | { kind: "email"; address: string }
     /** In-game exchange: what someone types and what the bot answers. */
     | { kind: "chat"; rows: { who: string; said: string; reply?: string | string[] }[] }
     | { kind: "table"; head: string[]; rows: string[][] }
@@ -358,98 +359,71 @@ export const PUBLIC_PAGES: PublicPage[] = [
     {
         slug: "privacy",
         navLabel: "Privacy",
-        title: "Privacy policy | Rustbot",
+        title: "Privacy | Rustbot",
         description:
-            "What Rustbot collects, where it is stored, how long it is kept, and how to delete your account.",
-        h1: "Privacy policy",
-        intro: "Last updated August 2026.",
+            "What Rustbot stores, who else can see it, and how to delete your account.",
+        h1: "Privacy",
+        intro: "What we store, who else can see it, and how to delete your account. Last updated August 2026.",
         kind: "blocks",
         legal: true,
         blocks: [
             {
                 kind: "p",
                 text:
-                    "Rustbot is a hosted Rust+ companion service at rustbot.ccdray.com. This page describes what personal data the service processes, why, and what choices you have. If anything here is unclear, contact us through the Discord support server linked in the site footer.",
+                    "Rustbot is a hosted Rust+ service at rustbot.ccdray.com. It is run by one person. For questions about this page, email cacedray@gmail.com or use the Discord server linked in the footer.",
             },
-            { kind: "h", text: "Who is responsible" },
+            { kind: "h", text: "What we store" },
             {
                 kind: "p",
                 text:
-                    "The operator of Rustbot is responsible for processing under applicable data-protection law. Contact details are on the Impressum page.",
+                    "When you sign in we keep your SteamID64, your Steam display name, and the username you pick here. Pairing a server stores what the bot needs to stay connected: the server address, the companion token, device names, and a Discord channel if you bind one. Linking Rust+ in User Settings stores companion credentials so pairing and raid alarms can reach the bot. Pairing Discord stores your Discord account id.",
             },
-            { kind: "h", text: "What we collect" },
-            {
-                kind: "ul",
-                items: [
-                    "Steam account data when you sign in: SteamID64 and display name from Steam OpenID.",
-                    "The username you choose on Rustbot.",
-                    "Rust+ pairing credentials and bot configuration (server address, player token, device names, tracked players, Discord channel bindings).",
-                    "Team chat messages mirrored into the dashboard command log and, when bound, into Discord.",
-                    "Optional Rust+ companion (FCM) credentials if you link through User Settings, used for server pairing and smart-alarm pushes.",
-                    "Optional Discord account linkage if you use the dashboard pairing flow.",
-                    "Anonymous page-view analytics when enabled on the server: route, click labels, referrer, session id, and your IP as seen by the server (signed-in users are also tagged with their username server-side).",
-                ],
-            },
-            { kind: "h", text: "Why we use it" },
-            {
-                kind: "ul",
-                items: [
-                    "To run the bot on your paired servers and answer in-game commands.",
-                    "To show the live dashboard, map, devices, and chat.",
-                    "To mirror team chat and alarms into Discord when you bind a channel.",
-                    "To authenticate your account and enforce per-account limits.",
-                    "To understand whether visitors use the public site (analytics only).",
-                ],
-            },
-            { kind: "h", text: "Where data is stored" },
             {
                 kind: "p",
                 text:
-                    "Service data is stored on servers in Germany (European Union). Steam data retrieved through the Steam Web API is stored in that same region, as required by the Steam Web API terms.",
+                    "The bot also sees your team: names, Steam ids, map positions, and team chat. That is how the dashboard, the command log, and a bound Discord channel work. If you track a player we store their BattleMetrics id and the name you used. Those people did not sign up. That data sits on your bot, is not sold, and is deleted with the bot or the account.",
             },
-            { kind: "h", text: "Third parties" },
-            {
-                kind: "ul",
-                items: [
-                    "Valve / Steam for sign-in.",
-                    "Facepunch / Google Firebase Cloud Messaging for Rust+ companion pairing and smart-alarm pushes.",
-                    "Discord when you bind a channel or use Discord commands.",
-                    "BattleMetrics for player tracking and server metadata (all BattleMetrics calls go through our gateway; your browser never talks to BattleMetrics directly).",
-                    "DeepL for the !translate command when the operator has configured an API key.",
-                ],
-            },
-            { kind: "h", text: "How long we keep it" },
-            {
-                kind: "ul",
-                items: [
-                    "Account, bot, and device data: until you delete your account or remove a bot.",
-                    "Dashboard command log (chat_logs): until the start of the next calendar month (UTC), then dropped automatically.",
-                    "The in-app command log panel shows the last 30 lines only; Discord keeps its own history if you mirror there.",
-                    "Anonymous visit analytics: 30 days by default, then rotated off.",
-                    "Sign-in session tokens: stored in your browser until you log out or the token expires.",
-                ],
-            },
-            { kind: "h", text: "Your choices" },
-            {
-                kind: "ul",
-                items: [
-                    "Delete your account in User Settings. This removes your bots, credentials, chat logs, and configuration permanently.",
-                    "Stop a bot from the dashboard without deleting the pairing.",
-                    "Unbind Discord from User Settings or by rebinding elsewhere.",
-                    "Do not link FCM credentials if you do not want pairing or alarm pushes through the companion app.",
-                ],
-            },
-            { kind: "h", text: "Your rights" },
             {
                 kind: "p",
                 text:
-                    "Depending on where you live, you may have rights to access, correct, delete, or restrict processing of your personal data, and to object or lodge a complaint with a supervisory authority. Account deletion covers most requests; for anything else, contact us through Discord support.",
+                    "The public site records visits when that is turned on: which page, what was clicked, the referrer, a short session id, and the IP the server saw. Signed-in visits are tagged with the username. That is not anonymous. It is there to see whether anyone reads the pages.",
             },
-            { kind: "h", text: "Children" },
+            { kind: "h", text: "Where it lives" },
+            {
+                kind: "p",
+                text: "On servers in Germany, in the European Union.",
+            },
+            { kind: "h", text: "Who else sees it" },
+            {
+                kind: "ul",
+                items: [
+                    "Steam, when you sign in.",
+                    "Facepunch and Google, if you link the companion app (pairing and raid alarms).",
+                    "Discord, if you bind a channel or pair your Discord account.",
+                    "BattleMetrics, for player tracking and server info. Our servers call them; your browser does not.",
+                    "DeepL, if someone on the team uses !translate and a key is configured.",
+                ],
+            },
+            { kind: "h", text: "How long" },
+            {
+                kind: "ul",
+                items: [
+                    "Account, bots, and devices until you delete them.",
+                    "The dashboard command log until the start of the next calendar month (UTC). The panel itself only shows the last 30 lines. Discord keeps its own history if you mirror there.",
+                    "Visit records for 30 days.",
+                    "The sign-in token in your browser until you log out or it expires.",
+                ],
+            },
+            { kind: "h", text: "Deleting it" },
             {
                 kind: "p",
                 text:
-                    "Rustbot is not directed at children under 13. Use requires a Steam account and compliance with Steam's terms.",
+                    "User Settings has Delete account. That removes the account, bots, credentials, command log, and configuration. It does not undo messages already sent to Discord. You can stop a bot from the dashboard without deleting the pairing.",
+            },
+            {
+                kind: "p",
+                text:
+                    "You can also ask for a copy of what we hold, or to have it corrected or deleted, by emailing cacedray@gmail.com. Deleting the account is the usual way. If you want to complain to a data-protection authority, that is your right too.",
             },
         ],
     },
@@ -458,47 +432,32 @@ export const PUBLIC_PAGES: PublicPage[] = [
         slug: "impressum",
         navLabel: "Impressum",
         title: "Impressum | Rustbot",
-        description:
-            "Provider information and contact details for Rustbot.",
+        description: "Who runs Rustbot, and how to reach them.",
         h1: "Impressum",
-        intro: "Information pursuant to Section 5 DDG (Germany).",
+        intro: "Who runs this site, and how to reach them.",
         kind: "blocks",
         legal: true,
         blocks: [
             {
                 kind: "p",
                 text:
-                    "Rustbot is an online service operated at rustbot.ccdray.com. It is not affiliated with or endorsed by Facepunch Studios.",
-            },
-            { kind: "h", text: "Service provider" },
-            {
-                kind: "p",
-                text:
-                    "Rustbot (hosted Rust+ companion service). The operator is the natural person responsible for this service. A postal address for legal service is available on request through the contact channels below.",
+                    "Rustbot is the hosted Rust+ service at rustbot.ccdray.com. It is not affiliated with or endorsed by Facepunch Studios.",
             },
             { kind: "h", text: "Contact" },
+            { kind: "email", address: "cacedray@gmail.com" },
             {
                 kind: "p",
-                text:
-                    "Fast contact: the Discord support server linked in the site footer (support, announcements, downtime notices). For privacy or legal requests that should not go through a public channel, ask for a direct contact method there.",
+                text: "Discord: the support server linked in the site footer.",
             },
-            { kind: "h", text: "Responsible for content" },
             {
                 kind: "p",
                 text:
-                    "The operator named above is responsible for content on this site under Section 18 (2) MStV.",
+                    "Email is the right place for privacy or legal mail. Discord is the right place for support and downtime.",
             },
-            { kind: "h", text: "Liability for links" },
             {
                 kind: "p",
                 text:
-                    "This site links to external pages (for example Discord and Steam). We have no influence over their content and assume no liability for external content. The respective provider is responsible for linked pages.",
-            },
-            { kind: "h", text: "Copyright" },
-            {
-                kind: "p",
-                text:
-                    "Content and design on rustbot.ccdray.com are protected by copyright. RUST is a registered trademark of Facepunch Studios Ltd.",
+                    "A postal address is not published on this page. Ask by email if you need one.",
             },
         ],
     },

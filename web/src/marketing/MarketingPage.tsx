@@ -36,6 +36,13 @@ const BlockView: React.FC<{ block: Block }> = ({ block }) => {
             return <h2 className="mk-h">{block.text}</h2>;
         case "p":
             return <p className="mk-p">{block.text}</p>;
+        case "email":
+            return (
+                <p className="mk-p">
+                    Email:{" "}
+                    <a href={`mailto:${block.address}`}>{block.address}</a>
+                </p>
+            );
         case "ul":
             return (
                 <ul className="mk-list">
