@@ -178,7 +178,8 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
             rows={[
               { cmd: "!track <name>", desc: "Track an online player by name; joins and leaves are announced in team chat." },
               { cmd: "!tracki <id>", desc: "Track by BattleMetrics id, also works while the player is offline." },
-              { cmd: "!untrack <name>", alt: "!tracklist", desc: "Stop tracking / list who's tracked." },
+              { cmd: "!untrack <name>", desc: "Stop tracking that player." },
+              { cmd: "!tracklist", desc: "List everyone you track." },
               {
                 cmd: "!online <name>",
                 desc: "Is a tracked player on the server right now? Answers with last-seen when they're off. Bare !online lists everyone tracked who's currently on.",
