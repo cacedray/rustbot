@@ -383,11 +383,6 @@ export const PUBLIC_PAGES: PublicPage[] = [
                 text:
                     "The bot also sees your team: names, Steam ids, map positions, and team chat. That is how the dashboard, the command log, and a bound Discord channel work. If you track a player we store their BattleMetrics id and the name you used. Those people did not sign up. That data sits on your bot, is not sold, and is deleted with the bot or the account.",
             },
-            {
-                kind: "p",
-                text:
-                    "The public site records visits when that is turned on: which page, what was clicked, the referrer, a short session id, and the IP the server saw. Signed-in visits are tagged with the username. That is not anonymous. It is there to see whether anyone reads the pages.",
-            },
             { kind: "h", text: "Where it lives" },
             {
                 kind: "p",
@@ -401,7 +396,6 @@ export const PUBLIC_PAGES: PublicPage[] = [
                     "Facepunch and Google, if you link the companion app (pairing and raid alarms).",
                     "Discord, if you bind a channel or pair your Discord account.",
                     "BattleMetrics, for player tracking and server info. Our servers call them; your browser does not.",
-                    "DeepL, if someone on the team uses !translate and a key is configured.",
                 ],
             },
             { kind: "h", text: "How long" },
@@ -410,7 +404,6 @@ export const PUBLIC_PAGES: PublicPage[] = [
                 items: [
                     "Account, bots, and devices until you delete them.",
                     "The dashboard command log until the start of the next calendar month (UTC). The panel itself only shows the last 30 lines. Discord keeps its own history if you mirror there.",
-                    "Visit records for 30 days.",
                     "The sign-in token in your browser until you log out or it expires.",
                 ],
             },
