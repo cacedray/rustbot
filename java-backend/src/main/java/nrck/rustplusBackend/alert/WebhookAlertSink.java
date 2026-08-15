@@ -10,6 +10,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Posts alerts to an HTTP endpoint — <b>dormant until one is configured</b>.
@@ -59,6 +61,14 @@ public class WebhookAlertSink implements AlertSink {
     @Value("${alert.webhook.min-severity:WARNING}")
     private String minSeverity;
 
+    /**
+     * Discord snowflakes to {@code @mention} on impactful raises. Empty = never
+     * mention (the default, so a mis-set webhook cannot ping a random person).
+     * Comma or whitespace separated.
+     */
+    @Value("${alert.webhook.ping-user-ids:}")
+    private String pingUserIdsRaw;
+
     private final HttpClient http = HttpClient.newBuilder()
             // Short: a notification that takes 10s to send is one the router's
             // single delivery thread is stuck on while the next alert queues.
@@ -92,7 +102,7 @@ public class WebhookAlertSink implements AlertSink {
                     .POST(HttpRequest.BodyPublishers.ofString(alert.oneLine()));
         } else {
             request.header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(json(alert)));
+                    .POST(HttpRequest.BodyPublishers.ofString(json(alert, parseUserIds(pingUserIdsRaw))));
         }
 
         HttpResponse<String> response =
@@ -118,19 +128,69 @@ public class WebhookAlertSink implements AlertSink {
      * Hand-rolled rather than pulling in a mapper: the payload is five known
      * fields and the escaping needed is exactly the JSON string rules. The
      * message text can contain a username, so escaping is not optional.
+     *
+     * <p>Impactful raises (CRITICAL, or the BM gateway going dark) prefix Discord
+     * {@code <@id>} mentions so the phone actually buzzes. Resolves and the
+     * noisy WARNING cases (a few bots down over a game-server restart) stay quiet.
      */
-    private String json(Alert alert) {
-        String line = alert.oneLine();
-        return "{"
-                + "\"content\":\"" + esc(line) + "\","    // Discord
-                + "\"text\":\"" + esc(line) + "\","       // Slack / Mattermost
-                + "\"key\":\"" + esc(alert.key()) + "\","
-                + "\"severity\":\"" + (alert.resolved() ? "RESOLVED" : alert.severity().name()) + "\","
-                + "\"title\":\"" + esc(alert.title()) + "\","
-                + "\"detail\":\"" + esc(alert.detail() == null ? "" : alert.detail()) + "\","
-                + "\"resolved\":" + alert.resolved() + ","
-                + "\"at\":\"" + alert.at() + "\""
-                + "}";
+    static String json(Alert alert, List<String> pingUserIds) {
+        boolean ping = shouldPing(alert, pingUserIds);
+        String line = ping ? mentionPrefix(pingUserIds) + " " + alert.oneLine() : alert.oneLine();
+        StringBuilder sb = new StringBuilder(line.length() + 160);
+        sb.append('{')
+                .append("\"content\":\"").append(esc(line)).append("\",")
+                .append("\"text\":\"").append(esc(line)).append("\",")
+                .append("\"key\":\"").append(esc(alert.key())).append("\",")
+                .append("\"severity\":\"").append(alert.resolved() ? "RESOLVED" : alert.severity().name()).append("\",")
+                .append("\"title\":\"").append(esc(alert.title())).append("\",")
+                .append("\"detail\":\"").append(esc(alert.detail() == null ? "" : alert.detail())).append("\",")
+                .append("\"resolved\":").append(alert.resolved()).append(',')
+                .append("\"at\":\"").append(alert.at()).append('"');
+        if (ping) {
+            sb.append(",\"allowed_mentions\":{\"users\":[");
+            for (int i = 0; i < pingUserIds.size(); i++) {
+                if (i > 0) sb.append(',');
+                sb.append('"').append(esc(pingUserIds.get(i))).append('"');
+            }
+            sb.append("]}");
+        }
+        sb.append('}');
+        return sb.toString();
+    }
+
+    /** Package-visible so the tests can pin the paging rules without HTTP. */
+    static boolean shouldPing(Alert alert, List<String> pingUserIds) {
+        if (pingUserIds == null || pingUserIds.isEmpty()) return false;
+        if (alert.resolved()) return false;
+        if (alert.severity() == Alert.Severity.CRITICAL) return true;
+        String key = alert.key();
+        return "bm-gateway.unreachable".equals(key) || "bm-gateway.breaker-open".equals(key);
+    }
+
+    static List<String> parseUserIds(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        ArrayList<String> ids = new ArrayList<>();
+        for (String part : raw.split("[,\\s]+")) {
+            if (part.isEmpty()) continue;
+            boolean digits = true;
+            for (int i = 0; i < part.length(); i++) {
+                if (!Character.isDigit(part.charAt(i))) {
+                    digits = false;
+                    break;
+                }
+            }
+            if (digits) ids.add(part);
+        }
+        return List.copyOf(ids);
+    }
+
+    static String mentionPrefix(List<String> userIds) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < userIds.size(); i++) {
+            if (i > 0) sb.append(' ');
+            sb.append("<@").append(userIds.get(i)).append('>');
+        }
+        return sb.toString();
     }
 
     static String esc(String s) {
