@@ -517,7 +517,7 @@ const ServerDashboard = () => {
             title={
               bot
                 ? !canPower
-                  ? "Only the owner or an officer can start or stop this bot"
+                  ? "Only the owner or an admin can start or stop this bot"
                   : bot.running
                     ? "Stop this bot"
                     : "Start this bot"

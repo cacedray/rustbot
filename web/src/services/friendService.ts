@@ -44,8 +44,17 @@ export interface NotificationRow {
   createdAt: number;
 }
 
+// Shape-guarded: the panel spreads these straight into render, so a non-array
+// body (proxy error page, half-deployed backend) must degrade to "empty",
+// never crash the dashboard.
+const asArray = async <T,>(res: Response): Promise<T[]> => {
+  if (!res.ok) return [];
+  const data = await res.json().catch(() => null);
+  return Array.isArray(data) ? (data as T[]) : [];
+};
+
 export const getFriends = (token: TOKEN): Promise<FriendRow[]> =>
-  authedFetch("/friends", token).then((res) => (res.ok ? res.json() : []));
+  authedFetch("/friends", token).then((res) => asArray<FriendRow>(res));
 
 // Resolves the refusal text on failure so the panel can show why ("that
 // account has no Steam login linked yet", ...), null on success.
@@ -73,7 +82,7 @@ export const unfriend = (username: string, token: TOKEN): Promise<boolean> =>
   authedFetch(`/friends/${enc(username)}`, token, { method: "DELETE" }).then((res) => res.ok);
 
 export const getStandingList = (token: TOKEN): Promise<StandingRow[]> =>
-  authedFetch("/trust", token).then((res) => (res.ok ? res.json() : []));
+  authedFetch("/trust", token).then((res) => asArray<StandingRow>(res));
 
 // The per-row setting: none / trusted / officer, account-wide. This is how a
 // friend's command rights are changed without unfriending them.
@@ -87,12 +96,16 @@ export const setStanding = (
     body: JSON.stringify({ standing: standing ?? "none" }),
   }).then((res) => res.ok);
 
-export const getNotifications = (
+export const getNotifications = async (
   token: TOKEN,
-): Promise<{ unread: number; notifications: NotificationRow[] }> =>
-  authedFetch("/notifications", token).then((res) =>
-    res.ok ? res.json() : { unread: 0, notifications: [] },
-  );
+): Promise<{ unread: number; notifications: NotificationRow[] }> => {
+  const res = await authedFetch("/notifications", token);
+  const empty = { unread: 0, notifications: [] };
+  if (!res.ok) return empty;
+  const data = await res.json().catch(() => null);
+  if (!data || !Array.isArray(data.notifications)) return empty;
+  return { unread: Number(data.unread) || 0, notifications: data.notifications };
+};
 
 export const markNotificationsRead = (token: TOKEN): Promise<boolean> =>
   authedFetch("/notifications/read", token, { method: "POST" }).then((res) => res.ok);

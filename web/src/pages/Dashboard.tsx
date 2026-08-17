@@ -62,7 +62,9 @@ const Dashboard = () => {
   const atLimit = runningLimit !== null && runningCount >= runningLimit;
 
   return (
-    <div className='content'>
+    // content-friends: the left rail hosts the 360px friends panel, which the
+    // shared 200px rail reserve cannot fit (see App.css .content-friends).
+    <div className='content content-friends'>
       <AppHeader
         identName="Dashboard"
         // One flex child, not two: .hdr-ident-sub is a flex row with an 8px gap

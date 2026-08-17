@@ -3854,96 +3854,202 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   padding-top: 2px;
 }
 
-/* ========== Friends panel (dashboard left rail) ========== */
+/* ========== Friends panel (dashboard left rail, handoff option 1B) ========== */
+/* 360px rail panel, one bordered TILE per friend: avatar | dot + name over
+   the presence line | TRUST / ADMIN chips stacked right. Tiles (not rows)
+   because two adjacent online friends would otherwise fuse into one green
+   block. "Admin" is the display name of the officer standing tier - a
+   per-owner bot role, nothing to do with the site's admin authority. */
 .fr-panel {
-  width: 200px;
+  width: 360px;
   max-width: 100%;
 }
 
-.fr-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--border-soft);
+/* The dashboard's left rail hosts the 360px panel, which the shared 200px
+   reserve cannot fit - Dashboard.tsx tags its .content with this class (a
+   class, not :has(), so engines without :has degrade the same as everywhere
+   else). Asymmetric on purpose: only the LEFT side grows (374 = panel + rail
+   padding); the right still just clears "Log out". Fixed minimums, never
+   min-content - the top bar spans all three tracks and its min-content would
+   hijack a min-content side track (see the .content comment above). */
+.content.content-friends {
+  grid-template-columns:
+    minmax(374px, 1fr)
+    minmax(0, min(var(--content-track), calc(100% - 374px - var(--rail-reserve))))
+    minmax(var(--rail-reserve), 1fr);
 }
 
-.fr-row:last-of-type { border-bottom: none; }
+/* Head counter: how many friends are on a watched team right now. Same
+   anatomy as the status pill's dot, green only while somebody actually is. */
+.fr-on-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.fr-on-count.on { color: var(--ok); }
+
+.fr-on-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.fr-tiles {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+}
+
+/* avatar | name/where | chips. The avatar and the chip stack span both rows;
+   the where line indents past the presence dot (13px = 6px dot + 7px gap). */
+.fr-tile {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 3px;
+  padding: 7px 9px;
+  /* A step above the panel ground, below the inset - the tile has to read as
+     a tile even while offline. Deliberately not a token (the handoff picked
+     the in-between tone). */
+  background: #1c1b1a;
+  border: 1px solid var(--border-soft);
+}
+
+.fr-tile.on {
+  background: var(--bg-on);
+  border-color: var(--border-on);
+  box-shadow: inset 2px 0 0 var(--ok);
+}
 
 .fr-avatar {
   width: 20px;
   height: 20px;
-  flex: none;
-  margin-top: 1px;
-  /* Sharp corners like everything else; circles are for dots and markers. */
+  grid-row: span 2;
   border: 1px solid var(--border);
-  display: block;
+  background: var(--bg-inset);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
 }
 
-.fr-avatar-blank { background: var(--bg-inset); }
-
-.fr-body {
+.fr-name-row {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  flex: 1;
+  align-items: center;
+  gap: 7px;
   min-width: 0;
 }
 
+.fr-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--border-strong);
+}
+
+.fr-tile.on .fr-dot { background: var(--ok); }
+
 .fr-name {
-  font-size: var(--fs-base);
-  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.fr-row.on .fr-name { color: var(--text-primary); }
+.fr-tile.on .fr-name { color: var(--text-primary); }
 
-.fr-sub {
+/* Presence line: duration first (tabular, green while on), then the server.
+   Offline reads just "offline" - no sentence, per the handoff. */
+.fr-where {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding-left: 13px;
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: 11px;
   color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.fr-row.on .fr-sub { color: var(--ok); }
+.fr-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
 
-/* Standing chips: the role-chip idiom (dashed = fact, solid = held). */
-.fr-chips { display: flex; gap: 4px; }
+.fr-tile.on .fr-time { color: var(--ok); }
+
+.fr-server {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+/* The standing chips, stacked (TRUST over ADMIN): filled while held, dashed
+   while not - the role-chip idiom (solid = held, dashed = fact). */
+.fr-chips {
+  grid-row: span 2;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
 
 .fr-chip {
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.08em;
   font-family: var(--font-mono);
+  text-align: center;
   color: var(--text-muted);
   background: none;
   border: 1px dashed var(--border);
-  padding: 1px 5px;
+  padding: 2px 6px;
   cursor: pointer;
 }
 
 .fr-chip.on {
   color: var(--ok);
-  border: 1px solid var(--border-ok);
+  border: 1px solid var(--border-on);
   background: var(--bg-on);
 }
 
 .fr-chip:hover { color: var(--text-primary); }
 
+/* Unfriend: hover-revealed in the name row, same idiom as the bot table's
+   settings gear (the handoff's 1B tile drew no x - the capability stays). */
 .fr-x {
+  margin-left: auto;
   background: none;
   border: none;
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
-  padding: 2px 4px;
+  padding: 0 2px;
   flex: none;
+  opacity: 0;
+  transition: opacity 0.12s;
 }
+
+.fr-tile:hover .fr-x { opacity: 1; }
 
 .fr-x:hover { color: var(--danger-bright); }
 
@@ -3952,13 +4058,14 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   font-weight: 700;
   letter-spacing: 0.12em;
   color: var(--text-muted);
-  padding: 8px 10px 2px;
+  padding: 6px 2px 2px;
 }
 
 .fr-add {
   display: flex;
   gap: 6px;
-  padding: 8px 10px 10px;
+  padding: 9px 8px 10px;
+  border-top: 1px solid var(--border-soft);
 }
 
 .fr-add input {
@@ -3968,7 +4075,7 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   border: 1px solid var(--border);
   color: var(--text-primary);
   font-size: var(--fs-sm);
-  padding: 4px 7px;
+  padding: 5px 7px;
 }
 
 .fr-note {
@@ -3976,6 +4083,25 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   color: var(--text-secondary);
   padding: 0 10px 10px;
   margin: 0;
+}
+
+/* Narrow windows: shrink the panel before the content column suffers, and at
+   the stacking breakpoint give the single column back (the wider override
+   above would otherwise outrank the shared 720px rule - same selector war,
+   higher specificity). */
+@media (max-width: 1100px) {
+  .fr-panel { width: 300px; }
+  .content.content-friends {
+    grid-template-columns:
+      minmax(314px, 1fr)
+      minmax(0, min(var(--content-track), calc(100% - 314px - var(--rail-reserve))))
+      minmax(var(--rail-reserve), 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .content.content-friends { grid-template-columns: minmax(0, 1fr); }
+  .fr-panel { width: 100%; }
 }
 
 /* ========== Team-panel role controls (live view) ========== */

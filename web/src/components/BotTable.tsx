@@ -96,7 +96,7 @@ const BotTable: React.FC<BotTableProps> = ({ title, bots, loaded, toggleBot, bot
                                                 title={
                                                     bot.canPower
                                                         ? undefined
-                                                        : "Only the owner or an officer can start or stop this bot"
+                                                        : "Only the owner or an admin can start or stop this bot"
                                                 }
                                             >
                                                 <Switch

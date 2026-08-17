@@ -102,7 +102,7 @@ const TeamRoster: React.FC<TeamRosterProps> = ({
             : standing.role === "officer"
               ? { next: null, label: "revoke" }
               : standing.role === "member" && !standing.viaWipeAuth && !standing.viaBypass
-                ? { next: "officer", label: "officer" }
+                ? { next: "officer", label: "admin" }
                 : { next: "trusted", label: "trust" };
         // Wipe-auth applies to people with no standing: guests, or the
         // wipe-authed themselves (to revoke).
@@ -121,7 +121,12 @@ const TeamRoster: React.FC<TeamRosterProps> = ({
               {m.steamId === team.leaderSteamId && <span className="lv-tag leader"> LEADER</span>}
               {m.isAfk && <span className="lv-tag afk"> AFK</span>}
               {standing && standing.role !== "member" && (
-                <span className={`lv-tag role-${standing.role}`}> {standing.role.toUpperCase()}</span>
+                // "ADMIN" is the web's name for the officer tier (a per-owner
+                // bot role, not the site authority); the wire keeps "officer".
+                <span className={`lv-tag role-${standing.role}`}>
+                  {" "}
+                  {standing.role === "officer" ? "ADMIN" : standing.role.toUpperCase()}
+                </span>
               )}
               {standing && standing.role === "member" && (
                 <span className="lv-tag role-member">
@@ -138,7 +143,7 @@ const TeamRoster: React.FC<TeamRosterProps> = ({
                     className="lv-role-btn"
                     title={
                       cycle.next === "officer"
-                        ? "Make officer (can !auth teammates and start/stop, on every server you run)"
+                        ? "Make admin (can !auth teammates and start/stop, on every server you run)"
                         : cycle.next === "trusted"
                           ? "Trust (bot commands on every server you run, survives wipes)"
                           : "Drop from your standing list"

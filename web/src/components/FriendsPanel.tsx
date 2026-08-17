@@ -13,14 +13,21 @@ import { FRIENDS_CHANGED_EVENT } from "./NotificationBell";
 import ConfirmDialog from "./ConfirmDialog";
 import { fmtDuration } from "../utils/mapMath";
 
-// Friends panel for the dashboard's left rail: who is around (honest presence
-// — on the live team of a bot we watch, never "online in Rust"), plus the
-// quieter per-row standing setting (none / trusted / officer) that drives the
-// in-game command roles. Bare !trust'ed steamIds without an account share the
-// same fold below the friends.
+// Friends panel per the friends-panel design handoff, option 1B: stays in the
+// dashboard's left rail, widened to 360px, one bordered TILE per friend so two
+// online rows never fuse. Each tile: avatar | dot + name over the presence
+// line | the TRUST / ADMIN chips stacked on the right. Online tiles get the
+// green tint and a left edge; presence stays honest ("on the live team of a
+// bot we watch", never "online in Rust") - an offline friend just reads
+// "offline", no sentence.
 //
-// Standing chips follow the admin role-chip idiom: TRUST and OFFICER per row,
-// filled when held, click to flip. Clicking TRUST off drops both.
+// "Admin" is this feature's name for the officer standing tier - a per-owner
+// bot role (may !auth teammates, may start/stop the owner's bots). It has
+// NOTHING to do with the site's admin authority; the backend field and the
+// in-game commands still say officer.
+//
+// Bare !trust'ed steamIds without an account (or without a friendship) share
+// the fold below the friends, same tiles minus presence.
 
 const POLL_MS = 30_000;
 
@@ -81,11 +88,13 @@ const FriendsPanel: React.FC = () => {
     refresh();
   };
 
-  // Standing chips shared by both folds.
+  // The stacked standing chips (handoff: TRUST over ADMIN, filled when held,
+  // dashed when not). "admin" is the display name; the wire value stays
+  // "officer".
   const chips = (steamId: string | null, current: "trusted" | "officer" | null) => {
     if (!steamId) return null;
     const trusted = current === "trusted" || current === "officer";
-    const officer = current === "officer";
+    const admin = current === "officer";
     return (
       <span className="fr-chips">
         <button
@@ -102,21 +111,28 @@ const FriendsPanel: React.FC = () => {
         </button>
         <button
           type="button"
-          className={`fr-chip${officer ? " on" : ""}`}
+          className={`fr-chip${admin ? " on" : ""}`}
           title={
-            officer
-              ? "Officer: may !auth teammates and start/stop your bots. Click to drop to trusted."
-              : "Officer: may !auth teammates for the wipe and start/stop your bots."
+            admin
+              ? "Admin: may !auth teammates and start/stop your bots. Click to drop to trusted."
+              : "Admin: may !auth teammates for the wipe and start/stop your bots."
           }
-          onClick={() => flip(steamId, officer ? "trusted" : "officer")}
+          onClick={() => flip(steamId, admin ? "trusted" : "officer")}
         >
-          OFFICER
+          ADMIN
         </button>
       </span>
     );
   };
 
-  // Online friends first, then alphabetical.
+  const avatar = (url: string | null, name: string) =>
+    url ? (
+      <img className="fr-avatar" src={url} alt="" />
+    ) : (
+      <span className="fr-avatar">{name.slice(0, 1).toUpperCase()}</span>
+    );
+
+  // Online friends first, then alphabetical (the handoff's ordering).
   const sorted = [...friends].sort((a, b) =>
     !!b.presence === !!a.presence
       ? a.username.localeCompare(b.username)
@@ -124,8 +140,9 @@ const FriendsPanel: React.FC = () => {
         ? 1
         : -1,
   );
+  const onCount = friends.filter((f) => f.presence).length;
   // Bare standing ids: no account, or an account that is not a friend — the
-  // !trust'ed strangers. Friend rows already carry their own chips above.
+  // !trust'ed strangers. Friend tiles already carry their own chips above.
   const friendSteamIds = new Set(friends.map((f) => f.steamId).filter(Boolean));
   const bare = standing.filter((row) => !friendSteamIds.has(row.steamId));
 
@@ -133,62 +150,64 @@ const FriendsPanel: React.FC = () => {
     <section className="panel fr-panel">
       <div className="panel-head">
         <span className="panel-title">Friends</span>
-        <span className="panel-meta">
-          {friends.filter((f) => f.presence).length}/{friends.length} on
+        <span className={`fr-on-count${onCount ? " on" : ""}`}>
+          <span className="fr-on-dot" />
+          {onCount}/{friends.length}
         </span>
       </div>
 
-      {sorted.length === 0 && (
-        <p className="empty-note">No friends yet. Add someone by username below.</p>
-      )}
-      {sorted.map((f) => (
-        <div key={f.username} className={`fr-row${f.presence ? " on" : ""}`}>
-          {f.avatarUrl ? (
-            <img className="fr-avatar" src={f.avatarUrl} alt="" />
-          ) : (
-            <span className="fr-avatar fr-avatar-blank" />
-          )}
-          <span className="fr-body">
-            <span className="fr-name" title={f.steamId ?? undefined}>
-              {f.username}
-            </span>
-            <span className="fr-sub">
-              {f.presence
-                ? `${f.presence.serverName ?? "on a watched server"} · ${fmtDuration(
-                    Date.now() - f.presence.onlineSince,
-                  )}`
-                : "not on a watched server"}
+      <div className="fr-tiles">
+        {sorted.length === 0 && (
+          <p className="empty-note">No friends yet. Add someone by username below.</p>
+        )}
+        {sorted.map((f) => (
+          <div key={f.username} className={`fr-tile${f.presence ? " on" : ""}`}>
+            {avatar(f.avatarUrl, f.username)}
+            <span className="fr-name-row">
+              <span className="fr-dot" />
+              <span className="fr-name" title={f.steamId ?? undefined}>
+                {f.username}
+              </span>
+              <button
+                type="button"
+                className="fr-x"
+                aria-label={`unfriend ${f.username}`}
+                title="Unfriend (their standing stays until you change it)"
+                onClick={() => setConfirmUnfriend(f.username)}
+              >
+                ×
+              </button>
             </span>
             {chips(f.steamId, f.standing)}
-          </span>
-          <button
-            type="button"
-            className="fr-x"
-            aria-label={`unfriend ${f.username}`}
-            title="Unfriend (their standing stays until you change it)"
-            onClick={() => setConfirmUnfriend(f.username)}
-          >
-            ×
-          </button>
-        </div>
-      ))}
+            <span className="fr-where">
+              <span className="fr-time">
+                {f.presence ? fmtDuration(Date.now() - f.presence.onlineSince) : "offline"}
+              </span>
+              {f.presence && (
+                <span className="fr-server">{f.presence.serverName ?? "watched server"}</span>
+              )}
+            </span>
+          </div>
+        ))}
 
-      {bare.length > 0 && (
-        <>
-          <div className="fr-divider">TRUSTED IDS</div>
-          {bare.map((row) => (
-            <div key={row.steamId} className="fr-row">
-              <span className="fr-avatar fr-avatar-blank" />
-              <span className="fr-body">
-                <span className="fr-name" title={row.steamId}>
-                  {row.name || row.username || row.steamId}
+        {bare.length > 0 && (
+          <>
+            <div className="fr-divider">TRUSTED IDS</div>
+            {bare.map((row) => (
+              <div key={row.steamId} className="fr-tile">
+                {avatar(null, row.name || row.username || "?")}
+                <span className="fr-name-row">
+                  <span className="fr-name" title={row.steamId}>
+                    {row.name || row.username || row.steamId}
+                  </span>
                 </span>
                 {chips(row.steamId, row.standing)}
-              </span>
-            </div>
-          ))}
-        </>
-      )}
+                <span className="fr-where" />
+              </div>
+            ))}
+          </>
+        )}
+      </div>
 
       <form
         className="fr-add"
@@ -215,7 +234,7 @@ const FriendsPanel: React.FC = () => {
       {confirmUnfriend && (
         <ConfirmDialog
           title="Unfriend?"
-          detail={`${confirmUnfriend} — they lose the shared dashboards, but any trust you granted stays until you change it here.`}
+          detail={`${confirmUnfriend} loses the shared dashboards, but any trust you granted stays until you change it here.`}
           confirmLabel="Unfriend"
           busy={busy}
           onConfirm={doUnfriend}
