@@ -28,11 +28,12 @@ function addDiscordRoute(botManager) {
 
 	// A "!command" typed in a bound channel. Fire-and-forget by design: the
 	// answer arrives in team chat and mirrors back to Discord on its own path,
-	// so there is nothing to return and nothing to wait for.
+	// so there is nothing to return and nothing to wait for. `discordId` is the
+	// author's Discord user id, checked by the grant commands only.
 	router.post("/command", (req, res) => {
-		const { channelId, command, sender } = req.body || {};
+		const { channelId, command, sender, discordId } = req.body || {};
 		if (!channelId || !command) return res.status(400).json({ error: "channelId and command required" });
-		botManager.handleDiscordCommand(channelId, command, sender);
+		botManager.handleDiscordCommand(channelId, command, sender, discordId);
 		res.json({ ok: true });
 	});
 

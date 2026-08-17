@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import UserSettings from "./UserSettings";
+import NotificationBell from "./NotificationBell";
 import DiscordMark from "./DiscordMark";
 import { useAuth } from "../context/AuthContext";
 import { useBots } from "../context/BotsContext";
@@ -156,6 +157,9 @@ const AppHeader: React.FC<AppHeaderProps> = ({
                         <span className="hdr-user-name">{user}</span>
                     </div>
                 )}
+                {/* Friend requests/accepts — every logged-in page keeps the
+                    bell, next to the gear it visually pairs with. */}
+                <NotificationBell />
                 <UserSettings />
             </header>
             <div className="hdr-rail left">{actions}</div>

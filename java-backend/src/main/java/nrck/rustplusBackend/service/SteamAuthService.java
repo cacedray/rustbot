@@ -45,6 +45,8 @@ public class SteamAuthService {
             Pattern.compile("^https?://steamcommunity\\.com/openid/id/(\\d{17})$");
     private static final Pattern PERSONA_XML =
             Pattern.compile("<steamID><!\\[CDATA\\[(.*?)]]></steamID>", Pattern.DOTALL);
+    private static final Pattern AVATAR_XML =
+            Pattern.compile("<avatarMedium><!\\[CDATA\\[(.*?)]]></avatarMedium>", Pattern.DOTALL);
 
     /**
      * How long an assertion's {@code response_nonce} is honoured. The nonce
@@ -298,12 +300,26 @@ public class SteamAuthService {
         return true;
     }
 
+    /** Persona name + avatar URL out of one profile-XML fetch. Fields null on miss. */
+    public record SteamProfile(String persona, String avatar) {
+        public static final SteamProfile EMPTY = new SteamProfile(null, null);
+    }
+
     /**
      * Current persona name from the public profile XML (keyless, works for
      * private profiles too — the persona itself is always public). Null on any
      * failure; callers treat the name as decoration, never as identity.
      */
     public String fetchPersonaName(String steamId) {
+        return fetchProfile(steamId).persona();
+    }
+
+    /**
+     * Persona + avatar in ONE fetch (the avatar feeds the friends panel; both
+     * ride the same XML document, so a second HTTP request would be waste).
+     * Never throws; the empty profile on any failure.
+     */
+    public SteamProfile fetchProfile(String steamId) {
         try {
             HttpRequest request = HttpRequest
                     .newBuilder(URI.create("https://steamcommunity.com/profiles/" + steamId + "?xml=1"))
@@ -311,12 +327,15 @@ public class SteamAuthService {
                     .GET()
                     .build();
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) return null;
-            Matcher m = PERSONA_XML.matcher(response.body());
-            return m.find() ? m.group(1).trim() : null;
+            if (response.statusCode() != 200) return SteamProfile.EMPTY;
+            Matcher persona = PERSONA_XML.matcher(response.body());
+            Matcher avatar = AVATAR_XML.matcher(response.body());
+            return new SteamProfile(
+                    persona.find() ? persona.group(1).trim() : null,
+                    avatar.find() ? avatar.group(1).trim() : null);
         } catch (Exception ex) {
-            log.info("persona fetch failed for {}: {}", steamId, ex.getMessage());
-            return null;
+            log.info("profile fetch failed for {}: {}", steamId, ex.getMessage());
+            return SteamProfile.EMPTY;
         }
     }
 

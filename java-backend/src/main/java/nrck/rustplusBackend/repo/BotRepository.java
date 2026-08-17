@@ -35,4 +35,9 @@ public interface BotRepository extends MongoRepository<RustPlusBot, String> {
     // documents that need healing. addDiscordChannel clears the extras.
     List<RustPlusBot> findByDiscordChannelId(String discordChannelId);
 
+    // Friend-share dashboard ACL: "which of my FRIENDS' bots currently have me
+    // on their team" — one query for the whole bot-list build, covered by the
+    // teamSteamIds index. ownerIds are the user's accepted friends.
+    List<RustPlusBot> findByOwnerIdInAndTeamSteamIdsContaining(java.util.Collection<String> ownerIds, String steamId);
+
 }

@@ -49,6 +49,24 @@ public class User {
     // non-sparse index on a mostly-null field is mostly wasted.
     @Indexed(sparse = true)
     public String discordId;
+    // Steam avatar URL (avatarMedium out of the same keyless profile XML the
+    // persona comes from), refreshed on every Steam login. Display only — the
+    // friends panel renders it.
+    public String steamAvatar;
+
+    // --- Command-authority standing list (friends & roles) ---
+    // Steam ids this user TRUSTS, account-wide and cross-wipe: Member in the
+    // team chat of EVERY bot this user owns, and input rights on dashboards
+    // shared through the friend/team mechanism. Friends land here on accept;
+    // in-game !trust adds ids that may have no account at all.
+    public List<String> trustedSteamIds;
+    // The officer flag on the same standing list: may !auth teammates for the
+    // wipe and start/stop this user's bots from a shared dashboard. An officer
+    // id is always also trusted (grants imply it, !untrust drops both).
+    public List<String> officerSteamIds;
+    // Last-known in-game name per standing-list id, captured at grant time so
+    // the dashboard can say who a bare steamId is. Display only, best-effort.
+    public java.util.HashMap<String, String> standingNames;
 
     // Bumped to invalidate every token already issued for this account. A JWT
     // carries the version it was minted at, so a mismatch is rejected on the next

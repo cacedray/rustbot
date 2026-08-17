@@ -54,7 +54,10 @@ class DashboardStreamServiceTest {
                 new SessionService(userRepository, mock(ApplicationEventPublisher.class),
                         mock(org.springframework.data.mongodb.core.MongoTemplate.class)),
                 restTemplate,
-                new BackendConfig.BotConfig("http://node:2266", "ws://node:7090/ws", "test-control-key"));
+                new BackendConfig.BotConfig("http://node:2266", "ws://node:7090/ws", "test-control-key"),
+                // Real policy over the mocked repos — the access rule is part of
+                // what these tests exercise. No friendships stubbed = none exist.
+                new BotAccessPolicy(userRepository, mock(nrck.rustplusBackend.repo.FriendshipRepository.class)));
     }
 
     private User user(String id, String... authorities) {

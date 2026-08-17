@@ -49,6 +49,7 @@ public class DashboardStreamService {
     private final SessionService sessionService;
     private final RestTemplate restTemplate;
     private final BackendConfig.BotConfig botConfig;
+    private final BotAccessPolicy accessPolicy;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final Map<String, Set<WebSocketSession>> subscribersByBot = new ConcurrentHashMap<>();
@@ -61,13 +62,15 @@ public class DashboardStreamService {
 
     public DashboardStreamService(BotRepository botRepository, UserRepository userRepository,
                                   ChatLogService chatLogService, SessionService sessionService,
-                                  RestTemplate restTemplate, BackendConfig.BotConfig botConfig) {
+                                  RestTemplate restTemplate, BackendConfig.BotConfig botConfig,
+                                  BotAccessPolicy accessPolicy) {
         this.botRepository = botRepository;
         this.userRepository = userRepository;
         this.chatLogService = chatLogService;
         this.sessionService = sessionService;
         this.restTemplate = restTemplate;
         this.botConfig = botConfig;
+        this.accessPolicy = accessPolicy;
     }
 
     public void subscribe(WebSocketSession session, String username, String botId) {
@@ -100,12 +103,14 @@ public class DashboardStreamService {
         stopPollingIfIdle();
     }
 
-    // Admin authority, or owner/allowedUsers on the bot doc — the WS path only
-    // carries a username (handshake attribute), not an Authentication.
+    // The role ACL's canView (owner / whitelist / admin / friend-on-team, see
+    // BotAccessPolicy) — the WS path only carries a username (handshake
+    // attribute), not an Authentication. The policy component is what lets
+    // this stay independent of RustPlusService (the bean-cycle note above).
     boolean hasDashboardAccess(String username, String botId) {
         return userRepository.findByUsername(username).map(user ->
-                isAdmin(user) || botRepository.findById(botId)
-                        .map(bot -> bot.hasAccess(user.getId()))
+                botRepository.findById(botId)
+                        .map(bot -> accessPolicy.canView(bot, user))
                         .orElse(false))
                 .orElse(false);
     }
@@ -130,9 +135,24 @@ public class DashboardStreamService {
         return version instanceof Integer v ? v : null;
     }
 
-    private boolean isAdmin(User user) {
-        return user.getGrantedAuthorities() != null && user.getGrantedAuthorities().stream()
-                .anyMatch(a -> "admin".equals(a.getAuthority()));
+    /**
+     * A bot's team membership changed (node roster push): re-check that bot's
+     * subscribers NOW instead of on the ~30s sweep, so a friend who just left
+     * the team loses the live view with the team, not half a minute later.
+     * Off the event thread — the checks are repository reads.
+     */
+    @org.springframework.context.event.EventListener
+    public void onRosterChanged(nrck.rustplusBackend.model.BotRosterChangedEvent event) {
+        Set<WebSocketSession> subs = subscribersByBot.get(event.getBotId());
+        if (subs == null || subs.isEmpty()) return;
+        poller.execute(() -> {
+            subs.removeIf(session -> {
+                String username = (String) session.getAttributes()
+                        .get(JwtHandshakeInterceptor.USER_ATTRIBUTE);
+                return username == null || !mayStream(session, username, event.getBotId());
+            });
+            subscribersByBot.entrySet().removeIf(e -> e.getValue().isEmpty());
+        });
     }
 
     private synchronized void ensurePolling() {

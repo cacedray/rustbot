@@ -91,10 +91,17 @@ const BotTable: React.FC<BotTableProps> = ({ title, bots, loaded, toggleBot, bot
                                             </span>
                                         </td>
                                         <td className="bt-toggle">
-                                            <div className="bt-toggle-wrap">
+                                            <div
+                                                className="bt-toggle-wrap"
+                                                title={
+                                                    bot.canPower
+                                                        ? undefined
+                                                        : "Only the owner or an officer can start or stop this bot"
+                                                }
+                                            >
                                                 <Switch
                                                     isOn={isOn}
-                                                    disabled={!botSystemOn}
+                                                    disabled={!botSystemOn || !bot.canPower}
                                                     onToggle={() => toggleBot(bot, token)}
                                                 />
                                             </div>

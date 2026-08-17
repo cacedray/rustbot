@@ -66,6 +66,45 @@ public class RustPlusBot {
     // (throttled like the clock above). NOT @JsonIgnore: rides the
     // /bots/start payload so the stamps survive node-bot redeploys.
     HashMap<String, Long> teamLastOnline;
+    // Per-wipe command authority (friends & roles): steamIds !auth'ed as
+    // Member on THIS bot until the map wipes, and the !bypassauth switch that
+    // turns the Guest/Member chat gate off for the wipe. Both cleared by
+    // clearDevices() — the wipe pass. NOT @JsonIgnore: both ride the
+    // /bots/start payload like teamTimesEnabled.
+    List<String> wipeAuthSteamIds;
+    boolean authBypassed;
+    // Live team roster (steamIds) as of the node-bot's last push — the
+    // friend-share dashboard ACL reads it (an accepted friend of the owner may
+    // view this bot's dashboard only while on its team). Deliberately FROZEN
+    // while the bot is stopped: clearing it on stop would strip the officers
+    // who could restart it. @JsonIgnore — the node rebuilds it from its own
+    // team poll. Indexed for "which bots have this steamId on team".
+    @JsonIgnore
+    @Indexed
+    List<String> teamSteamIds;
+
+    // --- start-payload enrichment (NEVER persisted) ---
+    // The owner's standing lists and linked ids, copied on right before the
+    // document is POSTed to node-bot's /bots/start (RustPlusService.postStart).
+    // Spring Data's @Transient keeps them out of Mongo; Jackson still
+    // serializes them onto the payload. READ_ONLY so a POST /bots/new body
+    // cannot smuggle values in — they are backend-derived, like
+    // discordChannelId above.
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @org.springframework.data.annotation.Transient
+    List<String> trustedSteamIds;
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @org.springframework.data.annotation.Transient
+    List<String> officerSteamIds;
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @org.springframework.data.annotation.Transient
+    List<String> officerDiscordIds;
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @org.springframework.data.annotation.Transient
+    String ownerSteamId;
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @org.springframework.data.annotation.Transient
+    String ownerDiscordId;
 
     // findByAllowedUsersContaining ran as a full collection scan on every
     // dashboard load, every login, every status fan-out and every FCM route —
@@ -153,11 +192,16 @@ public class RustPlusBot {
     }
 
     // Wipe cleanup: drop every paired device — and every group with them (all
-    // member ids are dead after a wipe). Returns how many devices were removed.
+    // member ids are dead after a wipe), plus the per-wipe command authority
+    // (!auth grants and the !bypassauth switch die with the map; the owner's
+    // standing lists live on the user document and survive). Returns how many
+    // devices were removed.
     public int clearDevices() {
         int count = devices == null ? 0 : devices.size();
         devices = new HashMap<>();
         deviceGroups = new HashMap<>();
+        wipeAuthSteamIds = new ArrayList<>();
+        authBypassed = false;
         return count;
     }
 

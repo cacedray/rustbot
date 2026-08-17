@@ -3796,3 +3796,222 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
 @media (max-width: 720px) {
   .console-ts { display: none; }
 }
+
+/* ========== Notification bell (friends & roles) ========== */
+/* Same anatomy as the admin alerts dropdown: relative wrap, absolute badge
+   (an inline badge would resize the button and shift the bar), pop under it.
+   Right-aligned because the bell sits at the bar's right end. */
+.hdr-bell { position: relative; display: flex; }
+
+.hdr-bell .settings-gear { position: relative; }
+
+/* The gear's rule fills its silhouette icon; the bell is a stroke icon. */
+.hdr-bell svg { fill: none; }
+
+.hdr-bell-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 320px;
+  max-width: 82vw;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-modal);
+  z-index: 60;
+  padding-bottom: 4px;
+}
+
+.hdr-bell-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.hdr-bell-row:last-child { border-bottom: none; }
+
+.hdr-bell-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.hdr-bell-text {
+  font-size: var(--fs-base);
+  color: var(--text-primary);
+}
+
+.hdr-bell-acts { display: flex; gap: 6px; }
+
+.hdr-bell-time {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  flex: none;
+  padding-top: 2px;
+}
+
+/* ========== Friends panel (dashboard left rail) ========== */
+.fr-panel {
+  width: 200px;
+  max-width: 100%;
+}
+
+.fr-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.fr-row:last-of-type { border-bottom: none; }
+
+.fr-avatar {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-top: 1px;
+  /* Sharp corners like everything else; circles are for dots and markers. */
+  border: 1px solid var(--border);
+  display: block;
+}
+
+.fr-avatar-blank { background: var(--bg-inset); }
+
+.fr-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.fr-name {
+  font-size: var(--fs-base);
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fr-row.on .fr-name { color: var(--text-primary); }
+
+.fr-sub {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fr-row.on .fr-sub { color: var(--ok); }
+
+/* Standing chips: the role-chip idiom (dashed = fact, solid = held). */
+.fr-chips { display: flex; gap: 4px; }
+
+.fr-chip {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  background: none;
+  border: 1px dashed var(--border);
+  padding: 1px 5px;
+  cursor: pointer;
+}
+
+.fr-chip.on {
+  color: var(--ok);
+  border: 1px solid var(--border-ok);
+  background: var(--bg-on);
+}
+
+.fr-chip:hover { color: var(--text-primary); }
+
+.fr-x {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+  flex: none;
+}
+
+.fr-x:hover { color: var(--danger-bright); }
+
+.fr-divider {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  padding: 8px 10px 2px;
+}
+
+.fr-add {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px 10px;
+}
+
+.fr-add input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-control);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  padding: 4px 7px;
+}
+
+.fr-note {
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  padding: 0 10px 10px;
+  margin: 0;
+}
+
+/* ========== Team-panel role controls (live view) ========== */
+/* Hover-revealed like the bot table's settings gear: the roster stays a
+   roster until the pointer says otherwise. */
+.lv-role-acts {
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.lv-team-row:hover .lv-role-acts { opacity: 1; }
+
+.lv-role-btn {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  background: var(--bg-control);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  cursor: pointer;
+}
+
+.lv-role-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-control-hover);
+}
+
+/* Role tags reuse .lv-tag's frame; only the colours are role-specific. */
+.lv-tag.role-owner, .lv-tag.role-officer { color: var(--warn); }
+.lv-tag.role-member { color: var(--text-muted); }
+.lv-tag.role-guest { color: var(--text-muted); opacity: 0.7; }
+
+.lv-tt-x:disabled { opacity: 0.4; cursor: default; }
+.lv-tt-x:disabled:hover { color: var(--text-muted); }

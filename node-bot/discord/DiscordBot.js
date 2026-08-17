@@ -75,6 +75,10 @@ class DiscordBot {
 				interaction.channelId,
 				command,
 				interaction.user.username,
+				// The author's Discord id: ordinary commands ignore it, the grant
+				// commands (!trust, !auth, ...) check it against the owner's /
+				// officers' linked accounts.
+				interaction.user.id,
 			);
 
 			interaction
@@ -127,12 +131,14 @@ class DiscordBot {
 			// person who typed it.
 			if (DiscordBot.BRIDGE_ONLY.has(verb)) return;
 
-			// In-game commands (!pop, !heli, !track, !toggle, ...) run against the
+			// In-game commands (!pop, !track, !toggle, ...) run against the
 			// bot bound to this channel; no-ops if the channel isn't bound.
 			this.botManager.handleDiscordCommand(
 				message.channelId,
 				message.content,
 				message.author.username,
+				// See the interaction path: the id feeds the grant-command gate.
+				message.author.id,
 			);
 		});
 	}

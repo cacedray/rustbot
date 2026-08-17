@@ -56,7 +56,10 @@ class DiscordChannelBindingTest {
                 mock(CacheService.class),
                 mock(ChatLogRepository.class),
                 mock(RestoreExecutor.class),
-                mongoTemplate);
+                mongoTemplate,
+                mock(BotAccessPolicy.class),
+                mock(PresenceService.class),
+                mock(org.springframework.context.ApplicationEventPublisher.class));
     }
 
     private static Authentication auth(String username, String userId, String... authorities) {

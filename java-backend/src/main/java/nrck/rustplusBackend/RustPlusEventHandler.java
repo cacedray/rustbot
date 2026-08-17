@@ -145,6 +145,14 @@ public class RustPlusEventHandler extends TextWebSocketHandler {
         sendToUser(user, toJson(bots));
     }
 
+    /**
+     * A typed envelope ({@code {"type": ...}}) to every open session of one
+     * user — notifications ride this next to the dashboard frames.
+     */
+    public void sendEnvelopeToUser(String user, Object payload) {
+        sendToUser(user, toJson(payload));
+    }
+
     public List<String> getAllConnectedUsers() {
         return new ArrayList<>(sessions.keySet());
     }

@@ -89,8 +89,8 @@ class RemoteBotManager {
 		return this.call("POST", "/discord/bind", { botId, channelId }).then((r) => !!(r && r.ok));
 	}
 
-	handleDiscordCommand(channelId, command, sender) {
-		return this.call("POST", "/discord/command", { channelId, command, sender });
+	handleDiscordCommand(channelId, command, sender, discordId) {
+		return this.call("POST", "/discord/command", { channelId, command, sender, discordId });
 	}
 
 	relayDiscordChat(channelId, discordUser, text) {

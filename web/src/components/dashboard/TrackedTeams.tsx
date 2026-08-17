@@ -35,6 +35,9 @@ interface TrackedTeamsProps {
   groups: DashboardGroup[];
   players: DashboardTrackedPlayer[];
   now: number;
+  // Viewer lacks input rights (role ACL) or the bot is unreachable — the
+  // delete/untrack buttons disable rather than hide (read-only, not broken).
+  disabled?: boolean;
 }
 
 type RemoveTarget = { kind: "group" | "player"; id: string; label: string };
@@ -54,7 +57,7 @@ const byOnlineThenName = (a: DashboardTrackedPlayer, b: DashboardTrackedPlayer) 
 const removedKey = (t: { kind: string; id: string }) =>
   t.kind === "group" ? `g:${t.id}` : `p:${t.id}`;
 
-const TrackedTeams: React.FC<TrackedTeamsProps> = ({ botId, token, groups, players, now }) => {
+const TrackedTeams: React.FC<TrackedTeamsProps> = ({ botId, token, groups, players, now, disabled }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [onlyOnline, setOnlyOnline] = useState(false);
   const [confirm, setConfirm] = useState<RemoveTarget | null>(null);
@@ -168,6 +171,7 @@ const TrackedTeams: React.FC<TrackedTeamsProps> = ({ botId, token, groups, playe
                     className="lv-tt-x"
                     aria-label={`delete group ${g.name}`}
                     title="delete group"
+                    disabled={disabled}
                     onClick={() => setConfirm({ kind: "group", id: g.name, label: g.name })}
                   >
                     ×
@@ -217,6 +221,7 @@ const TrackedTeams: React.FC<TrackedTeamsProps> = ({ botId, token, groups, playe
                       className="lv-tt-x"
                       aria-label={`stop tracking ${p.name}`}
                       title="stop tracking"
+                      disabled={disabled}
                       onClick={() => setConfirm({ kind: "player", id: p.bmId, label: p.name })}
                     >
                       ×

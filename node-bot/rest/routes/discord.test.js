@@ -55,16 +55,24 @@ test("botByChannel answers null for an unbound channel", async () => {
 	server.close();
 });
 
-test("a command reaches the manager with its channel, text and sender", async () => {
+test("a command reaches the manager with channel, text, sender and author id", async () => {
 	const seen = [];
 	const { server, port } = await serve(
 		stub({ handleDiscordCommand: (...a) => seen.push(a) }),
 	);
 	const r = await call(port, "/discord/command", {
-		body: { channelId: "c1", command: "!pop", sender: "nils" },
+		body: { channelId: "c1", command: "!pop", sender: "nils", discordId: "111" },
 	});
 	assert.strictEqual(r.status, 200);
-	assert.deepStrictEqual(seen, [["c1", "!pop", "nils"]]);
+	// The author's Discord id rides along for the grant commands (!trust,
+	// !auth, ...); ordinary commands ignore it. An older bridge that omits it
+	// still dispatches — the id just arrives undefined.
+	assert.deepStrictEqual(seen, [["c1", "!pop", "nils", "111"]]);
+	const withoutId = await call(port, "/discord/command", {
+		body: { channelId: "c1", command: "!pop", sender: "nils" },
+	});
+	assert.strictEqual(withoutId.status, 200);
+	assert.deepStrictEqual(seen[1], ["c1", "!pop", "nils", undefined]);
 	server.close();
 });
 

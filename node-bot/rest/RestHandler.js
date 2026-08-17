@@ -400,6 +400,57 @@ class RestHandler {
 		);
 	}
 
+	// Current team roster + online flags ([{steamId, name, online}]) — the
+	// backend derives bot.teamSteamIds (friend-share dashboard ACL) and the
+	// friends panel's ephemeral presence. Full-set replace, written on change.
+	saveTeamRoster(botId, roster) {
+		return this.tryBool(
+			"POST",
+			"/bots/setTeamRoster?botId=" + botId,
+			{ members: roster || [] },
+			"saveTeamRoster",
+		);
+	}
+
+	// A standing-list delta from an in-game grant command. The backend applies
+	// it to the bot OWNER's user doc (trust/untrust/officer/unofficer) and
+	// re-pushes auth state to every running bot of that owner. `name` fills
+	// the owner's standingNames map so the dashboard can say who an id is.
+	pushStandingChange(botId, op, steamId, name) {
+		return this.tryBool(
+			"POST",
+			"/bots/standing?botId=" +
+				botId +
+				"&op=" +
+				encodeURIComponent(op) +
+				"&steamId=" +
+				encodeURIComponent(steamId) +
+				(name ? "&name=" + encodeURIComponent(name) : ""),
+			undefined,
+			"pushStandingChange",
+		);
+	}
+
+	// This bot's per-wipe auth list — full-set replace like teamLastOnline;
+	// cleared by the backend's clearDevices pass on wipe.
+	saveWipeAuth(botId, steamIds) {
+		return this.tryBool(
+			"POST",
+			"/bots/setWipeAuth?botId=" + botId,
+			steamIds || [],
+			"saveWipeAuth",
+		);
+	}
+
+	saveAuthBypassed(botId, enabled) {
+		return this.tryBool(
+			"POST",
+			"/bots/setAuthBypassed?botId=" + botId + "&enabled=" + !!enabled,
+			undefined,
+			"saveAuthBypassed",
+		);
+	}
+
 	// One line of the bot's chat transcript for the admin panel
 	// ({kind, sender, steamId, message}). Strictly best-effort: a down backend
 	// only warn-logs, the chat flow itself must never notice.
