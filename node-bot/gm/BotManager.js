@@ -234,7 +234,8 @@ class BotManager {
 	// `origin` says WHY this start happened — "ui" (dashboard/admin button), "fcm"
 	// (a server pairing arrived), "restore" (backend re-pushing running bots after a
 	// reconnect) or "unknown" from an older caller. It exists because every start
-	// looks identical from outside: one "Rustbot started!" line in team chat, and no
+	// looks identical from outside: the cold-start team-chat lines (started +
+	// the temporary auth note), and no
 	// way to tell a user pressing Start from a pairing landing. Working out which of
 	// the two happened on 2026-07-22 took a full forensic pass over Mongo and still
 	// ended ambiguous.

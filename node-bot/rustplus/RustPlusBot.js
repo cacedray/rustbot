@@ -43,6 +43,7 @@ const { createTranslateClient } = require("./translateClient.js");
 const { normalizeTargetLang, isAsciiSafeLang } = require("./translateLangs.js");
 const { findDeviceByName } = require("./deviceAdd.js");
 const { PAIRING_FRESH_MS } = require("./deviceCommands.js");
+const { startupChatLines } = require("./startupChat.js");
 const { makeLog } = require("../util/log.js");
 const { clearInterval } = require("timers");
 
@@ -492,7 +493,9 @@ class RustPlusBot {
 			// meant the game server's nightly restart read in team chat exactly like the
 			// bot had crashed and come back — it hadn't; the SERVER had. The reconnect is
 			// in the log above, where that belongs.
-			if (first) this.sendTeamMessage("Rustbot started!");
+			if (first) {
+				for (const line of startupChatLines()) this.sendTeamMessage(line);
+			}
 		});
 
 		try {
