@@ -115,6 +115,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
                     "Around 30 in-game commands in team chat, from upkeep to smart switches.",
                     "Four bots running at the same time on one account. Pair as many servers as you like and choose which are on.",
                     "The live dashboard: map, teammates, tracked players, switches, chat.",
+                    "Friends and a trust list, so not everyone in team chat can run every command.",
                     "The Discord bridge: team chat mirrored into a channel, commands usable from there.",
                     "Raid alarms through the Rust+ companion push, and upkeep warnings in chat.",
                 ],
@@ -167,6 +168,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
                     ["Smart devices", "Switches flipped from chat or from the dashboard, one at a time or as a group."],
                     ["Live map", "Teammates on the real server map with their grid positions, in a browser tab."],
                     ["Team notices", "Deaths with the grid, and teammates going online or offline."],
+                    ["Friends and trust", "Team chat commands other than pop, time, wipe and help need the owner's trust."],
                     ["Discord bridge", "Team chat mirrored into a channel, and commands usable from there."],
                 ],
             },
@@ -348,6 +350,85 @@ export const PUBLIC_PAGES: PublicPage[] = [
     },
 
     {
+        slug: "rust-team-friends",
+        navLabel: "Friends and trust",
+        title: "Rust team friends and command trust | Rustbot",
+        description:
+            "Team chat commands like tracking and switches need the owner's trust. Add a teammate with !trust or !admin, or as a friend on the dashboard.",
+        h1: "Trust decides who can run the bot",
+        intro: "Pop, time, wipe and help stay open. Everything else needs the owner to say so.",
+        kind: "blocks",
+        blocks: [
+            {
+                kind: "p",
+                text:
+                    "A stranger who joins the team for a raid can still type !pop. They cannot !track the neighbours or flip a smart switch. The owner grants that: permanently with !trust or !admin, for this wipe with !auth, or by accepting a friend on the dashboard.",
+            },
+            {
+                kind: "chat",
+                rows: [
+                    {
+                        who: "rando",
+                        said: "!t lights",
+                        reply: "That command needs trust. Ask the owner or an admin.",
+                    },
+                    {
+                        who: "nils",
+                        said: "!trust rando",
+                        reply: "Trusted rando. They can use bot commands on every server you run.",
+                    },
+                ],
+            },
+            { kind: "h", text: "What each grant does" },
+            {
+                kind: "table",
+                head: ["Grant", "What it does"],
+                rows: [
+                    ["!trust", "Commands on every server you run. Survives wipes. Owner only."],
+                    [
+                        "!admin",
+                        "Trust, plus they can !auth teammates and start or stop bots the dashboard already shows them. Owner only.",
+                    ],
+                    ["!auth", "Commands until this map wipes, on this bot only. Owner or admin."],
+                    [
+                        "Friend",
+                        "Both accounts land on each other's trusted lists. The dashboard is shared only while they are on that bot's live team.",
+                    ],
+                ],
+            },
+            {
+                kind: "p",
+                text:
+                    "In chat, !trust, !admin and !auth match a name currently in the team. Friends are added by Rustbot username on the dashboard, even if they are not in the group yet.",
+            },
+            { kind: "h", text: "Friends" },
+            {
+                kind: "p",
+                text:
+                    "Send a request from the dashboard by their Rustbot username. On accept, each of you is trusted on the other's bots: commands in team chat, on every server that person runs, surviving wipes. A friend's live map and the rest of that bot's dashboard appear only while they are on its team. Friendship alone does not open a server you are not playing on.",
+            },
+            {
+                kind: "p",
+                text:
+                    "Unfriending ends the dashboard share. Trust stays until you drop it with !untrust or the standing chips on the friends panel.",
+            },
+            { kind: "h", text: "Discord is a different gate" },
+            {
+                kind: "p",
+                text:
+                    "Ordinary commands from a bound Discord channel follow who can post there, not the standing list. Grant commands still check that the Discord account is linked to the owner or an admin.",
+            },
+            { kind: "h", text: "Turning the gate off" },
+            {
+                kind: "p",
+                text:
+                    "!bypassauth lets everyone in team chat use commands until wipe. !unbypassauth puts the gate back. !trust and !admin stay with the owner either way.",
+            },
+            { kind: "note", text: ACCESS_NOTE },
+        ],
+    },
+
+    {
         slug: "rust-plus-bot-commands",
         navLabel: "Commands",
         title: "Rust+ bot commands: the full list | Rustbot",
@@ -383,6 +464,11 @@ export const PUBLIC_PAGES: PublicPage[] = [
                 text:
                     "The bot also sees your team: names, Steam ids, map positions, and team chat. That is how the dashboard, the command log, and a bound Discord channel work. If you track a player we store their BattleMetrics id and the name you used. Those people did not sign up. That data sits on your bot, is not sold, and is deleted with the bot or the account.",
             },
+            {
+                kind: "p",
+                text:
+                    "If you add a friend we store the friendship and any pending request, keyed to both accounts. Whether a friend is currently on a live team is not stored; the panel computes it while it is open.",
+            },
             { kind: "h", text: "Where it lives" },
             {
                 kind: "p",
@@ -402,7 +488,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
             {
                 kind: "ul",
                 items: [
-                    "Account, bots, and devices until you delete them.",
+                    "Account, bots, devices, and friendships until you delete them.",
                     "The dashboard command log until the start of the next calendar month (UTC). The panel itself only shows the last 30 lines. Discord keeps its own history if you mirror there.",
                     "The sign-in token in your browser until you log out or it expires.",
                 ],
@@ -411,7 +497,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
             {
                 kind: "p",
                 text:
-                    "User Settings has Delete account. That removes the account, bots, credentials, command log, and configuration. It does not undo messages already sent to Discord. You can stop a bot from the dashboard without deleting the pairing.",
+                    "User Settings has Delete account. That removes the account, bots, credentials, command log, configuration, and friendships. It does not undo messages already sent to Discord. You can stop a bot from the dashboard without deleting the pairing.",
             },
             {
                 kind: "p",

@@ -73,6 +73,7 @@ const CASES = [
   { path: '/admin', absent: LANDING_H1, note: 'redirects when signed out' },
   { path: '/', expect: LANDING_H1, note: 'landing still renders' },
   { path: '/rust-live-map', expect: /live rust map|live map/i, absent: LANDING_H1, note: 'prerendered page' },
+  { path: '/rust-team-friends', expect: /trust decides who can run the bot/i, absent: LANDING_H1, note: 'prerendered page' },
   { path: '/rust-plus-bot-commands', expect: /command/i, absent: LANDING_H1, note: 'prerendered docs' },
 ];
 
