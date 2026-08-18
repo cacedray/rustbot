@@ -35,7 +35,7 @@ test("!help still advertises every visible command, and no hidden one", () => {
 		assert.ok(all.includes(cmd), `missing ${cmd}`);
 	}
 	// Legacy long forms stay dispatchable but out of the roster.
-	for (const hidden of ["!adddevice", "!groupadd", "!togglegroup"]) {
+	for (const hidden of ["!adddevice", "!groupadd", "!togglegroup", "!officer", "!unofficer"]) {
 		assert.ok(!all.includes(hidden), `should be hidden: ${hidden}`);
 	}
 });

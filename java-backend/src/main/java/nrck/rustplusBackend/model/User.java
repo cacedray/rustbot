@@ -60,9 +60,10 @@ public class User {
     // shared through the friend/team mechanism. Friends land here on accept;
     // in-game !trust adds ids that may have no account at all.
     public List<String> trustedSteamIds;
-    // The officer flag on the same standing list: may !auth teammates for the
-    // wipe and start/stop this user's bots from a shared dashboard. An officer
-    // id is always also trusted (grants imply it, !untrust drops both).
+    // The officer flag on the same standing list (chat: !admin / !unadmin):
+    // may !auth teammates for the wipe and start/stop this user's bots from a
+    // shared dashboard. An officer id is always also trusted (grants imply
+    // it, !untrust drops both).
     public List<String> officerSteamIds;
     // Last-known in-game name per standing-list id, captured at grant time so
     // the dashboard can say who a bare steamId is. Display only, best-effort.

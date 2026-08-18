@@ -1073,7 +1073,7 @@ public class RustPlusService {
 
     /**
      * A standing-list delta from an in-game grant command (!trust / !untrust /
-     * !officer / !unofficer). Applied to the BOT OWNER's user document —
+     * !admin / !unadmin). Applied to the BOT OWNER's user document —
      * officer implies trusted, untrust drops both — then the resulting state
      * is re-pushed to every running bot that owner has, which also re-syncs
      * the bot the command was typed on (idempotent there). Service account

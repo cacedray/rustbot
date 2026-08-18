@@ -70,7 +70,7 @@ test("guest: !pop runs, !toggle is refused with one throttled line", () => {
 	assert.deepEqual(ran, [["pop"]]);
 	for (let i = 0; i < 5; i++) handler.dispatch("!toggle door", "Rando", game(STRANGER));
 	assert.equal(ran.length, 1, "no toggle ran");
-	assert.deepEqual(sent, ["That command needs trust. Ask the owner or an officer."]);
+	assert.deepEqual(sent, ["That command needs trust. Ask the owner or an admin."]);
 	// After the notice window the line may be said again.
 	clock.t += 30_000;
 	handler.dispatch("!toggle door", "Rando", game(STRANGER));
@@ -106,9 +106,10 @@ test("owner !help lists the grant commands, member help does not", () => {
 	const { handler, sent } = rig();
 	handler.dispatch("!help", "Nils", game(OWNER));
 	const ownerHelp = sent.join(" ");
-	for (const cmd of ["!trust", "!officer", "!auth", "!bypassauth"]) {
+	for (const cmd of ["!trust", "!admin", "!auth", "!bypassauth"]) {
 		assert.ok(ownerHelp.includes(cmd), `owner help misses ${cmd}`);
 	}
+	assert.ok(!/!officer\b/.test(ownerHelp), "owner help still advertises the !officer alias");
 	sent.length = 0;
 	handler.dispatch("!help", "Timo", game(TRUSTED));
 	const memberHelp = sent.join(" ");
@@ -142,12 +143,12 @@ test("!trust with an ambiguous or missing name refuses", () => {
 	assert.ok(!bot.auth.trustedSteamIds.has(STRANGER));
 });
 
-test("!officer implies trusted; !unofficer leaves trusted; !untrust clears both", () => {
+test("!admin implies trusted; !unadmin leaves trusted; !untrust clears both", () => {
 	const { handler, bot, standing } = rig();
-	handler.dispatch("!officer Rando", "Nils", game(OWNER));
+	handler.dispatch("!admin Rando", "Nils", game(OWNER));
 	assert.ok(bot.auth.officerSteamIds.has(STRANGER));
 	assert.ok(bot.auth.trustedSteamIds.has(STRANGER));
-	handler.dispatch("!unofficer Rando", "Nils", game(OWNER));
+	handler.dispatch("!unadmin Rando", "Nils", game(OWNER));
 	assert.ok(!bot.auth.officerSteamIds.has(STRANGER));
 	assert.ok(bot.auth.trustedSteamIds.has(STRANGER));
 	handler.dispatch("!untrust Rando", "Nils", game(OWNER));
@@ -156,6 +157,16 @@ test("!officer implies trusted; !unofficer leaves trusted; !untrust clears both"
 	// !untrust also drops a bare officer flag.
 	handler.dispatch("!untrust Olga", "Nils", game(OWNER));
 	assert.ok(!bot.auth.officerSteamIds.has(OFFICER));
+});
+
+test("!officer still dispatches as a hidden alias of !admin", () => {
+	const { handler, bot, sent } = rig();
+	handler.dispatch("!officer Rando", "Nils", game(OWNER));
+	assert.ok(bot.auth.officerSteamIds.has(STRANGER));
+	assert.match(sent.at(-1), /is now an admin/);
+	handler.dispatch("!unofficer Rando", "Nils", game(OWNER));
+	assert.ok(!bot.auth.officerSteamIds.has(STRANGER));
+	assert.match(sent.at(-1), /no longer an admin/);
 });
 
 test("officer can !auth; the grant lands in wipeAuth and persists the full set", () => {
@@ -173,7 +184,7 @@ test("member cannot !auth", () => {
 	const { handler, bot, sent } = rig();
 	handler.dispatch("!auth Rando", "Timo", game(TRUSTED));
 	assert.ok(!bot.auth.wipeAuthSteamIds.has(STRANGER));
-	assert.match(sent.at(-1), /owner or an officer/);
+	assert.match(sent.at(-1), /owner or an admin/);
 });
 
 test("!bypassauth opens the gate for strangers until !unbypassauth", () => {
@@ -222,7 +233,7 @@ test("wipe-authing an already-trusted teammate is redirected", () => {
 test("grant replies are ascii and under rust's 128-char cap", () => {
 	const { handler, sent } = rig();
 	handler.dispatch("!trust Rando", "Nils", game(OWNER));
-	handler.dispatch("!officer Rando", "Nils", game(OWNER));
+	handler.dispatch("!admin Rando", "Nils", game(OWNER));
 	handler.dispatch("!auth Randolf", "Nils", game(OWNER));
 	handler.dispatch("!bypassauth", "Nils", game(OWNER));
 	handler.dispatch("!unbypassauth", "Nils", game(OWNER));

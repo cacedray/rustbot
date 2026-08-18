@@ -21,6 +21,9 @@ const GUEST_COMMANDS = new Set(["!pop", "!time", "!wipe", "!help"]);
 const OWNER_GRANTS = new Set([
 	"!trust",
 	"!untrust",
+	"!admin",
+	"!unadmin",
+	// Hidden aliases; same gate as !admin / !unadmin.
 	"!officer",
 	"!unofficer",
 	"!bypassauth",
@@ -96,15 +99,18 @@ function gateCommand(baseCommand, identity, auth) {
 		if (OWNER_GRANTS.has(baseCommand)) {
 			if (role === "owner") return { allowed: true };
 			if (origin === "discord") return { allowed: false, reply: "Not the owner." };
-			if (role === "officer" && (baseCommand === "!trust" || baseCommand === "!officer")) {
+			if (
+				role === "officer" &&
+				(baseCommand === "!trust" || baseCommand === "!admin" || baseCommand === "!officer")
+			) {
 				return { allowed: false, reply: "Only the owner can trust. Use !auth for this wipe." };
 			}
 			return { allowed: false, reply: "Only the owner can do that." };
 		}
 		// !auth / !unauth
 		if (role === "owner" || role === "officer") return { allowed: true };
-		if (origin === "discord") return { allowed: false, reply: "Not an officer." };
-		return { allowed: false, reply: "Only the owner or an officer can auth. Ask them." };
+		if (origin === "discord") return { allowed: false, reply: "Not an admin." };
+		return { allowed: false, reply: "Only the owner or an admin can auth. Ask them." };
 	}
 
 	// Ordinary commands: only in-game senders are role-gated. Discord's gate is
@@ -115,7 +121,7 @@ function gateCommand(baseCommand, identity, auth) {
 	if (GUEST_COMMANDS.has(baseCommand)) return { allowed: true };
 	return {
 		allowed: false,
-		reply: "That command needs trust. Ask the owner or an officer.",
+		reply: "That command needs trust. Ask the owner or an admin.",
 	};
 }
 

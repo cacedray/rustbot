@@ -243,7 +243,7 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
             bot owner's trust. Trust is account-wide, applies on every server
             you run and survives wipes; a wipe auth lasts until the map wipes.
             Friends you accept on the dashboard are trusted automatically. An
-            admin (granted with <code className="docs-cmd">!officer</code>, or
+            admin (granted with <code className="docs-cmd">!admin</code>, or
             the ADMIN chip on the friends panel) can also auth teammates and
             start or stop your bot from a shared dashboard.
           </p>
@@ -251,8 +251,8 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
             rows={[
               { cmd: "!trust <name>", desc: "Owner only. Trust a teammate: full commands, every server, survives wipes." },
               { cmd: "!untrust <name>", desc: "Owner only. Drop them from your trusted list (removes admin too)." },
-              { cmd: "!officer <name>", desc: "Owner only. Make them an admin: they can !auth teammates and power the bot." },
-              { cmd: "!unofficer <name>", desc: "Owner only. Back to trusted." },
+              { cmd: "!admin <name>", desc: "Owner only. Make them an admin: they can !auth teammates and power the bot." },
+              { cmd: "!unadmin <name>", desc: "Owner only. Back to trusted." },
               { cmd: "!auth <name>", desc: "Owner or admin. Let a teammate use commands until the map wipes." },
               { cmd: "!unauth <name>", desc: "Owner or admin. Take this wipe's auth back." },
               { cmd: "!bypassauth", desc: "Owner only. Gate off for this wipe: everyone in team chat can use commands." },

@@ -21,8 +21,8 @@ import static org.mockito.Mockito.*;
 
 /**
  * The four standing-list ops (friends & roles). The IMPLICATIONS are the
- * contract chat promises: !officer also trusts, !untrust drops the officer
- * flag too, !unofficer leaves trust in place — and every write is field-scoped
+ * contract chat promises: !admin also trusts, !untrust drops the officer
+ * flag too, !unadmin leaves trust in place — and every write is field-scoped
  * on the user document (the same no-clobber rule as the bot writes).
  */
 class StandingOpsTest {

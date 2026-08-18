@@ -6,7 +6,13 @@ const { timeLine } = require("./gameClock.js");
 const { TokenBucket } = require("../util/tokenBucket.js");
 const { gateCommand, helpCommands } = require("./commandAuth.js");
 
-const HIDDEN_FROM_HELP = new Set(["!adddevice", "!groupadd", "!togglegroup"]);
+const HIDDEN_FROM_HELP = new Set([
+	"!adddevice",
+	"!groupadd",
+	"!togglegroup",
+	"!officer",
+	"!unofficer",
+]);
 
 // Commands that reach BattleMetrics. The budget they spend is NOT this team's:
 // bm-gateway holds one global token bucket (BM_MAX_RPM, 59/min in prod) shared
@@ -390,6 +396,12 @@ class RustCommandHandler {
 			},
 			"!untrust": (args) => {
 				this.rustBot.trustCommand(args, false);
+			},
+			"!admin": (args) => {
+				this.rustBot.officerCommand(args, true);
+			},
+			"!unadmin": (args) => {
+				this.rustBot.officerCommand(args, false);
 			},
 			"!officer": (args) => {
 				this.rustBot.officerCommand(args, true);

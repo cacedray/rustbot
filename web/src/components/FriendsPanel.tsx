@@ -23,8 +23,8 @@ import { fmtDuration } from "../utils/mapMath";
 //
 // "Admin" is this feature's name for the officer standing tier - a per-owner
 // bot role (may !auth teammates, may start/stop the owner's bots). It has
-// NOTHING to do with the site's admin authority; the backend field and the
-// in-game commands still say officer.
+// NOTHING to do with the site's admin authority; the backend field stays
+// "officer", chat says !admin.
 //
 // Bare !trust'ed steamIds without an account (or without a friendship) share
 // the fold below the friends, same tiles minus presence.

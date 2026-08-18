@@ -153,7 +153,8 @@ The dashboard header counts the account's own running bots against the limit
 In-game `!commands` are role-gated: anyone in team chat gets `!pop` `!time`
 `!wipe` `!help`, everything else needs the bot OWNER's trust. The owner keeps
 one **standing list** on their user doc (`trustedSteamIds` /
-`officerSteamIds` — cross-wipe, every bot they own); per-bot `!auth` grants
+`officerSteamIds` — cross-wipe, every bot they own; chat grants the officer
+tier with `!admin` / `!unadmin`); per-bot `!auth` grants
 and the `!bypassauth` switch live on the bot doc and die with the wipe. The
 gate itself runs in node-bot (`rustplus/commandAuth.js`) off the sender's
 steamId; Discord ordinary commands stay ungated, Discord GRANT commands check

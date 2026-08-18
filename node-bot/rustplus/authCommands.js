@@ -1,6 +1,7 @@
-// The grant commands: !trust / !untrust / !officer / !unofficer (the owner's
-// cross-wipe standing list), !auth / !unauth (this bot's per-wipe list) and
-// !bypassauth / !unbypassauth (this bot's per-wipe gate switch).
+// The grant commands: !trust / !untrust / !admin / !unadmin (the owner's
+// cross-wipe standing list; !officer / !unofficer still dispatch as aliases),
+// !auth / !unauth (this bot's per-wipe list) and !bypassauth / !unbypassauth
+// (this bot's per-wipe gate switch).
 //
 // Mixed into RustPlusBot.prototype. WHO may run each of these was already
 // decided by the role gate in RustCommandHandler.dispatch (commandAuth.js) —
@@ -96,35 +97,36 @@ module.exports = {
 		}
 	},
 
-	// !officer <name> / !unofficer <name> — the officer flag on the same
-	// standing list. Promoting implies trust; demoting leaves them trusted.
+	// !admin <name> / !unadmin <name> — the officer flag on the same standing
+	// list (chat says admin; the wire stays officer). Promoting implies trust;
+	// demoting leaves them trusted. !officer / !unofficer hit this too.
 	officerCommand(args, grant) {
 		const target = this.resolveGrantTarget(
 			args,
-			grant ? "Wrong syntax! Use !officer <teammate name>" : "Wrong syntax! Use !unofficer <teammate name>",
+			grant ? "Wrong syntax! Use !admin <teammate name>" : "Wrong syntax! Use !unadmin <teammate name>",
 		);
 		if (!target) return;
 		const { steamId, name } = target;
 		const a = this.auth;
 		if (grant) {
 			if (a.officerSteamIds.has(steamId)) {
-				this.sendTeamMessage(name + " is already an officer.");
+				this.sendTeamMessage(name + " is already an admin.");
 				return;
 			}
 			a.officerSteamIds.add(steamId);
 			a.trustedSteamIds.add(steamId);
 			this.botManager.pushStandingChange(this.botId, "officer", steamId, name);
 			this.sendTeamMessage(
-				name + " is now an officer. They can !auth teammates on your servers.",
+				name + " is now an admin. They can !auth teammates on your servers.",
 			);
 		} else {
 			if (!a.officerSteamIds.has(steamId)) {
-				this.sendTeamMessage(name + " is not an officer.");
+				this.sendTeamMessage(name + " is not an admin.");
 				return;
 			}
 			a.officerSteamIds.delete(steamId);
 			this.botManager.pushStandingChange(this.botId, "unofficer", steamId);
-			this.sendTeamMessage(name + " is no longer an officer (still trusted).");
+			this.sendTeamMessage(name + " is no longer an admin (still trusted).");
 		}
 	},
 
