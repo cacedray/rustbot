@@ -234,7 +234,7 @@ const FriendsPanel: React.FC = () => {
       {confirmUnfriend && (
         <ConfirmDialog
           title="Unfriend?"
-          detail={`${confirmUnfriend} loses the shared dashboards, but any trust you granted stays until you change it here.`}
+          detail={`${confirmUnfriend} stays trusted until you change it here. The dashboard stays too while they are still trusted or admin.`}
           confirmLabel="Unfriend"
           busy={busy}
           onConfirm={doUnfriend}

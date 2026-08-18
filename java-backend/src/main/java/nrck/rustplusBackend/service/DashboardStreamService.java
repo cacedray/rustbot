@@ -103,10 +103,11 @@ public class DashboardStreamService {
         stopPollingIfIdle();
     }
 
-    // The role ACL's canView (owner / whitelist / admin / friend-on-team, see
-    // BotAccessPolicy) — the WS path only carries a username (handshake
-    // attribute), not an Authentication. The policy component is what lets
-    // this stay independent of RustPlusService (the bean-cycle note above).
+    // The role ACL's canView (owner / whitelist / admin / sticky friend-trust-
+    // admin share / wipe-auth while on the team, see BotAccessPolicy) — the WS
+    // path only carries a username (handshake attribute), not an Authentication.
+    // The policy component is what lets this stay independent of RustPlusService
+    // (the bean-cycle note above).
     boolean hasDashboardAccess(String username, String botId) {
         return userRepository.findByUsername(username).map(user ->
                 botRepository.findById(botId)
@@ -137,9 +138,10 @@ public class DashboardStreamService {
 
     /**
      * A bot's team membership changed (node roster push): re-check that bot's
-     * subscribers NOW instead of on the ~30s sweep, so a friend who just left
-     * the team loses the live view with the team, not half a minute later.
-     * Off the event thread — the checks are repository reads.
+     * subscribers NOW instead of on the ~30s sweep, so a wipe-auth viewer who
+     * just left the team loses the live view with the team, not half a minute
+     * later. Sticky friend/trust/admin shares stay. Off the event thread —
+     * the checks are repository reads.
      */
     @org.springframework.context.event.EventListener
     public void onRosterChanged(nrck.rustplusBackend.model.BotRosterChangedEvent event) {

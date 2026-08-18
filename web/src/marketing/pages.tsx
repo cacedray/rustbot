@@ -389,10 +389,10 @@ export const PUBLIC_PAGES: PublicPage[] = [
                         "!admin",
                         "Trust, plus they can !auth teammates and start or stop bots the dashboard already shows them. Owner only.",
                     ],
-                    ["!auth", "Commands until this map wipes, on this bot only. Owner or admin."],
+                    ["!auth", "Commands until this map wipes, on this bot only. Dashboard only while they are on that team. Owner or admin."],
                     [
                         "Friend",
-                        "Both accounts land on each other's trusted lists. The dashboard is shared only while they are on that bot's live team.",
+                        "Both accounts land on each other's trusted lists. Once they have been on that bot's team, they keep its dashboard until you remove them in settings.",
                     ],
                 ],
             },
@@ -405,12 +405,12 @@ export const PUBLIC_PAGES: PublicPage[] = [
             {
                 kind: "p",
                 text:
-                    "Send a request from the dashboard by their Rustbot username. On accept, each of you is trusted on the other's bots: commands in team chat, on every server that person runs, surviving wipes. A friend's live map and the rest of that bot's dashboard appear only while they are on its team. Friendship alone does not open a server you are not playing on.",
+                    "Send a request from the dashboard by their Rustbot username. On accept, each of you is trusted on the other's bots: commands in team chat, on every server that person runs, surviving wipes. The first time they are on a bot's team, that bot's dashboard stays on their account even if they get kicked for space or a new team forms. Friendship alone does not open a server they have never been on.",
             },
             {
                 kind: "p",
                 text:
-                    "Unfriending ends the dashboard share. Trust stays until you drop it with !untrust or the standing chips on the friends panel.",
+                    "To take the dashboard away, remove them in the friends panel: drop the friendship and drop trust. Either one left in place keeps the share. Someone you only !auth sees the dashboard while they are on that team, and loses it when they leave. A teammate you trusted or made admin without adding as a friend keeps the dashboard the same way a friend does.",
             },
             { kind: "h", text: "Discord is a different gate" },
             {
@@ -467,7 +467,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
             {
                 kind: "p",
                 text:
-                    "If you add a friend we store the friendship and any pending request, keyed to both accounts. Whether a friend is currently on a live team is not stored; the panel computes it while it is open.",
+                    "If you add a friend we store the friendship and any pending request, keyed to both accounts. A bot also remembers which Steam ids have been on its team as a friend, trusted player, or admin, so their dashboard share survives them leaving the group. Whether someone is online on a live team right now is not stored; the panel computes it while it is open.",
             },
             { kind: "h", text: "Where it lives" },
             {

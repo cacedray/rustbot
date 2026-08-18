@@ -401,8 +401,8 @@ class RestHandler {
 	}
 
 	// Current team roster + online flags ([{steamId, name, online}]) — the
-	// backend derives bot.teamSteamIds (friend-share dashboard ACL) and the
-	// friends panel's ephemeral presence. Full-set replace, written on change.
+	// backend derives bot.teamSteamIds (live roster that feeds sticky dashboard
+	// share) and the friends panel's ephemeral presence. Full-set replace, written on change.
 	saveTeamRoster(botId, roster) {
 		return this.tryBool(
 			"POST",

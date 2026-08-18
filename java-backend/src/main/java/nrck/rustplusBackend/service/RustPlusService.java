@@ -844,7 +844,8 @@ public class RustPlusService {
     }
 
     // Role-based gates (BotAccessPolicy is the one statement of the rules):
-    //   view  — owner / whitelist / admin / friend-on-team: the read surfaces.
+    //   view  — owner / whitelist / admin / sticky friend-trust-admin share /
+    //           wipe-auth while on the live team: the read surfaces.
     //   input — owner / admin / viewer on the owner's standing list: switches,
     //           chat, track-group edits.
     //   power — owner / admin / OFFICER: start and stop only.
@@ -908,15 +909,19 @@ public class RustPlusService {
     }
 
     /**
-     * What the DASHBOARD lists: owned + whitelisted + friends' bots whose live
-     * team currently contains this user (the friend-share, see
-     * BotAccessPolicy). One extra indexed query when the user has friends.
+     * Dashboard list candidates: owned + whitelisted + sticky shares + bots
+     * whose stored roster currently contains this steamId (live friend/trust
+     * path before the first sticky write, and wipe-auth while on the team).
+     * {@link BotAccessPolicy#canView} is the filter; this is only the query.
      */
-    private List<RustPlusBot> visibleBots(User user, Set<String> friendIds) {
+    private List<RustPlusBot> visibleBotCandidates(User user) {
         java.util.LinkedHashMap<String, RustPlusBot> bots = new java.util.LinkedHashMap<>();
         for (RustPlusBot bot : accessibleBots(user.getId())) bots.putIfAbsent(bot.getId(), bot);
-        if (user.getSteamId() != null && !friendIds.isEmpty()) {
-            for (RustPlusBot bot : botRepository.findByOwnerIdInAndTeamSteamIdsContaining(friendIds, user.getSteamId())) {
+        if (user.getSteamId() != null) {
+            for (RustPlusBot bot : botRepository.findByDashboardShareSteamIdsContaining(user.getSteamId())) {
+                bots.putIfAbsent(bot.getId(), bot);
+            }
+            for (RustPlusBot bot : botRepository.findByTeamSteamIdsContaining(user.getSteamId())) {
                 bots.putIfAbsent(bot.getId(), bot);
             }
         }
@@ -931,13 +936,14 @@ public class RustPlusService {
      */
     private List<BotData> buildBotDataForUser(User user, List<String> runningBots) {
         Set<String> friendIds = accessPolicy.friendIdsOf(user.getId());
-        List<RustPlusBot> visible = visibleBots(user, friendIds);
+        List<RustPlusBot> candidates = visibleBotCandidates(user);
         Map<String, User> owners = new HashMap<>();
-        userRepository.findAllById(visible.stream().map(RustPlusBot::getOwnerId).distinct().toList())
+        userRepository.findAllById(candidates.stream().map(RustPlusBot::getOwnerId).distinct().toList())
                 .forEach(owner -> owners.put(owner.getId(), owner));
         List<BotData> bots = new ArrayList<>();
-        for (RustPlusBot bot : visible) {
+        for (RustPlusBot bot : candidates) {
             User owner = owners.get(bot.getOwnerId());
+            if (!accessPolicy.canView(bot, user, owner, friendIds)) continue;
             bots.add(new BotData(bot, getAddedUsers(bot),
                     runningBots.contains(bot.getId()),
                     bot.isBotOwner(user.getId()),
@@ -1121,7 +1127,68 @@ public class RustPlusService {
             }
         }
         applyToUser(ownerUserId, update);
+        if ("trust".equals(op) || "officer".equals(op)) {
+            stickifyDashboardShare(ownerUserId, steamId);
+        } else if ("untrust".equals(op)) {
+            dropDashboardShareIfUnqualified(ownerUserId, steamId);
+        }
+        pushBotListForSteamId(steamId);
         return true;
+    }
+
+    /**
+     * A qualifier currently on one of this owner's bots gets that bot's
+     * dashboard share recorded now, so a later kick or new team does not
+     * take it away. No-op when they are not on any stored roster yet.
+     */
+    public void stickifyDashboardShare(String ownerUserId, String steamId) {
+        if (steamId == null || steamId.isBlank()) return;
+        boolean changed = false;
+        for (RustPlusBot bot : botRepository.findByOwnerId(ownerUserId)) {
+            if (bot.getTeamSteamIds() != null && bot.getTeamSteamIds().contains(steamId)) {
+                applyToBot(bot.getId(), new org.springframework.data.mongodb.core.query.Update()
+                        .addToSet("dashboardShareSteamIds", steamId));
+                changed = true;
+            }
+        }
+        if (changed) pushBotListForSteamId(steamId);
+    }
+
+    /**
+     * Owner removed the last remaining grant (not a friend, not on standing).
+     * Pull the sticky share from every bot they own; leaving the team never
+     * does this.
+     */
+    public void dropDashboardShareIfUnqualified(String ownerUserId, String steamId) {
+        if (steamId == null || steamId.isBlank()) return;
+        User owner = userRepository.findById(ownerUserId).orElse(null);
+        if (owner == null) return;
+        if (accessPolicy.qualifiesForDashboardShare(owner, steamId, friendSteamIdsOf(ownerUserId))) {
+            return;
+        }
+        boolean changed = false;
+        for (RustPlusBot bot : botRepository.findByOwnerId(ownerUserId)) {
+            if (bot.getDashboardShareSteamIds() != null && bot.getDashboardShareSteamIds().contains(steamId)) {
+                applyToBot(bot.getId(), new org.springframework.data.mongodb.core.query.Update()
+                        .pull("dashboardShareSteamIds", steamId));
+                changed = true;
+            }
+        }
+        if (changed) pushBotListForSteamId(steamId);
+    }
+
+    private Set<String> friendSteamIdsOf(String ownerUserId) {
+        Set<String> friendUserIds = accessPolicy.friendIdsOf(ownerUserId);
+        if (friendUserIds == null || friendUserIds.isEmpty()) return Set.of();
+        Set<String> steamIds = new java.util.HashSet<>();
+        userRepository.findAllById(friendUserIds).forEach(u -> {
+            if (u.getSteamId() != null && !u.getSteamId().isBlank()) steamIds.add(u.getSteamId());
+        });
+        return steamIds;
+    }
+
+    private void pushBotListForSteamId(String steamId) {
+        userRepository.findBySteamId(steamId).ifPresent(u -> pushBotListTo(u.getUsername()));
     }
 
     // This bot's per-wipe !auth list — full-set replace pushed by the node on
@@ -1131,7 +1198,18 @@ public class RustPlusService {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         return botRepository.findById(botId).map(bot -> {
-            setBotField(botId, "wipeAuthSteamIds", steamIds == null ? new ArrayList<>() : steamIds);
+            List<String> next = steamIds == null ? new ArrayList<>() : steamIds;
+            Set<String> changed = new java.util.HashSet<>(
+                    bot.getWipeAuthSteamIds() == null ? List.of() : bot.getWipeAuthSteamIds());
+            Set<String> incoming = new java.util.HashSet<>(next);
+            Set<String> added = new java.util.HashSet<>(incoming);
+            added.removeAll(changed);
+            changed.removeAll(incoming);
+            changed.addAll(added);
+            setBotField(botId, "wipeAuthSteamIds", next);
+            if (!changed.isEmpty()) {
+                userRepository.findBySteamIdIn(changed).forEach(u -> pushBotListTo(u.getUsername()));
+            }
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -1148,11 +1226,14 @@ public class RustPlusService {
 
     /**
      * The node's team-roster push ([{steamId, name, online}]), written on
-     * change only. Three things hang off it: {@code teamSteamIds} is the
-     * friend-share dashboard ACL, the online set feeds ephemeral friend
-     * presence, and a MEMBERSHIP change refreshes the bot lists of everyone
-     * who joined or left (their "Shared with me" may have changed) plus makes
-     * the dashboard stream re-check this bot's viewers immediately.
+     * change only. Three things hang off it: {@code teamSteamIds} is the live
+     * (or frozen-while-stopped) roster; friends / trusted / officers in the
+     * old or new set are added to {@code dashboardShareSteamIds} so a kick
+     * or a new team does not take the dashboard away; the online set feeds
+     * ephemeral friend presence; and a MEMBERSHIP change refreshes the bot
+     * lists of everyone who joined or left plus makes the dashboard stream
+     * re-check this bot's viewers immediately (wipe-auth viewers drop; sticky
+     * shares stay).
      */
     public ResponseEntity<String> setTeamRoster(Authentication authentication, String botId,
                                                 List<Map<String, Object>> members) {
@@ -1171,12 +1252,20 @@ public class RustPlusService {
                     .toList();
             Set<String> oldIds = new java.util.HashSet<>(
                     bot.getTeamSteamIds() == null ? List.of() : bot.getTeamSteamIds());
+            User owner = userRepository.findById(bot.getOwnerId()).orElse(null);
+            Set<String> friendSteamIds = friendSteamIdsOf(bot.getOwnerId());
+            Set<String> seen = new java.util.HashSet<>(oldIds);
+            seen.addAll(newIds);
+            for (String id : seen) {
+                if (accessPolicy.qualifiesForDashboardShare(owner, id, friendSteamIds)) {
+                    applyToBot(botId, new org.springframework.data.mongodb.core.query.Update()
+                            .addToSet("dashboardShareSteamIds", id));
+                }
+            }
             setBotField(botId, "teamSteamIds", newIds);
             presenceService.applyRoster(botId, bot.getOwnerId(), bot.getName(), online,
                     System.currentTimeMillis());
 
-            // Membership diff: whoever joined or left may have gained/lost the
-            // friend-share on this bot — their dashboards must learn it now.
             Set<String> changed = new java.util.HashSet<>(newIds);
             changed.removeAll(oldIds);
             Set<String> removed = new java.util.HashSet<>(oldIds);
@@ -1216,6 +1305,7 @@ public class RustPlusService {
             } catch (Exception e) {
                 log.warn("wipe-auth push to bot {} failed: {}", botId, e.getMessage());
             }
+            pushBotListForSteamId(steamId);
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }

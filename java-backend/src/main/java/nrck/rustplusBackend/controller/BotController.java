@@ -242,7 +242,7 @@ public class BotController {
     }
 
     // Team roster + online flags from the node's team poll, written on change —
-    // feeds the friend-share dashboard ACL and ephemeral friend presence.
+    // feeds the sticky dashboard share and ephemeral friend presence.
     @PostMapping("/setTeamRoster")
     public ResponseEntity<String> setTeamRoster(Authentication authentication, @RequestParam String botId,
                                                 @RequestBody java.util.Map<String, Object> body) {

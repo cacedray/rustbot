@@ -161,10 +161,16 @@ steamId; Discord ordinary commands stay ungated, Discord GRANT commands check
 the author's linked Discord id. Friends (java-backend `friendships` /
 `friend_requests` / `notifications` collections, `FriendService`) land on each
 other's standing lists as trusted on accept, and a friend's dashboard is
-auto-shared **only while their steamId is on that bot's live team**
-(`bot.teamSteamIds`, pushed by node-bot's team poll on membership change).
+auto-shared once their steamId has been on that bot's live team
+(`bot.dashboardShareSteamIds`, fed by node-bot's team poll). Kicked for
+space, or a new team after the leader went offline, does not take it away;
+the owner drops it in settings (unfriend and untrust; either grant left in
+place keeps the share). Trusted and admin teammates who are not friends
+follow the same sticky rule. Wipe-auth is live-team only: they see that
+bot's dashboard while on the group and lose it when they leave.
 `BotAccessPolicy` is the one statement of the web ACL: canView (owner /
-whitelist / admin / friend-on-team), canInput (standing list), canPower
+whitelist / admin / sticky friend-trust-admin share / wipe-auth on team),
+canInput (standing list), canPower
 (officers). Friend presence is ephemeral and in-memory only
 (`PresenceService`) — "online" means "on the live team of a running bot",
 nothing is written to a Steam-keyed collection.

@@ -30,13 +30,15 @@ import java.util.Set;
 /**
  * Friends, requests, notifications and the standing-list panel (friends &
  * roles). Friendship is account-level and Steam-linked-only: accepting adds
- * each side's steamId to the OTHER side's trusted standing list, and
- * auto-shares a bot's dashboard only while the friend is on that bot's live
- * team (the share itself is computed in BotAccessPolicy / visibleBots — this
- * service only has to tell both sides their lists changed).
+ * each side's steamId to the OTHER side's trusted standing list. Dashboard
+ * share for a bot is sticky once a friend / trusted / admin has been on that
+ * bot's team (BotAccessPolicy / dashboardShareSteamIds). This service tells
+ * both sides their lists changed, and asks RustPlusService to drop the sticky
+ * share when the last remaining grant is gone.
  *
- * <p>Unfriending drops the auto-share but deliberately NOT the standing: the
- * per-row setting (PUT /trust/{steamId}) is the way to revoke command rights.
+ * <p>Unfriending deliberately does NOT drop standing: the per-row setting
+ * (PUT /trust/{steamId}) is the way to revoke command rights. The dashboard
+ * share stays while they are still a friend OR still on standing.
  */
 @Service
 public class FriendService {
@@ -136,6 +138,8 @@ public class FriendService {
         rustPlusService.pushAuthStateForOwner(from.getId());
         // The friend-share may light up bots on both dashboards right away
         // (each other's bots whose stored roster already lists them).
+        rustPlusService.stickifyDashboardShare(me.getId(), from.getSteamId());
+        rustPlusService.stickifyDashboardShare(from.getId(), me.getSteamId());
         rustPlusService.pushBotListTo(me.getUsername());
         rustPlusService.pushBotListTo(from.getUsername());
         notify(from, "friend_accepted", Map.of("by", me.getUsername()));
@@ -162,7 +166,10 @@ public class FriendService {
         if (friendship.isEmpty()) return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Not friends.");
         friendshipRepository.delete(friendship.get());
         // Standing stays (the panel's per-row setting is how rights are
-        // revoked); the team-based dashboard share ends with the friendship.
+        // revoked). Sticky dashboard share stays too while they are still
+        // trusted or admin; drop it only when that last grant is gone.
+        rustPlusService.dropDashboardShareIfUnqualified(me.getId(), other.get().getSteamId());
+        rustPlusService.dropDashboardShareIfUnqualified(other.get().getId(), me.getSteamId());
         rustPlusService.pushBotListTo(me.getUsername());
         rustPlusService.pushBotListTo(other.get().getUsername());
         log.info("unfriended {} <-> {}", me.getUsername(), other.get().getUsername());
@@ -335,6 +342,11 @@ public class FriendService {
                 pull.unset("standingNames." + steamId);
             }
             mongoTemplate.updateMulti(holders, pull, User.class);
+            mongoTemplate.updateMulti(
+                    org.springframework.data.mongodb.core.query.Query.query(
+                            org.springframework.data.mongodb.core.query.Criteria.where("dashboardShareSteamIds").is(steamId)),
+                    new org.springframework.data.mongodb.core.query.Update().pull("dashboardShareSteamIds", steamId),
+                    nrck.rustplusBackend.model.RustPlusBot.class);
         }
     }
 }

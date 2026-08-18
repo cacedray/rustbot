@@ -16,10 +16,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /**
- * The role ACL (friends & roles): a friend of the owner sees a bot's dashboard
- * ONLY while on that bot's live team, writes need the owner's standing list,
- * and start/stop needs the officer flag. These rules gate real user data
- * (map, team positions), so the shape of each tier is pinned here.
+ * The role ACL (friends & roles): a friend / trusted / admin of the owner
+ * keeps a bot's dashboard after they leave the team once the sticky share is
+ * written; wipe-auth is live-team only; writes need standing; start/stop
+ * needs the officer flag. These rules gate real user data (map, team
+ * positions), so the shape of each tier is pinned here.
  */
 class BotAccessPolicyTest {
 
@@ -55,6 +56,8 @@ class BotAccessPolicyTest {
         bot.setOwnerId("owner");
         bot.setAllowedUsers(new ArrayList<>());
         bot.setTeamSteamIds(new ArrayList<>(List.of("765TRUSTED", "765OFFICER")));
+        bot.setDashboardShareSteamIds(new ArrayList<>());
+        bot.setWipeAuthSteamIds(new ArrayList<>());
     }
 
     private void befriend(String a, String b) {
@@ -63,13 +66,33 @@ class BotAccessPolicyTest {
         when(friendshipRepository.findByUserAOrUserB(b, b)).thenReturn(List.of(f));
     }
 
+    private User stranger(String steamId) {
+        User u = new User();
+        u.setId("stranger-" + steamId);
+        u.setSteamId(steamId);
+        u.setGrantedAuthorities(new ArrayList<>());
+        return u;
+    }
+
     @Test
-    void aFriendOnTheTeamMayView_offTheTeamMayNot() {
+    void aFriendOnTheTeamMayViewEvenBeforeSticky() {
         befriend("owner", "friend");
         assertTrue(policy.canView(bot, friend));
+    }
 
-        bot.setTeamSteamIds(new ArrayList<>()); // left the team
-        assertFalse(policy.canView(bot, friend), "not on the team, no auto view");
+    @Test
+    void aFriendKeepsViewAfterLeavingOnceSticky() {
+        befriend("owner", "friend");
+        bot.setDashboardShareSteamIds(new ArrayList<>(List.of("765TRUSTED")));
+        bot.setTeamSteamIds(new ArrayList<>());
+        assertTrue(policy.canView(bot, friend), "kicked for space / new team must not drop the share");
+    }
+
+    @Test
+    void aFriendOffTheTeamWithoutStickyCannotView() {
+        befriend("owner", "friend");
+        bot.setTeamSteamIds(new ArrayList<>());
+        assertFalse(policy.canView(bot, friend), "never associated with this bot");
     }
 
     @Test
@@ -79,14 +102,65 @@ class BotAccessPolicyTest {
         other.setId("b2");
         other.setOwnerId("owner");
         other.setAllowedUsers(new ArrayList<>());
-        other.setTeamSteamIds(new ArrayList<>()); // friend not on THIS team
+        other.setTeamSteamIds(new ArrayList<>());
+        other.setDashboardShareSteamIds(new ArrayList<>());
         assertFalse(policy.canView(other, friend));
     }
 
     @Test
-    void aNonFriendOnTheTeamSeesNothing() {
-        // On the team, but no accepted friendship with the owner.
-        assertFalse(policy.canView(bot, friend));
+    void aNonFriendWithoutStandingOnTheTeamSeesNothing() {
+        User rando = stranger("765RANDO");
+        bot.setTeamSteamIds(new ArrayList<>(List.of("765RANDO")));
+        assertFalse(policy.canView(bot, rando));
+    }
+
+    @Test
+    void aTrustedNonFriendOnTheTeamMayView() {
+        // 765TRUSTED is on the owner's standing list, no friendship.
+        assertTrue(policy.canView(bot, friend));
+    }
+
+    @Test
+    void aTrustedNonFriendKeepsViewAfterLeavingOnceSticky() {
+        bot.setDashboardShareSteamIds(new ArrayList<>(List.of("765TRUSTED")));
+        bot.setTeamSteamIds(new ArrayList<>());
+        assertTrue(policy.canView(bot, friend));
+    }
+
+    @Test
+    void anOfficerNonFriendKeepsViewAfterLeavingOnceSticky() {
+        User officer = stranger("765OFFICER");
+        bot.setDashboardShareSteamIds(new ArrayList<>(List.of("765OFFICER")));
+        bot.setTeamSteamIds(new ArrayList<>());
+        assertTrue(policy.canView(bot, officer));
+    }
+
+    @Test
+    void wipeAuthOnTeamMayView_offTeamMayNot() {
+        User authed = stranger("765AUTH");
+        bot.setWipeAuthSteamIds(new ArrayList<>(List.of("765AUTH")));
+        bot.setTeamSteamIds(new ArrayList<>(List.of("765AUTH")));
+        assertTrue(policy.canView(bot, authed), "auth dashboard only while on this team");
+
+        bot.setTeamSteamIds(new ArrayList<>());
+        assertFalse(policy.canView(bot, authed), "leaving the team drops wipe-auth view");
+    }
+
+    @Test
+    void wipeAuthDoesNotStickEvenIfListed() {
+        User authed = stranger("765AUTH");
+        bot.setWipeAuthSteamIds(new ArrayList<>(List.of("765AUTH")));
+        bot.setDashboardShareSteamIds(new ArrayList<>(List.of("765AUTH")));
+        bot.setTeamSteamIds(new ArrayList<>());
+        assertFalse(policy.canView(bot, authed), "wipe-auth is not a sticky qualifier");
+    }
+
+    @Test
+    void bypassAuthDoesNotGrantDashboard() {
+        User rando = stranger("765RANDO");
+        bot.setAuthBypassed(true);
+        bot.setTeamSteamIds(new ArrayList<>(List.of("765RANDO")));
+        assertFalse(policy.canView(bot, rando));
     }
 
     @Test
@@ -101,21 +175,35 @@ class BotAccessPolicyTest {
         befriend("owner", "friend");
         assertTrue(policy.canInput(bot, friend), "trusted friend on the team may input");
 
-        owner.setTrustedSteamIds(new ArrayList<>()); // untrusted on the panel
+        owner.setTrustedSteamIds(new ArrayList<>());
         assertFalse(policy.canInput(bot, friend), "view-only after untrust");
-        assertTrue(policy.canView(bot, friend), "still on the team, still views");
+        assertTrue(policy.canView(bot, friend), "still a friend on the team, still views");
+    }
+
+    @Test
+    void unfriendWithoutStandingLosesStickyView() {
+        bot.setDashboardShareSteamIds(new ArrayList<>(List.of("765TRUSTED")));
+        bot.setTeamSteamIds(new ArrayList<>());
+        owner.setTrustedSteamIds(new ArrayList<>());
+        owner.setOfficerSteamIds(new ArrayList<>());
+        assertFalse(policy.canView(bot, friend), "owner removed both grants");
+    }
+
+    @Test
+    void unfriendWhileStillTrustedKeepsStickyView() {
+        bot.setDashboardShareSteamIds(new ArrayList<>(List.of("765TRUSTED")));
+        bot.setTeamSteamIds(new ArrayList<>());
+        assertTrue(policy.canView(bot, friend), "standing left in place keeps the share");
     }
 
     @Test
     void whitelistedButNotTrustedIsViewOnly() {
-        bot.setAllowedUsers(new ArrayList<>(List.of("stranger")));
-        User stranger = new User();
-        stranger.setId("stranger");
-        stranger.setSteamId("765STRANGER");
-        stranger.setGrantedAuthorities(new ArrayList<>());
-        assertTrue(policy.canView(bot, stranger));
-        assertFalse(policy.canInput(bot, stranger));
-        assertFalse(policy.canPower(bot, stranger));
+        bot.setAllowedUsers(new ArrayList<>(List.of("guest")));
+        User guest = stranger("765STRANGER");
+        guest.setId("guest");
+        assertTrue(policy.canView(bot, guest));
+        assertFalse(policy.canInput(bot, guest));
+        assertFalse(policy.canPower(bot, guest));
     }
 
     @Test

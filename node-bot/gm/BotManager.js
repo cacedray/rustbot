@@ -507,7 +507,7 @@ class BotManager {
 	}
 
 	// Current roster + online set ([{steamId, name, online}]) — the backend
-	// derives bot.teamSteamIds (dashboard friend-share ACL) and the friends
+	// derives bot.teamSteamIds (live roster that feeds sticky dashboard share) and the friends
 	// panel's ephemeral presence from it. Written on change only (see
 	// RustPlusBot.maintainTeamRoster).
 	saveTeamRoster(botId, roster) {

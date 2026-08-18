@@ -73,15 +73,24 @@ public class RustPlusBot {
     // /bots/start payload like teamTimesEnabled.
     List<String> wipeAuthSteamIds;
     boolean authBypassed;
-    // Live team roster (steamIds) as of the node-bot's last push — the
-    // friend-share dashboard ACL reads it (an accepted friend of the owner may
-    // view this bot's dashboard only while on its team). Deliberately FROZEN
-    // while the bot is stopped: clearing it on stop would strip the officers
-    // who could restart it. @JsonIgnore — the node rebuilds it from its own
-    // team poll. Indexed for "which bots have this steamId on team".
+    // Live team roster (steamIds) as of the node-bot's last push. Feeds the
+    // sticky dashboard share (qualifiers seen here are added to
+    // dashboardShareSteamIds, including on the write that removes them) and
+    // the live-only !auth dashboard path. Deliberately FROZEN while the bot
+    // is stopped: clearing it on stop would strip the officers who could
+    // restart it. @JsonIgnore — the node rebuilds it from its own team poll.
+    // Indexed for "which bots have this steamId on team".
     @JsonIgnore
     @Indexed
     List<String> teamSteamIds;
+    // Steam ids that keep this bot's dashboard after leaving the group:
+    // friends, trusted, and officers of the owner, recorded when they were
+    // on the live team. Never auto-pulled on leave / new team / wipe; the
+    // owner drops the share in settings (unfriend and untrust). Wipe-auth
+    // is not written here. Indexed for the bot-list query.
+    @JsonIgnore
+    @Indexed
+    List<String> dashboardShareSteamIds;
 
     // --- start-payload enrichment (NEVER persisted) ---
     // The owner's standing lists and linked ids, copied on right before the

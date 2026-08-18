@@ -26,7 +26,8 @@ import static org.mockito.Mockito.*;
 /**
  * The friendship flows and their side effects on the standing lists: accepting
  * trusts BOTH ways, unfriending leaves standing alone (the panel's per-row
- * setting is the revoke), and requests are Steam-linked accounts only.
+ * setting is the revoke), and requests are Steam-linked accounts only. Sticky
+ * dashboard share is asked to requalify on unfriend, not dropped blindly.
  */
 class FriendServiceTest {
 
@@ -80,12 +81,14 @@ class FriendServiceTest {
         verify(rustPlusService).applyStandingOp("b1", "trust", "765A", "alice-persona");
         verify(rustPlusService).pushAuthStateForOwner("a1");
         verify(rustPlusService).pushAuthStateForOwner("b1");
+        verify(rustPlusService).stickifyDashboardShare("a1", "765B");
+        verify(rustPlusService).stickifyDashboardShare("b1", "765A");
         verify(rustPlusService).pushBotListTo("alice");
         verify(rustPlusService).pushBotListTo("bob");
     }
 
     @Test
-    void unfriendingDropsTheShareButNotTheStanding() {
+    void unfriendingLeavesStanding_andAsksShareToRequalify() {
         Friendship f = new Friendship("a1", "b1", 0);
         when(friendshipRepository.findByUserAAndUserB(Friendship.lo("a1", "b1"), Friendship.hi("a1", "b1")))
                 .thenReturn(Optional.of(f));
@@ -95,6 +98,8 @@ class FriendServiceTest {
         assertEquals(HttpStatus.OK, answer.getStatusCode());
         verify(friendshipRepository).delete(f);
         verify(rustPlusService, never()).applyStandingOp(any(), eq("untrust"), any(), any());
+        verify(rustPlusService).dropDashboardShareIfUnqualified("a1", "765B");
+        verify(rustPlusService).dropDashboardShareIfUnqualified("b1", "765A");
         verify(rustPlusService).pushBotListTo("alice");
         verify(rustPlusService).pushBotListTo("bob");
     }

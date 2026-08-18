@@ -176,7 +176,7 @@ class RustPlusBot {
 		authBypassed: false,
 	};
 	// Fingerprint of the last roster+online set pushed to the backend
-	// (membership drives the dashboard's friend-share ACL, online drives the
+	// (membership feeds sticky dashboard share, online drives the
 	// friends panel's presence) — null until the first team poll lands.
 	teamRosterKey = null;
 	// Hibernation (see rustplus/hibernation.js): 24h without a single teammate
@@ -1054,8 +1054,8 @@ class RustPlusBot {
 		}
 	}
 
-	// Current team membership + who is online, for the backend: membership is
-	// the dashboard's friend-share ACL (bot.teamSteamIds) and the online set is
+	// Current team membership + who is online, for the backend: membership
+	// feeds sticky dashboard share (bot.dashboardShareSteamIds) and the online set is
 	// the friends panel's presence. Runs on every team poll but WRITES only when
 	// either set actually changed — the first poll after a (re)connect always
 	// writes (teamRosterKey is reset per process), which is the "resync on
