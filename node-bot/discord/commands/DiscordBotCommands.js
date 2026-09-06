@@ -6,6 +6,12 @@ const { PermissionFlagsBits } = require("discord.js");
 const { makeLog } = require("../../util/log.js");
 const log = makeLog("discord").child("commands");
 
+// Roles on the bot a channel ALREADY mirrors that may `!switch` it away
+// without Manage Channels. Owner and officer are the two standing roles the
+// grant commands trust (rustplus/commandAuth.js); the connector reports them
+// as `callerRole` on /discord/botByChannel when asked about a Discord id.
+const REBIND_ROLES = new Set(["owner", "officer"]);
+
 class DiscordBotCommands {
 	constructor(client, botManager) {
 		this.client = client;
@@ -109,8 +115,15 @@ class DiscordBotCommands {
 		this.resolveAndBind(message, servername, false);
 	}
 
-	switch(message, servername) {
-		this.resolveAndBind(message, servername, true);
+	async switch(message, servername) {
+		// Who holds this channel now, and what is the person typing to them?
+		// A team that changes server wants its channel to follow, and the
+		// people who may move it without Manage Channels are exactly the ones
+		// the bound bot's owner already trusts with that bot: the owner and
+		// their officers. Nobody can vouch for an unbound channel, so a plain
+		// !switch there is gated like !bind.
+		const incumbent = await this.botManager.getBotByChannel(message.channelId, message.author.id);
+		this.resolveAndBind(message, servername, true, incumbent);
 	}
 
 	// Binding decides where a team's raid alerts go AND whose in-game team chat
@@ -124,7 +137,11 @@ class DiscordBotCommands {
 	//
 	// So the channel is authorized too. Manage Channels is the permission
 	// Discord itself means by "may configure this channel"; a DM has nobody
-	// else in it to protect.
+	// else in it to protect. The one carve-out is in resolveAndBind: the owner
+	// or an officer of the bot the channel currently mirrors may !switch it
+	// (REBIND_ROLES), because moving your own team's binding needs no Discord
+	// permission to be safe. A stranger has neither role, so the attack above
+	// stays closed.
 	canBindHere(message) {
 		if (!message.guild) return true;
 		const member = message.member;
@@ -138,11 +155,17 @@ class DiscordBotCommands {
 		}
 	}
 
-	resolveAndBind(message, servername, isSwitch) {
-		if (!this.canBindHere(message)) {
+	// `incumbent` is the bot this channel mirrors right now, carrying the
+	// caller's role on it (`callerRole`), or null. Only !switch supplies it.
+	resolveAndBind(message, servername, isSwitch, incumbent = null) {
+		const vouched = !!incumbent && REBIND_ROLES.has(incumbent.callerRole);
+		if (!vouched && !this.canBindHere(message)) {
 			this.sendMessage(
 				"You need the **Manage Channels** permission in this channel to bind a Rust server to it.\n" +
-					"Ask a server moderator to run this, or bind a channel you manage.",
+					"Ask a server moderator to run this, or bind a channel you manage." +
+					(incumbent
+						? `\nThe owner of "${incumbent.serverName}", or one of their officers, can also \`!switch\` this channel.`
+						: ""),
 				message,
 			);
 			return;

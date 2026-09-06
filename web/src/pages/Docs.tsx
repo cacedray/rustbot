@@ -351,7 +351,8 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
               channel; <code className="docs-cmd">!switch &lt;server&gt;</code>{" "}
               rebinds a busy one. You need the <strong>Manage Channels</strong>{" "}
               permission in that channel, so nobody else can point it at their
-              own server.
+              own server. The owner of the server a channel is already linked
+              to, and their officers, can switch it without that permission.
             </li>
           </ol>
           <p className="docs-note">
