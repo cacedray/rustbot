@@ -17,7 +17,7 @@
 #   MONGO_APP_PASSWORD=... \
 #   ./ops/mongo-enable-auth.sh [container] [database]
 #
-# Defaults: container "mongodb" (prod; use "test-mongodb" for the test stack),
+# Defaults: container "mongodb" (prod; use "dev-mongodb" for the dev stack),
 # database "rustplusbot".
 #
 # Generate passwords with `openssl rand -hex 24`. Hex on purpose: the credentials

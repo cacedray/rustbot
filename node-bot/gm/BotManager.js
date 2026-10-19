@@ -711,7 +711,7 @@ class BotManager {
 	}
 
 	sendMessageToBoundChannels(channelId, message) {
-		// No-op when Discord is disabled (no DISCORD_TOKEN, e.g. the test stack).
+		// No-op when Discord is disabled (a stack run without DISCORD_TOKEN).
 		if (this.discord) this.discord.sendMessageToBoundChannel(channelId, message);
 	}
 

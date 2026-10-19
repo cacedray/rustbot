@@ -62,10 +62,10 @@ except ImportError:                                     # pragma: no cover
 # A stack is a MACHINE plus what to dump on it.
 #
 # Since 2026-08-14 prod lives on the hetzner VPS again (203.0.113.10) and dev
-# stays on the home server. The home box still holds a STOPPED copy of the old
-# prod project with the same container names — the compose-project check below
-# is what stops a mis-pointed entry from dumping the wrong stack, so keep
-# `container`, `dir` and `project` explicit per stack.
+# stays on the home server. The home box held a stopped copy of the old prod
+# project under the same container names until 2026-10-14; the compose-project
+# check below is what stops a mis-pointed entry from dumping the wrong stack,
+# so keep `container`, `dir` and `project` explicit per stack.
 #
 # The `test` stack is gone — its containers and network were removed 2026-07-28.
 # An entry for a stack that does not exist is not harmless: it would dump nothing

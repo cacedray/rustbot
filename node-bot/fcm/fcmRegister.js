@@ -45,10 +45,12 @@ async function getExpoPushToken(fcmToken) {
 }
 
 // Facepunch keys push registrations by (Steam account, DeviceId): the LAST
-// registration for a pair wins. With one hard-coded id, the test stack linking
-// the same Steam account silently STEALS prod's pairings (observed 2026-07 —
-// the "DeviceId split"). Per-stack override via FCM_DEVICE_ID; the default
-// stays prod's historical value so existing prod registrations are untouched.
+// registration for a pair wins. With one hard-coded id, a second stack linking
+// the same Steam account silently STEALS prod's pairings (observed 2026-07 on
+// the since-deleted test stack — the "DeviceId split"; dev sets
+// FCM_DEVICE_ID=rustplus-mono-dev for this reason). Per-stack override via
+// FCM_DEVICE_ID; the default stays prod's historical value so existing prod
+// registrations are untouched.
 const DEVICE_ID = process.env.FCM_DEVICE_ID || "rustplus-mono";
 
 /** Points the user's Rust+ pairing/alarm pushes at our device via the Rust Companion API. */

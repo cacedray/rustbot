@@ -443,7 +443,7 @@ public class HealthMonitor {
             resolve("bm-gateway.unreachable");
 
             // BM_DISABLED / no-token also reports blocked=true. That is a
-            // configuration choice (the test stack runs that way permanently),
+            // configuration choice (a stack without a BM token runs that way),
             // not a fault, and alerting on it would cry wolf forever.
             if (stats.path("config").path("disabled").asBoolean(false)) {
                 resolve("bm-gateway.breaker-open");

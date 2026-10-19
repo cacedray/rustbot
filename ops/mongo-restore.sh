@@ -11,10 +11,10 @@
 #   DROP=1        drop the target collections before restoring (default: off)
 #   MONGO_APP_USER / MONGO_APP_PASSWORD      (required once --auth is on)
 #
-# DRILL (do this on the TEST stack, never as your first attempt on prod):
-#   1. CONTAINER=test-mongodb ./ops/mongo-backup.sh
-#   2. DATABASE=restoredrill CONTAINER=test-mongodb ./ops/mongo-restore.sh <archive>
-#   3. docker exec -it test-mongodb mongosh restoredrill --eval 'db.users.countDocuments()'
+# DRILL (do this on the DEV stack, never as your first attempt on prod):
+#   1. CONTAINER=dev-mongodb ./ops/mongo-backup.sh
+#   2. DATABASE=restoredrill CONTAINER=dev-mongodb ./ops/mongo-restore.sh <archive>
+#   3. docker exec -it dev-mongodb mongosh restoredrill --eval 'db.users.countDocuments()'
 #      -> compare against the live count. THAT number is what proves the backup.
 #   4. drop the drill database again.
 set -euo pipefail

@@ -16,7 +16,7 @@
 #
 # Usage:
 #   ./ops/mongo-backup.sh                     # prod stack, defaults below
-#   CONTAINER=test-mongodb OUT_DIR=/srv/backups/test ./ops/mongo-backup.sh
+#   CONTAINER=dev-mongodb OUT_DIR=/srv/backups/dev ./ops/mongo-backup.sh
 #
 # Environment:
 #   CONTAINER       mongo container name           (default: mongodb)

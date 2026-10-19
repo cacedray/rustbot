@@ -27,7 +27,7 @@ import static org.mockito.Mockito.*;
 /**
  * Subscription bookkeeping + access + envelope shape for the live-dashboard
  * fan-out. The 2s poll loop itself is exercised only via its lifecycle flag
- * (isPolling) — the fetch/push path is verified end-to-end on the test stack.
+ * (isPolling) — the fetch/push path is verified end-to-end on dev.
  */
 class DashboardStreamServiceTest {
 

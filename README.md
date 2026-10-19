@@ -59,11 +59,11 @@ Two environments, and only two:
 | | machine | compose file | how it deploys |
 |---|---|---|---|
 | **dev** | the home server | `docker-compose.dev.yml` | builds from source, `git pull` + `up -d --build` |
-| **prod** | the cloud VPS | `docker-compose.prod.yml` | pulls published images pinned to `${STACK_VERSION}` |
+| **prod** | the hetzner VPS | `docker-compose.prod.yml` | pulls published images pinned to `${STACK_VERSION}` |
 
-Same container names on both (`mongodb`, `rustplusbackend`, `rustplusapp`,
-`rustplusweb`, `bmgateway`, `rustplusmgr`) — they are different machines, so the
-names never collide, and the wiring contract stays identical.
+Prod uses the canonical container names (`mongodb`, `rustplusbackend`,
+`rustplusapp`, `rustplusweb`, `bmgateway`, `rustplusmgr`, `rustpluscommunity`);
+dev prefixes every one with `dev-`. See [OVERVIEW.md](OVERVIEW.md#deployments).
 
 A third `test` stack existed until 2026-07-28 and is gone: containers, network
 and compose file. If you find it referenced anywhere, that text is stale.
@@ -82,6 +82,5 @@ Each app is currently run independently. See each app's own files for now:
 
 ## Status
 
-Freshly consolidated from three previously separate repos
-(`RustPlusBot`, `RustPlusBackend`, `RustWebSite`). Refactoring toward a clean,
-multi-tenant, hostable setup is in progress.
+Live and public at https://rustbot.ccdray.com. Consolidated from three previously
+separate repos (`RustPlusBot`, `RustPlusBackend`, `RustWebSite`).

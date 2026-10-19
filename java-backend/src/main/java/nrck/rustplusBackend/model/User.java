@@ -75,11 +75,10 @@ public class User {
     // means is PER STACK (app.fcm-listen-by-default):
     //   prod  -> true.  Alerts are the product; a paired user expects raid
     //                   pushes without hunting for a toggle.
-    //   test  -> false. Test holds a COPY of prod's credentials, and a listener
+    //   dev   -> false. Dev holds a COPY of prod's credentials, and a listener
     //                   there contends with prod's for the same push
-    //                   registration. Opt-in means an accidental `up -d` on the
-    //                   old prod box cannot quietly take pushes away from the
-    //                   live one.
+    //                   registration. Opt-in means starting dev cannot quietly
+    //                   take pushes away from the live stack.
     @JsonIgnore
     public Boolean fcmListening;
 

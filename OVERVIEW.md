@@ -178,31 +178,30 @@ the raw nginx tail back.
 
 ## Deployments
 
-Two environments, **both on the home server** since 2026-08-04 — the cloud VPS
-that held prod from 2026-07-28 was shut down and prod moved back.
+Two environments on two machines: **dev on the home server, prod on the hetzner
+VPS** since 2026-08-14. (Prod sat on the home server between 2026-08-04 and
+2026-08-14, after the netcup VPS was shut down; that is why dev's containers carry
+a `dev-` prefix.)
 
 | | dev (`docker-compose.dev.yml`) | prod (`docker-compose.prod.yml`) |
 |---|---|---|
+| machine | home server (`ssh home-rustbot`) | hetzner VPS (`ssh rustbot`) |
 | directory | `/opt/stack/rustplus-mono` | `/opt/stack/rustplus-prod` |
 | compose project | `rustplus-mono` | `rustplus-prod` |
 | images | built from source on the box | pulled from GHCR, pinned to `${STACK_VERSION}` |
-| containers | `dev-mongodb`, `dev-rustplusbackend`, `dev-rustplusapp`, `dev-rustplusweb`, `dev-bmgateway`, `dev-rustplusmgr` | the canonical names, unprefixed |
+| containers | `dev-mongodb`, `dev-rustplusbackend`, `dev-rustplusapp`, `dev-rustplusweb`, `dev-bmgateway`, `dev-rustplusmgr`, `dev-rustpluscommunity` | the canonical names, unprefixed |
 | web / backend ports | 5174 / 127.0.0.1:8081 | 5173 / 127.0.0.1:8080 |
-| public | LAN only | `rustbot.ccdray.com`, via the home Cloudflare tunnel |
+| public | LAN only | `rustbot.ccdray.com`, via the `rustbot-vps` Cloudflare tunnel |
 | database | a copy of prod's | live user data |
 | Discord | its own dev bot token | the real bot token |
-| BattleMetrics | via the Vercel relay | via the Vercel relay |
+| BattleMetrics | via the Vercel relay (the home IP is edge-blocked) | direct from the VPS |
 | deploys | after every change | only as a tagged release, on request |
 
-Sharing a host is what forces the `dev-` prefix: container names are global to a
-Docker host and host ports are exclusive. Prod keeps the canonical names so
-`docker-compose.prod.yml` runs verbatim and a tagged release still rolls back by
-re-pulling the previous tag. The cost is that **an unprefixed `docker` command on
-this box now hits production**.
-
-Both stacks also share one egress IP, which is why prod is back on the Vercel
-relay for BattleMetrics (the residential address is blocked at BM's Cloudflare
-edge) and why the Rust+ per-server connection ceiling is now spent by both.
+Prod keeps the canonical names so `docker-compose.prod.yml` runs verbatim and a
+tagged release rolls back by re-pulling the previous tag. Dev kept the `dev-`
+prefix from the ten days the two stacks shared the home box; on the home box only
+`dev-*` containers exist now (the old prod copy there was deleted 2026-10-14), so
+an unprefixed name always means the VPS.
 
 A `test` stack existed until 2026-07-28 (containers `test-*`, ports 5174/8081)
 and was deleted. Its old ports are the ones dev now uses; any reference to a

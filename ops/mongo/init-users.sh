@@ -3,7 +3,7 @@
 #
 # The official mongo image only runs /docker-entrypoint-initdb.d/* when the data
 # directory is empty, so this file covers exactly one case: a brand new stack (a
-# fresh test stack, or the eventual VPS move). An EXISTING deployment has data in
+# fresh dev volume, or a move to a new VPS). An EXISTING deployment has data in
 # its volume, so this never runs there — use ops/mongo-enable-auth.sh instead,
 # which creates the same two users in place before --auth is switched on.
 #

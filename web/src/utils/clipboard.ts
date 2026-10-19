@@ -1,5 +1,5 @@
 // navigator.clipboard exists ONLY in secure contexts (https or localhost).
-// The test stack is plain http on a LAN host, where it is undefined — and the
+// Dev is plain http on a LAN host, where it is undefined — and the
 // old `navigator.clipboard?.writeText(...)` made every "click to copy" a
 // silent no-op there. Fall back to the legacy hidden-textarea + execCommand
 // path, and report whether ANY path actually copied so the UI can say so.

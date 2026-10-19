@@ -2,7 +2,7 @@
 # /etc/nginx/templates/*.template at container start, substituting only variables
 # that exist in the environment — ${BACKEND_HOST} is replaced, nginx runtime vars
 # ($host, $remote_addr, ...) are left alone. BACKEND_HOST defaults to
-# "rustplusbackend" (prod container name); the test stack overrides it.
+# "rustplusbackend" (prod container name); dev overrides it with dev-rustplusbackend.
 
 # The external scheme. A Cloudflare Tunnel terminates TLS at the edge and reaches
 # this nginx over plain HTTP, so $scheme is "http" even when the browser is on

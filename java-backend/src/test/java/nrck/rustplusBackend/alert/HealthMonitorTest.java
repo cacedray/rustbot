@@ -345,7 +345,7 @@ class HealthMonitorTest {
     }
 
     /**
-     * The test stack runs with BM_DISABLED permanently, and prod did for weeks
+     * A stack without a BM token runs with BM_DISABLED permanently, and prod did for weeks
      * during the BattleMetrics block. The breaker reports blocked=true for that,
      * and alerting on a deliberate configuration would mean one permanent, false,
      * unfixable alert — the fastest way to teach someone the panel is wrong.
