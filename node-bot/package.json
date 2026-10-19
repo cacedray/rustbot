@@ -11,12 +11,12 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@liamcottle/push-receiver": "0.0.3",
     "@liamcottle/rustplus.js": "^2.5.0",
     "cors": "^2.8.5",
     "discord.js": "^14.18.0",
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
-    "push-receiver": "^2.1.1",
     "socks-proxy-agent": "^10.1.0",
     "ws": "^8.18.3"
   }
