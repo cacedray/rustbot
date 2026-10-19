@@ -261,13 +261,13 @@ def render(day, s, ncpu):
 
     if s["containers"]:
         width = max(len(n) for n in s["containers"])
-        table = [f"{'CONTAINER'.ljust(width)}  MEM avg  peak   CPU avg  peak"]
+        table = [f"{'CONTAINER'.ljust(width)}  {'MEM avg':>7} {'peak':>5}  {'CPU avg':>7} {'peak':>6}"]
         for name, c in s["containers"].items():
             cpu = c["cpu"]
-            cpu_txt = (f"{cpu['avg'] * 100:6.1f}% {cpu['peak'] * 100:5.0f}%" if cpu
-                       else f"{'-':>7} {'-':>5}")
+            cpu_txt = (f"{cpu['avg'] * 100:6.1f}% {cpu['peak'] * 100:5.1f}%" if cpu
+                       else f"{'-':>7} {'-':>6}")
             table.append(f"{name.ljust(width)}  {gib(c['mem']['avg']):>7} {gib(c['mem']['peak']):>5}"
-                         f"   {cpu_txt}")
+                         f"  {cpu_txt}")
         lines.append("```\n" + "\n".join(table) + "\n```")
         lines.append("Container CPU is % of one core.")
 
@@ -350,7 +350,10 @@ def cmd_report(args):
             samples.append(json.loads(line))
         except ValueError:
             pass  # a line cut short by a reboot mid-write
-    summary = summarise(samples, start, start + 86400, state.get("installedAt"))
+    # Capped at now, so a hand-run report on today does not count the rest of
+    # the day as an outage.
+    end = min(start + 86400, int(time.time()))
+    summary = summarise(samples, start, end, state.get("installedAt"))
     embed = render(day, summary, os.cpu_count() or 0)
 
     if args.dry_run:
