@@ -35,6 +35,9 @@ class HealthMonitorTest {
 
     private HealthMonitor monitor;
 
+    /** Game servers ("ip:port") whose Rust+ port refuses the probe; everything else answers. */
+    private final java.util.Set<String> offlineServers = new java.util.HashSet<>();
+
     private static final String HEALTHY_STATS = """
             {"bots":[{"botId":"a","serverName":"Rustafied","wsConnected":true,"chatMuted":false}],
              "fcmConnections":2,
@@ -58,6 +61,9 @@ class HealthMonitorTest {
                 new BackendConfig.BotConfig("http://node:2266", "ws://node:7090/ws", "key"),
                 userRepository, botRepository) {
             @Override Instant now() { return now; }
+            @Override boolean gameServerReachable(String hostPort) {
+                return !offlineServers.contains(hostPort);
+            }
         };
         // No gateway configured by default; the gateway tests set it.
         ReflectionTestUtils.setField(monitor, "bmGatewayUrl", "");
@@ -246,6 +252,78 @@ class HealthMonitorTest {
 
         verify(router).raise(eq("bots.down"), eq(Alert.Severity.WARNING),
                 contains("1 of 2"), contains("botId: b2"));
+    }
+
+    /**
+     * Most of prod's bots.down WARNINGs were a game server that was simply
+     * offline: shut down, mid-wipe, or gone. Owner's call 2026-10-19: keep it in
+     * the log, never in Discord. INFO is the severity that means exactly that.
+     */
+    @Test
+    void aBotOnAnOfflineGameServerIsLoggedNotPaged() {
+        offlineServers.add("1.2.3.4:28082");
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[{"botId":"b1","server":"1.2.3.4:28082","serverName":"Gone",
+                                  "wsConnected":false},
+                                 {"botId":"b2","server":"5.6.7.8:28082","wsConnected":true}],
+                         "fcmConnections":2,"discord":{"enabled":false}}
+                        """);
+
+        monitor.check();
+        advance(HealthMonitor.GRACE_BOTS.plusMinutes(1));
+        monitor.check();
+
+        verify(router, never()).raise(eq("bots.down"), any(), anyString(), anyString());
+        verify(router).raise(eq("bots.server-offline"), eq(Alert.Severity.INFO),
+                anyString(), contains("botId: b1"));
+    }
+
+    /**
+     * The probe only excuses a server that refuses us. One that answers while
+     * our bot still cannot connect is our fault and pages as before, and the
+     * offline bot leaves the denominator the way a latched one does.
+     */
+    @Test
+    void aReachableServerWithADownBotIsStillOurFault() {
+        offlineServers.add("1.2.3.4:28082");
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[{"botId":"b1","server":"1.2.3.4:28082","wsConnected":false},
+                                 {"botId":"b2","server":"5.6.7.8:28082","wsConnected":false},
+                                 {"botId":"b3","server":"9.9.9.9:28082","wsConnected":true}],
+                         "fcmConnections":2,"discord":{"enabled":false}}
+                        """);
+
+        monitor.check();
+        advance(HealthMonitor.GRACE_BOTS.plusMinutes(1));
+        monitor.check();
+
+        verify(router).raise(eq("bots.down"), eq(Alert.Severity.WARNING),
+                contains("1 of 2"), contains("botId: b2"));
+    }
+
+    /** The server coming back clears the condition rather than leaving it stuck. */
+    @Test
+    void anOfflineServerComingBackResolves() {
+        offlineServers.add("1.2.3.4:28082");
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[{"botId":"b1","server":"1.2.3.4:28082","wsConnected":false}],
+                         "fcmConnections":2,"discord":{"enabled":false}}
+                        """);
+        monitor.check();
+        advance(HealthMonitor.GRACE_BOTS.plusMinutes(1));
+        monitor.check();
+
+        when(restTemplate.getForObject(contains("/stats"), eq(String.class)))
+                .thenReturn("""
+                        {"bots":[{"botId":"b1","server":"1.2.3.4:28082","wsConnected":true}],
+                         "fcmConnections":2,"discord":{"enabled":false}}
+                        """);
+        monitor.check();
+
+        verify(router).clear("bots.server-offline");
     }
 
     /** Mongo being down already has its own alert; it must never cost this one. */

@@ -14,6 +14,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -68,6 +71,9 @@ public class HealthMonitor {
     static final Duration GRACE_MONGO = Duration.ofMinutes(1);
     /** A muted chat is a user-visible fault, but servers do it during restarts. */
     static final Duration GRACE_CHAT_MUTE = Duration.ofMinutes(30);
+
+    /** Connect timeout for the offline-game-server probe; only down bots are probed. */
+    static final int PROBE_TIMEOUT_MS = 3000;
 
     private final AlertRouter alerts;
     private final RustPlusAppWebsocketConnector connector;
@@ -243,8 +249,11 @@ public class HealthMonitor {
         }
 
         List<BotRef> down = new ArrayList<>();
+        List<BotRef> offline = new ArrayList<>();
         List<BotRef> muted = new ArrayList<>();
         List<BotRef> rejected = new ArrayList<>();
+        // One probe per game server per pass, however many of its bots are down.
+        Map<String, Boolean> reachable = new HashMap<>();
         int disconnected = 0;
         for (JsonNode bot : bots) {
             BotRef ref = new BotRef(bot.path("botId").asText("?"),
@@ -264,17 +273,30 @@ public class HealthMonitor {
                 // and the dashboard banner + admin runtime column already say so.
                 rejected.add(ref);
             } else if (!up) {
-                down.add(ref);
+                // A game server that is shut down, mid-wipe or gone for good drops
+                // its bots too, and that was most of the bots.down WARNINGs on prod
+                // (54 in the 30 days to 2026-10-19, one dead server re-notifying
+                // every 6h). If its Rust+ port refuses a plain TCP connect, the
+                // server is offline and there is nothing for us to fix: log only.
+                // Only a server that answers while our bot still cannot connect
+                // is our fault.
+                String server = bot.path("server").asText("");
+                if (!server.isEmpty() && !reachable.computeIfAbsent(server, this::gameServerReachable)) {
+                    offline.add(ref);
+                } else {
+                    down.add(ref);
+                }
             }
             if (bot.path("chatMuted").asBoolean(false)) {
                 muted.add(ref);
             }
         }
 
-        // Latched bots are out of the down math entirely — including the
-        // denominator, so "every running bot is disconnected" still means US
-        // when the only survivor is a bot that is down by design.
-        int considered = total - rejected.size();
+        // Latched bots and bots on an offline server are out of the down math
+        // entirely — including the denominator, so "every running bot is
+        // disconnected" still means US when the only survivors are bots that
+        // are down for reasons we cannot fix.
+        int considered = total - rejected.size() - offline.size();
         if (down.isEmpty()) {
             resolve("bots.down");
         } else {
@@ -286,6 +308,17 @@ public class HealthMonitor {
                     all ? "every running bot is disconnected"
                             : down.size() + " of " + considered + " bots are disconnected",
                     shortList(describe(down)));
+        }
+
+        if (offline.isEmpty()) {
+            resolve("bots.server-offline");
+        } else {
+            // INFO: in the log and /admin/alerts, never in Discord (the webhook
+            // floor is WARNING). Owner's call 2026-10-19.
+            degraded("bots.server-offline", GRACE_BOTS, Alert.Severity.INFO,
+                    offline.size() + " bot(s) waiting on an offline game server",
+                    "the Rust+ port refuses connections, nothing to fix on our side - "
+                            + shortList(describe(offline)));
         }
 
         if (rejected.isEmpty()) {
@@ -464,6 +497,28 @@ public class HealthMonitor {
      */
     Instant now() {
         return Instant.now();
+    }
+
+    /**
+     * Whether the game server's Rust+ port accepts a TCP connection at all.
+     * {@code hostPort} is node-bot's {@code server} field, "ip:appPort".
+     * Overridable for the same reason as {@link #now()}: a test must not dial
+     * the internet. Anything unparseable counts as reachable, so a malformed
+     * field can never hide a real bots.down.
+     */
+    boolean gameServerReachable(String hostPort) {
+        int colon = hostPort.lastIndexOf(':');
+        if (colon <= 0) return true;
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(hostPort.substring(0, colon),
+                    Integer.parseInt(hostPort.substring(colon + 1))), PROBE_TIMEOUT_MS);
+            return true;
+        } catch (IllegalArgumentException e) {
+            // bad port number (NumberFormatException is one of these)
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private void resolve(String key) {
