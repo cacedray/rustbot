@@ -60,7 +60,6 @@ public class SteamAuthController {
     static final String TICKET_PURPOSE_CLAIM = "purpose";
     static final String TICKET_PURPOSE = "steam_register";
     static final String TICKET_PERSONA_CLAIM = "sname";
-    static final String TICKET_AVATAR_CLAIM = "savatar";
     static final long TICKET_TTL_MS = 10 * 60 * 1000;
 
     private final SteamAuthService steamAuthService;
@@ -109,8 +108,7 @@ public class SteamAuthController {
         if (steamId == null) {
             return redirect(origin + "/login#steam_error=verify_failed");
         }
-        SteamAuthService.SteamProfile profile = steamAuthService.fetchProfile(steamId);
-        String persona = profile.persona();
+        String persona = steamAuthService.fetchPersonaName(steamId);
 
         Optional<User> existing = userRepository.findBySteamId(steamId);
         if (existing.isEmpty()) {
@@ -120,7 +118,6 @@ public class SteamAuthController {
             Map<String, Object> claims = new HashMap<>();
             claims.put(TICKET_PURPOSE_CLAIM, TICKET_PURPOSE);
             if (persona != null) claims.put(TICKET_PERSONA_CLAIM, persona);
-            if (profile.avatar() != null) claims.put(TICKET_AVATAR_CLAIM, profile.avatar());
             String ticket = jwtService.generatePurposeToken(claims, steamId, TICKET_TTL_MS);
             log.info("steam login: unknown steamId {} ({}) - issuing registration ticket",
                     steamId, persona);
@@ -133,13 +130,10 @@ public class SteamAuthController {
             // Same policy as password login: a banned account learns nothing.
             return redirect(origin + "/login#steam_error=login_failed");
         }
-        // The persona (and avatar, for the friends panel) is refreshed on
-        // EVERY login — that's the "current steam identity" the mappings want.
-        boolean personaChanged = persona != null && !persona.equals(user.getSteamName());
-        boolean avatarChanged = profile.avatar() != null && !profile.avatar().equals(user.getSteamAvatar());
-        if (personaChanged || avatarChanged) {
-            if (personaChanged) user.setSteamName(persona);
-            if (avatarChanged) user.setSteamAvatar(profile.avatar());
+        // The persona is refreshed on EVERY login — that's the "current steam
+        // name" the chat mapping wants.
+        if (persona != null && !persona.equals(user.getSteamName())) {
+            user.setSteamName(persona);
             userRepository.save(user);
         }
         String jwt = jwtService.generateToken(UsrDetails.fromUser(user));
@@ -180,7 +174,6 @@ public class SteamAuthController {
         user.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
         user.setSteamId(steamId);
         user.setSteamName(ticket.get(TICKET_PERSONA_CLAIM, String.class));
-        user.setSteamAvatar(ticket.get(TICKET_AVATAR_CLAIM, String.class));
         user.setGrantedAuthorities(new ArrayList<>());
         try {
             userRepository.save(user);
@@ -233,8 +226,6 @@ public class SteamAuthController {
         user.setSteamId(steamId);
         String persona = ticket.get(TICKET_PERSONA_CLAIM, String.class);
         if (persona != null) user.setSteamName(persona);
-        String avatar = ticket.get(TICKET_AVATAR_CLAIM, String.class);
-        if (avatar != null) user.setSteamAvatar(avatar);
         try {
             userRepository.save(user);
         } catch (DuplicateKeyException e) {

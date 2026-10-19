@@ -3,7 +3,6 @@ import AppFooter from '../components/AppFooter';
 import BotTable from '../components/BotTable';
 import BotSettings from '../components/BotSettings';
 import DiscordMark from '../components/DiscordMark';
-import FriendsPanel from '../components/FriendsPanel';
 import { DISCORD_BOT_INVITE_URL } from '../links';
 import { useBots } from '../context/BotsContext';
 import { useAuth } from '../context/AuthContext';
@@ -62,9 +61,7 @@ const Dashboard = () => {
   const atLimit = runningLimit !== null && runningCount >= runningLimit;
 
   return (
-    // content-friends: the left rail hosts the 360px friends panel, which the
-    // shared 200px rail reserve cannot fit (see App.css .content-friends).
-    <div className='content content-friends'>
+    <div className='content'>
       <AppHeader
         identName="Dashboard"
         // One flex child, not two: .hdr-ident-sub is a flex row with an 8px gap
@@ -77,26 +74,21 @@ const Dashboard = () => {
           </span>
         }
         actions={
-          <>
-            <button
-              id='discord-invite'
-              className='ghost-btn'
-              type='button'
-              onClick={openDiscordInvite}
-              title='Puts Rustbot in a Discord server you run, so team chat mirrors there and !commands work from it. Not the Discord link in the bar, which joins ours.'
-            >
-              <DiscordMark />
-              {/* "Add to Discord" read as "join a Discord" to anyone who had not
-                  already worked out that this is an OAuth invite — and the bar now
-                  has a link that really does mean that. Naming the bot and whose
-                  Discord it lands in is the whole fix. Deliberately not "your
-                  server": in this UI a server is a RUST server, everywhere else. */}
-              <span>Add bot to your Discord</span>
-            </button>
-            {/* Friends + standing list live in the rail's leftover width; on
-                phones the rail stacks above the tables (720px breakpoint). */}
-            <FriendsPanel />
-          </>
+          <button
+            id='discord-invite'
+            className='ghost-btn'
+            type='button'
+            onClick={openDiscordInvite}
+            title='Puts Rustbot in a Discord server you run, so team chat mirrors there and !commands work from it. Not the Discord link in the bar, which joins ours.'
+          >
+            <DiscordMark />
+            {/* "Add to Discord" read as "join a Discord" to anyone who had not
+                already worked out that this is an OAuth invite — and the bar now
+                has a link that really does mean that. Naming the bot and whose
+                Discord it lands in is the whole fix. Deliberately not "your
+                server": in this UI a server is a RUST server, everywhere else. */}
+            <span>Add bot to your Discord</span>
+          </button>
         }
       />
       <main className="page-main">

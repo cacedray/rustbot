@@ -180,26 +180,12 @@ export interface DashboardPairing {
   detail: string; // the user-facing sentence
 }
 
-// Command authority for the team panel's role chips (friends & roles): the
-// owner's standing lists plus this bot's per-wipe grants. The web derives a
-// member's effective role from these exactly like the chat gate does.
-export interface DashboardAuth {
-  ownerSteamId: string | null;
-  playerId: string | null; // the paired account — always Owner
-  trustedSteamIds: string[];
-  officerSteamIds: string[];
-  wipeAuthSteamIds: string[];
-  authBypassed: boolean;
-}
-
 // One /ws push frame's payload (node-bot gm/dashboardSnapshot.js). Sub-fields
 // are null while the bot's polls haven't landed yet (first ~2s, or mid-wipe).
 export interface DashboardSnapshot {
   now: number;
   // Optional: a node-bot from before this field simply doesn't send it.
   pairing?: DashboardPairing | null;
-  // Optional for the same reason.
-  auth?: DashboardAuth | null;
   server: DashboardServerInfo | null;
   mapVersion: string | null;
   team: DashboardTeam | null;

@@ -148,33 +148,6 @@ The two paths that hit it answer differently on purpose:
 The dashboard header counts the account's own running bots against the limit
 ("15 servers · 2 of 4 running") off `GET /bots/limits`.
 
-## Friends, command roles and the dashboard ACL (2026-08-17)
-
-In-game `!commands` are role-gated: anyone in team chat gets `!pop` `!time`
-`!wipe` `!help`, everything else needs the bot OWNER's trust. The owner keeps
-one **standing list** on their user doc (`trustedSteamIds` /
-`officerSteamIds` — cross-wipe, every bot they own; chat grants the officer
-tier with `!admin` / `!unadmin`); per-bot `!auth` grants
-and the `!bypassauth` switch live on the bot doc and die with the wipe. The
-gate itself runs in node-bot (`rustplus/commandAuth.js`) off the sender's
-steamId; Discord ordinary commands stay ungated, Discord GRANT commands check
-the author's linked Discord id. Friends (java-backend `friendships` /
-`friend_requests` / `notifications` collections, `FriendService`) land on each
-other's standing lists as trusted on accept, and a friend's dashboard is
-auto-shared once their steamId has been on that bot's live team
-(`bot.dashboardShareSteamIds`, fed by node-bot's team poll). Kicked for
-space, or a new team after the leader went offline, does not take it away;
-the owner drops it in settings (unfriend and untrust; either grant left in
-place keeps the share). Trusted and admin teammates who are not friends
-follow the same sticky rule. Wipe-auth is live-team only: they see that
-bot's dashboard while on the group and lose it when they leave.
-`BotAccessPolicy` is the one statement of the web ACL: canView (owner /
-whitelist / admin / sticky friend-trust-admin share / wipe-auth on team),
-canInput (standing list), canPower
-(officers). Friend presence is ephemeral and in-memory only
-(`PresenceService`) — "online" means "on the live team of a running bot",
-nothing is written to a Steam-keyed collection.
-
 ## Who is looking at the site (visitor analytics)
 
 `POST /analytics/collect` is the **only public unauthenticated write** in the

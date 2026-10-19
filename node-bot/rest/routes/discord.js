@@ -1,6 +1,5 @@
 const express = require("express");
 const { makeLog } = require("../../util/log.js");
-const { resolveRole } = require("../../rustplus/commandAuth.js");
 const log = makeLog("rest").child("discord");
 
 // The connector's side of the Discord split.
@@ -22,29 +21,18 @@ function addDiscordRoute(botManager) {
 	// Which bot mirrors this channel. The bridge needs it for `!bind`'s
 	// "already linked to X" branch and to decide whether a slash command has
 	// anywhere to go. Answers a small DTO, never the live bot object.
-	//
-	// With `discordId` the DTO also says what that Discord account IS to the
-	// bound bot (`callerRole`: owner / officer / guest, the same gate the grant
-	// commands use). `!switch` needs it: the owner of the server a channel
-	// already mirrors, or one of their officers, may move the channel without
-	// holding Manage Channels there (DiscordBotCommands.resolveAndBind).
 	router.get("/botByChannel", (req, res) => {
-		const { channelId, discordId } = req.query;
-		const bot = botManager.getBotByChannel(channelId);
-		if (!bot) return res.json(null);
-		const dto = { botId: bot.botId, serverName: bot.serverName };
-		if (discordId) dto.callerRole = resolveRole({ discordId }, bot.auth);
-		res.json(dto);
+		const bot = botManager.getBotByChannel(req.query.channelId);
+		res.json(bot ? { botId: bot.botId, serverName: bot.serverName } : null);
 	});
 
 	// A "!command" typed in a bound channel. Fire-and-forget by design: the
 	// answer arrives in team chat and mirrors back to Discord on its own path,
-	// so there is nothing to return and nothing to wait for. `discordId` is the
-	// author's Discord user id, checked by the grant commands only.
+	// so there is nothing to return and nothing to wait for.
 	router.post("/command", (req, res) => {
-		const { channelId, command, sender, discordId } = req.body || {};
+		const { channelId, command, sender } = req.body || {};
 		if (!channelId || !command) return res.status(400).json({ error: "channelId and command required" });
-		botManager.handleDiscordCommand(channelId, command, sender, discordId);
+		botManager.handleDiscordCommand(channelId, command, sender);
 		res.json({ ok: true });
 	});
 

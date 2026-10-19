@@ -229,34 +229,7 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
                 cmd: "!translate <lang> <text>",
                 desc: "Translate the text. Non-Latin results go to Discord, because Rust chat is ASCII-only.",
               },
-              { cmd: "!help", desc: "List every command you can use, in chat." },
-            ]}
-          />
-
-          <h3>Roles and trust</h3>
-          <p className="docs-note">
-            Commands are gated by trust. Anyone in team chat can use{" "}
-            <code className="docs-cmd">!pop</code>,{" "}
-            <code className="docs-cmd">!time</code>,{" "}
-            <code className="docs-cmd">!wipe</code> and{" "}
-            <code className="docs-cmd">!help</code>; everything else needs the
-            bot owner's trust. Trust is account-wide, applies on every server
-            you run and survives wipes; a wipe auth lasts until the map wipes.
-            Friends you accept on the dashboard are trusted automatically. An
-            admin (granted with <code className="docs-cmd">!admin</code>, or
-            the ADMIN chip on the friends panel) can also auth teammates and
-            start or stop your bot from a shared dashboard.
-          </p>
-          <CmdTable
-            rows={[
-              { cmd: "!trust <name>", desc: "Owner only. Trust a teammate: full commands, every server, survives wipes." },
-              { cmd: "!untrust <name>", desc: "Owner only. Drop them from your trusted list (removes admin too)." },
-              { cmd: "!admin <name>", desc: "Owner only. Make them an admin: they can !auth teammates and power the bot." },
-              { cmd: "!unadmin <name>", desc: "Owner only. Back to trusted." },
-              { cmd: "!auth <name>", desc: "Owner or admin. Let a teammate use commands until the map wipes." },
-              { cmd: "!unauth <name>", desc: "Owner or admin. Take this wipe's auth back." },
-              { cmd: "!bypassauth", desc: "Owner only. Gate off for this wipe: everyone in team chat can use commands." },
-              { cmd: "!unbypassauth", desc: "Owner only. Gate back on." },
+              { cmd: "!help", desc: "List every command in chat." },
             ]}
           />
         </section>
@@ -351,8 +324,7 @@ export const DocsBody: React.FC<{ runningLimit?: number }> = ({ runningLimit = 4
               channel; <code className="docs-cmd">!switch &lt;server&gt;</code>{" "}
               rebinds a busy one. You need the <strong>Manage Channels</strong>{" "}
               permission in that channel, so nobody else can point it at their
-              own server. The owner of the server a channel is already linked
-              to, and their officers, can switch it without that permission.
+              own server.
             </li>
           </ol>
           <p className="docs-note">

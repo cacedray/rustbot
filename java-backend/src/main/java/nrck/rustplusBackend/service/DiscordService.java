@@ -30,17 +30,14 @@ public class DiscordService {
     private static final long TOKEN_TTL_MS = 10 * 60 * 1000;
 
     private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
-    private final RustPlusService rustPlusService;
 
     public DiscordService(UserRepository userRepository, BotRepository botRepository,
                           PairTokenRepository pairTokenRepository,
-                          org.springframework.data.mongodb.core.MongoTemplate mongoTemplate,
-                          RustPlusService rustPlusService) {
+                          org.springframework.data.mongodb.core.MongoTemplate mongoTemplate) {
         this.userRepository = userRepository;
         this.botRepository = botRepository;
         this.pairTokenRepository = pairTokenRepository;
         this.mongoTemplate = mongoTemplate;
-        this.rustPlusService = rustPlusService;
     }
 
     private String randomToken() {
@@ -108,28 +105,12 @@ public class DiscordService {
                         new org.springframework.data.mongodb.core.query.Update().set("discordId", discordId),
                         nrck.rustplusBackend.model.User.class);
                 pairTokenRepository.delete(pt); // one-time: consume it
-                refreshAuthStateAfterLinkChange(user);
                 return ResponseEntity.ok(user.getUsername());
             }).orElseGet(() -> {
                 pairTokenRepository.delete(pt);
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body("user not found");
             });
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body("invalid token"));
-    }
-
-    /**
-     * A Discord link changed hands, which changes who the GRANT commands
-     * (!trust, !auth from Discord) recognise: the user's own running bots need
-     * the fresh ownerDiscordId, and any owner who made this user an OFFICER
-     * needs their officerDiscordIds recomputed. Running bots only; stopped
-     * ones pick it up from their next /bots/start payload.
-     */
-    private void refreshAuthStateAfterLinkChange(nrck.rustplusBackend.model.User user) {
-        rustPlusService.pushAuthStateForOwner(user.getId());
-        if (user.getSteamId() != null && !user.getSteamId().isBlank()) {
-            userRepository.findByOfficerSteamIdsContaining(user.getSteamId())
-                    .forEach(owner -> rustPlusService.pushAuthStateForOwner(owner.getId()));
-        }
     }
 
     //TODO: this fine for now but could expend to name and ip search at once

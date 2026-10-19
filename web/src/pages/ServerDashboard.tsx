@@ -18,7 +18,6 @@ import {
   fetchRustmapsUrl,
   getMapMeta,
 } from "../services/dashboardService";
-import { setStanding, setWipeAuth } from "../services/friendService";
 import LiveMap, { MarkerLayerSpec } from "../components/dashboard/LiveMap";
 import TeamRoster from "../components/dashboard/TeamRoster";
 import SmartSwitches from "../components/dashboard/SmartSwitches";
@@ -365,12 +364,6 @@ const ServerDashboard = () => {
 
   const bot = bots.find((b) => b.botId === botId);
   const serverName = snapshot?.server?.name || bot?.serverName || "Server";
-  // Role ACL (friends & roles): what THIS viewer may do here. False until the
-  // bot list arrives — the backend re-checks every call anyway, so an early
-  // click could only bounce. canPower gates the Start/Stop button; canInput
-  // gates switches, chat, and track-group edits (disabled, never hidden).
-  const canInput = bot?.canInput ?? false;
-  const canPower = bot?.canPower ?? false;
   // The bot list is the fastest truth (flips with the power switch); the push
   // error covers a deep link that lands before the list arrives.
   const botOff = bot ? !bot.running : push?.error === "bot-offline";
@@ -449,7 +442,7 @@ const ServerDashboard = () => {
       ? `${fmtGameClock(gameHourNow(gameTime, now))} · ${duskNote(gameTime, gameHourNow(gameTime, now), now)}`
       : `${mapSize ?? "—"} · ${liveState}`;
 
-  const actionsDisabled = !canInput || !push || !!push.error || stale;
+  const actionsDisabled = !push || !!push.error || stale;
 
   // `busy` marks a layer that is on but whose data is still coming. The node
   // heat map needs a BattleMetrics lookup, a CDN download and an image pass, so
@@ -512,15 +505,13 @@ const ServerDashboard = () => {
         actions={
           <button
             className={`ghost-btn${bot?.running ? " danger" : ""}`}
-            disabled={!bot || powerBusy || !canPower}
+            disabled={!bot || powerBusy}
             onClick={togglePower}
             title={
               bot
-                ? !canPower
-                  ? "Only the owner or an admin can start or stop this bot"
-                  : bot.running
-                    ? "Stop this bot"
-                    : "Start this bot"
+                ? bot.running
+                  ? "Stop this bot"
+                  : "Start this bot"
                 : "waiting for the server list…"
             }
           >
@@ -536,16 +527,7 @@ const ServerDashboard = () => {
               <span className="panel-title">Team</span>
               <span className="panel-meta">{teamMeta}</span>
             </div>
-            <TeamRoster
-              team={team}
-              mapSize={mapSize}
-              now={now}
-              auth={snapshot?.auth ?? null}
-              isOwner={bot?.isOwner}
-              canPower={canPower}
-              onSetStanding={(steamId, standing) => setStanding(steamId, standing, token)}
-              onWipeAuth={(steamId, grant) => setWipeAuth(botId, steamId, grant, token)}
-            />
+            <TeamRoster team={team} mapSize={mapSize} now={now} />
           </section>
 
           {/* TrackedTeams owns its whole panel (head + ALL/ONLINE filter) —
@@ -559,7 +541,6 @@ const ServerDashboard = () => {
               groups={trackedGroups}
               players={trackedPlayers}
               now={now}
-              disabled={actionsDisabled}
             />
           </section>
         </div>
@@ -586,7 +567,6 @@ const ServerDashboard = () => {
                   token={token}
                   group={snapshot?.groups?.find((g) => g.name === mapPanel.name) ?? null}
                   onClose={() => setMapPanel(null)}
-                  disabled={actionsDisabled}
                 />
               )}
               {banner && <div className="live-banner">{banner}</div>}

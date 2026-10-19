@@ -234,12 +234,11 @@ class BotManager {
 	// `origin` says WHY this start happened — "ui" (dashboard/admin button), "fcm"
 	// (a server pairing arrived), "restore" (backend re-pushing running bots after a
 	// reconnect) or "unknown" from an older caller. It exists because every start
-	// looks identical from outside: the cold-start team-chat lines (started +
-	// the temporary auth note), and no
+	// looks identical from outside: one "Rustbot started!" line in team chat, and no
 	// way to tell a user pressing Start from a pairing landing. Working out which of
 	// the two happened on 2026-07-22 took a full forensic pass over Mongo and still
 	// ended ambiguous.
-	startServer(botId, serverIp, serverPort, steam, token, discordChannelId, teamTimesEnabled, lastTeamOnlineAt, teamLastOnline, origin, authState) {
+	startServer(botId, serverIp, serverPort, steam, token, discordChannelId, teamTimesEnabled, lastTeamOnlineAt, teamLastOnline, origin) {
 		const why = origin || "unknown";
 		const existing = this.runningServers[botId];
 		if (existing) {
@@ -260,13 +259,6 @@ class BotManager {
 				if (teamTimesEnabled !== undefined) {
 					existing.teamTimesEnabled = !!teamTimesEnabled;
 				}
-				// Same for the authority state: standing lists and per-wipe grants
-				// are persisted on every change, so the doc's copy wins a drift.
-				if (authState !== undefined) existing.applyAuthState(authState);
-				// A re-push usually means the BACKEND (re)connected — its roster
-				// copy and the friends panel's in-memory presence may be gone.
-				// Forcing the next team poll to re-send costs one POST.
-				existing.teamRosterKey = null;
 				// lastTeamOnlineAt and teamLastOnline are deliberately NOT
 				// re-applied: the running instance's in-memory clocks are fresher
 				// than the doc (its stamps are throttled to 30-min heartbeats,
@@ -298,19 +290,8 @@ class BotManager {
 			teamTimesEnabled,
 			lastTeamOnlineAt,
 			teamLastOnline,
-			authState,
 		);
 		this.sendStatusUpdate();
-	}
-
-	// Live authority push from the backend (friend accepted, panel edit,
-	// Discord link changed): apply onto the running instance. false = not
-	// running, which the backend treats as fine — the doc rides /bots/start.
-	applyAuthState(botId, state) {
-		const bot = this.runningServers[botId];
-		if (!bot) return false;
-		bot.applyAuthState(state);
-		return true;
 	}
 
 	stopServer(botId) {
@@ -504,32 +485,6 @@ class BotManager {
 	// ago") — best-effort, throttled by the caller like the stamp above.
 	saveTeamLastOnline(botId, map) {
 		if (this.rest && botId) this.rest.saveTeamLastOnline(botId, map);
-	}
-
-	// Current roster + online set ([{steamId, name, online}]) — the backend
-	// derives bot.teamSteamIds (live roster that feeds sticky dashboard share) and the friends
-	// panel's ephemeral presence from it. Written on change only (see
-	// RustPlusBot.maintainTeamRoster).
-	saveTeamRoster(botId, roster) {
-		if (this.rest && botId) this.rest.saveTeamRoster(botId, roster);
-	}
-
-	// A standing-list delta from an in-game grant command (trust / untrust /
-	// officer / unofficer). The backend applies it to the OWNER's user doc and
-	// re-pushes the resulting auth state to every running bot that owner has —
-	// including this one, which already applied it in memory (idempotent).
-	// `name` is the target's current in-game name, kept for display only.
-	pushStandingChange(botId, op, steamId, name) {
-		if (this.rest && botId) this.rest.pushStandingChange(botId, op, steamId, name);
-	}
-
-	// This bot's per-wipe auth list, full-set replace (like teamLastOnline).
-	saveWipeAuth(botId, steamIds) {
-		if (this.rest && botId) this.rest.saveWipeAuth(botId, steamIds);
-	}
-
-	saveAuthBypassed(botId, enabled) {
-		if (this.rest && botId) this.rest.saveAuthBypassed(botId, enabled);
 	}
 
 	// FCM listener control. `desired` "on"/"off" is explicit and idempotent — the
@@ -904,10 +859,7 @@ class BotManager {
 		if (!text) return false;
 		this.logChat(botId, { kind: "web", sender, steamId: null, message: text });
 		if (text.startsWith("!")) {
-			// Web chat carries no Steam or Discord identity: ordinary commands
-			// run ungated (the dashboard's canInput ACL is the gate), grant
-			// commands are refused by origin (commandAuth.js).
-			bot.RustCommandHandler.dispatch(text, sender, { origin: "web" });
+			bot.RustCommandHandler.dispatch(text, sender);
 		} else {
 			bot.relayChatToGame(sender, text);
 		}
@@ -1104,11 +1056,8 @@ class BotManager {
 	}
 
 	// Run a !command typed in a bound Discord channel against that channel's bot.
-	// Responses go to in-game team chat and mirror back to Discord. `discordId`
-	// is the author's Discord user id (the bridge sends it) — ordinary commands
-	// stay gated by channel membership alone, but the GRANT commands check it
-	// against the owner's / officers' linked ids (commandAuth.js).
-	handleDiscordCommand(channelId, commandMessage, sender, discordId) {
+	// Responses go to in-game team chat and mirror back to Discord.
+	handleDiscordCommand(channelId, commandMessage, sender) {
 		const bot = this.getBotByChannel(channelId);
 		if (!bot) return; // channel isn't bound to a running bot
 		// Same budget as the relay: !pop and !time each issue a fresh getInfo /
@@ -1121,10 +1070,7 @@ class BotManager {
 			steamId: null,
 			message: commandMessage,
 		});
-		bot.RustCommandHandler.dispatch(commandMessage, sender, {
-			origin: "discord",
-			discordId: discordId ? String(discordId) : null,
-		});
+		bot.RustCommandHandler.dispatch(commandMessage, sender);
 	}
 
 	// Resolve which running bot an FCM event (alarm / entity pairing) belongs to,

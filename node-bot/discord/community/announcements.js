@@ -100,26 +100,6 @@ const RELEASES = [
 			"**Fixed routing issue on /login**",
 		].join("\n"),
 	},
-	{
-		version: "v0.9.0",
-		// Approved wording 2026-08-18. The heading is the idempotency key, so
-		// changing it would repost rather than edit.
-		body: [
-			"## Rustbot v0.9.0 is live",
-			"",
-			"**Friends and command trust.**",
-			"",
-			"Not everyone in team chat can run the bot any more. !pop, !time, !wipe and !help stay open. Tracking and switches need the owner's trust.",
-			"",
-			"Trust a teammate with !trust or !admin (every server you run, survives wipes), for this wipe with !auth, or add them as a friend on the dashboard. Friends you accept are trusted automatically. Unfriending does not drop trust.",
-			"",
-			"An admin can !auth teammates and start or stop your bots from a dashboard they can already see. Once a friend, a trusted player, or an admin has been on that bot's team, they keep that dashboard even if they get kicked for space or a new team forms. Someone you only !auth sees it while they are on that team, and loses it when they leave.",
-			"",
-			"Ordinary Discord commands are unchanged: they follow who can post in the bound channel.",
-			"",
-			"https://rustbot.ccdray.com/rust-team-friends",
-		].join("\n"),
-	},
 ];
 
 /** The line both the post and the lookup agree on. */

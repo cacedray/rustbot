@@ -202,29 +202,12 @@ function pairingOf(bot) {
 	};
 }
 
-// Command authority for the team panel's role chips: the owner's standing
-// lists plus this bot's per-wipe grants, arrays for JSON. The web derives each
-// member's effective role from these the same way the chat gate does.
-function authOf(bot) {
-	const a = bot && bot.auth;
-	if (!a) return null;
-	return {
-		ownerSteamId: a.ownerSteamId || null,
-		playerId: a.playerId || null,
-		trustedSteamIds: [...a.trustedSteamIds],
-		officerSteamIds: [...a.officerSteamIds],
-		wipeAuthSteamIds: [...a.wipeAuthSteamIds],
-		authBypassed: !!a.authBypassed,
-	};
-}
-
 function buildDashboardSnapshot(bot, now) {
 	if (!bot) return null;
 	const info = bot.serverInfo || null;
 	return {
 		now,
 		pairing: pairingOf(bot),
-		auth: authOf(bot),
 		server: info
 			? {
 					name: info.name || null,

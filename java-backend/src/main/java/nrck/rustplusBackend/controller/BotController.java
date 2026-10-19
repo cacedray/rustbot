@@ -217,53 +217,6 @@ public class BotController {
         return rustplusService.setTeamTimes(authentication, botId, enabled);
     }
 
-    // --- command authority (friends & roles) ---
-
-    // Standing-list delta from an in-game grant command (node push) or the
-    // owner. `name` is the target's current in-game name, display only.
-    @PostMapping("/standing")
-    public ResponseEntity<String> standing(Authentication authentication, @RequestParam String botId,
-                                           @RequestParam String op, @RequestParam String steamId,
-                                           @RequestParam(required = false) String name) {
-        return rustplusService.applyStanding(authentication, botId, op, steamId, name);
-    }
-
-    // Per-wipe !auth list, full-set replace pushed by the node.
-    @PostMapping("/setWipeAuth")
-    public ResponseEntity<String> setWipeAuth(Authentication authentication, @RequestParam String botId,
-                                              @RequestBody java.util.List<String> steamIds) {
-        return rustplusService.setWipeAuth(authentication, botId, steamIds);
-    }
-
-    @PostMapping("/setAuthBypassed")
-    public ResponseEntity<String> setAuthBypassed(Authentication authentication, @RequestParam String botId,
-                                                  @RequestParam boolean enabled) {
-        return rustplusService.setAuthBypassed(authentication, botId, enabled);
-    }
-
-    // Team roster + online flags from the node's team poll, written on change —
-    // feeds the sticky dashboard share and ephemeral friend presence.
-    @PostMapping("/setTeamRoster")
-    public ResponseEntity<String> setTeamRoster(Authentication authentication, @RequestParam String botId,
-                                                @RequestBody java.util.Map<String, Object> body) {
-        Object members = body.get("members");
-        @SuppressWarnings("unchecked")
-        java.util.List<java.util.Map<String, Object>> rows =
-                members instanceof java.util.List<?> ? (java.util.List<java.util.Map<String, Object>>) members : null;
-        return rustplusService.setTeamRoster(authentication, botId, rows);
-    }
-
-    // Wipe-auth grant/revoke from the live dashboard's team panel (owner or
-    // officer — the canPower set).
-    @PostMapping("/dashboard/wipeAuth")
-    public ResponseEntity<String> dashboardWipeAuth(Authentication authentication, @RequestParam String botId,
-                                                    @RequestBody java.util.Map<String, Object> body) {
-        Object steamId = body.get("steamId");
-        if (steamId == null) return ResponseEntity.badRequest().build();
-        return rustplusService.dashboardWipeAuth(authentication, botId,
-                String.valueOf(steamId), Boolean.TRUE.equals(body.get("grant")));
-    }
-
     // Hibernation clock push from the node-bot (epoch ms of the last teammate
     // seen online) — see RustPlusBot.lastTeamOnlineAt.
     @PostMapping("/setLastTeamOnline")

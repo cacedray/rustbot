@@ -236,35 +236,6 @@ const Landing: React.FC = () => {
                                 <div className="lp-chat-reply">[es] hola chicos</div>
                             </div>
                         </article>
-
-                        <article className="lp-card half">
-                            <div className="lp-card-body">
-                                <div className="lp-card-tag">Trust</div>
-                                <h3>Teammates you trust, not everyone in chat</h3>
-                                <p>
-                                    Tracking and switches need the owner's trust. Add someone
-                                    with !trust or !admin, or as a friend on the dashboard.
-                                    Anyone else still gets pop, time, wipe and help.
-                                </p>
-                            </div>
-                            <div className="lp-proof lp-chat">
-                                <div>
-                                    <span className="lp-chat-who">rando</span>{" "}
-                                    <span className="lp-chat-said">!t lights</span>
-                                </div>
-                                <div className="lp-chat-reply">
-                                    That command needs trust. Ask the owner or an admin.
-                                </div>
-                                <div>
-                                    <span className="lp-chat-who">nils</span>{" "}
-                                    <span className="lp-chat-said">!trust rando</span>
-                                </div>
-                                <div className="lp-chat-reply">
-                                    Trusted rando. They can use bot commands on every server you
-                                    run.
-                                </div>
-                            </div>
-                        </article>
                     </div>
                 </div>
             </section>

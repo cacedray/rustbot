@@ -28,18 +28,6 @@ function makeBot({
 	bot.upkeepAlerted = new Set();
 	bot.watchSeen = new Set();
 	bot.wipeCheckInFlight = false;
-	// Command authority (constructor state too): a wipe clears the per-wipe
-	// grants and leaves nothing else here.
-	bot.auth = {
-		playerId: "1",
-		ownerSteamId: null,
-		ownerDiscordId: null,
-		trustedSteamIds: new Set(),
-		officerSteamIds: new Set(),
-		officerDiscordIds: new Set(),
-		wipeAuthSteamIds: new Set(["765X"]),
-		authBypassed: true,
-	};
 	bot.sent = [];
 	bot.sendTeamMessage = (m) => bot.sent.push(m);
 	bot.rustplus = {
@@ -141,10 +129,6 @@ test("checkWipe purges everything and announces on a new wipeTime", async () => 
 	assert.equal(bot.feed.resets, 1);
 	assert.equal(bot.playerTracker.cleared, 1);
 	assert.equal(bot.serverInfo.mapSize, 4000);
-	// Per-wipe authority dies with the map (the backend clears the doc's copy
-	// inside clearDevices).
-	assert.equal(bot.auth.wipeAuthSteamIds.size, 0);
-	assert.equal(bot.auth.authBypassed, false);
 	assert.equal(bot.sent.length, 1);
 	assert.match(bot.sent[0], /Wipe detected/);
 	assert.match(bot.sent[0], /2 paired devices/);

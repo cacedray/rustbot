@@ -47,35 +47,6 @@ type DashboardCallback = (msg: DashboardPush) => void;
 // heals itself. Page unmount removes its own entry via unsubscribeDashboard.
 const dashboardSubs = new Map<string, DashboardCallback>();
 
-// A notification pushed live (friend request/accept — the header bell).
-// Server-side persisted; this push only spares the bell a poll.
-export interface NotificationPush {
-  type: "notification";
-  unread: number;
-  notification: {
-    id: string;
-    kind: string;
-    payload: Record<string, string>;
-    read: boolean;
-    createdAt: number;
-  };
-}
-
-type NotificationCallback = (msg: NotificationPush) => void;
-
-// Same lifetime rule as dashboardSubs: survives reconnects, the bell removes
-// itself on unmount. A Set because several mounted bells (rare, but two tabs'
-// headers in one SPA instance is possible) all want the push.
-const notificationSubs = new Set<NotificationCallback>();
-
-export const subscribeNotifications = (cb: NotificationCallback) => {
-  notificationSubs.add(cb);
-};
-
-export const unsubscribeNotifications = (cb: NotificationCallback) => {
-  notificationSubs.delete(cb);
-};
-
 const sendIfOpen = (payload: object) => {
   if (socket && socket.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify(payload));
@@ -105,10 +76,6 @@ const toBotData = (attrs: RawBot): BotData => ({
   ownerName: attrs.ownerName,
   addedUsers: attrs.addedUsers ?? [],
   isOwner: attrs.isOwner,
-  // Older backend frames without the ACL flags: owners keep everything,
-  // shared users read as view-only until the next full push.
-  canInput: attrs.canInput ?? attrs.isOwner,
-  canPower: attrs.canPower ?? attrs.isOwner,
   dc: attrs.dc,
 });
 
@@ -204,8 +171,6 @@ export const initWebSocket = (onUpdate: BotUpdateCallback, token: string | null)
         onBotsUpdate?.((data as RawBot[]).map(toBotData));
       } else if (data && data.type === "dashboard") {
         dashboardSubs.get(data.botId)?.(data as DashboardPush);
-      } else if (data && data.type === "notification") {
-        notificationSubs.forEach((cb) => cb(data as NotificationPush));
       }
     } catch (err) {
       console.error("Invalid WS message:", err);

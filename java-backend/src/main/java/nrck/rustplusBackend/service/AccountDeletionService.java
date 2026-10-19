@@ -39,7 +39,6 @@ public class AccountDeletionService {
     private final UserRepository userRepository;
     private final RustPlusCredentialsRepository credentialsRepository;
     private final RustPlusService rustPlusService;
-    private final FriendService friendService;
     private final CacheService cacheService;
     private final RestTemplate restTemplate;
     private final BackendConfig.BotConfig botConfig;
@@ -47,14 +46,12 @@ public class AccountDeletionService {
     public AccountDeletionService(UserRepository userRepository,
                                   RustPlusCredentialsRepository credentialsRepository,
                                   RustPlusService rustPlusService,
-                                  FriendService friendService,
                                   CacheService cacheService,
                                   RestTemplate restTemplate,
                                   BackendConfig.BotConfig botConfig) {
         this.userRepository = userRepository;
         this.credentialsRepository = credentialsRepository;
         this.rustPlusService = rustPlusService;
-        this.friendService = friendService;
         this.cacheService = cacheService;
         this.restTemplate = restTemplate;
         this.botConfig = botConfig;
@@ -89,11 +86,6 @@ public class AccountDeletionService {
             for (RustPlusBot bot : shared) {
                 rustPlusService.revokeSharedAccess(bot, userId);
             }
-
-            // Friendships, requests, notifications, and this steamId on every
-            // other user's standing lists — same shape as the allowedUsers
-            // pull above: the other accounts survive, only the grants go.
-            friendService.purgeUser(user);
 
             // Credentials before the user, or the credId pointer is gone and the
             // document becomes an unfindable orphan.

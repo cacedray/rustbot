@@ -9,7 +9,6 @@ import nrck.rustplusBackend.repo.BotRepository;
 import nrck.rustplusBackend.repo.ChatLogRepository;
 import nrck.rustplusBackend.repo.UserRepository;
 import org.bson.types.ObjectId;
-import org.springframework.context.ApplicationEventPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,9 +57,6 @@ public class RustPlusService {
     private final ChatLogRepository chatLogRepository;
     private final RestoreExecutor restoreExecutor;
     private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
-    private final BotAccessPolicy accessPolicy;
-    private final PresenceService presenceService;
-    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Optional ceiling on how many bots an account may OWN. <b>Off by default
@@ -98,7 +94,7 @@ public class RustPlusService {
     @Value("${app.max-running-bots-per-user:4}")
     private int maxRunningBotsPerUser;
 
-    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService, ChatLogRepository chatLogRepository, RestoreExecutor restoreExecutor, org.springframework.data.mongodb.core.MongoTemplate mongoTemplate, BotAccessPolicy accessPolicy, PresenceService presenceService, ApplicationEventPublisher eventPublisher) {
+    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService, ChatLogRepository chatLogRepository, RestoreExecutor restoreExecutor, org.springframework.data.mongodb.core.MongoTemplate mongoTemplate) {
         this.botConfig = botConfig;
         this.restTemplate = restTemplate;
         this.botRepository = botRepository;
@@ -108,9 +104,6 @@ public class RustPlusService {
         this.chatLogRepository = chatLogRepository;
         this.restoreExecutor = restoreExecutor;
         this.mongoTemplate = mongoTemplate;
-        this.accessPolicy = accessPolicy;
-        this.presenceService = presenceService;
-        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -157,85 +150,6 @@ public class RustPlusService {
      */
     private static boolean addressableKey(String key) {
         return key != null && !key.isEmpty() && key.indexOf('.') < 0 && key.charAt(0) != '$';
-    }
-
-    /**
-     * Field-scoped {@code $addToSet}/{@code $pull} on a USER document — the
-     * standing-list mutations, same contract and reasoning as
-     * {@link #applyToBot}.
-     */
-    private void applyToUser(String userId, org.springframework.data.mongodb.core.query.Update update) {
-        mongoTemplate.updateFirst(
-                org.springframework.data.mongodb.core.query.Query.query(
-                        org.springframework.data.mongodb.core.query.Criteria.where("_id").is(userId)),
-                update,
-                User.class);
-    }
-
-    /**
-     * POST a bot to the node's /bots/start with the owner's command-authority
-     * state folded in: the standing lists live on the OWNER's user document,
-     * and the node needs them at start (the chat role gate reads them). The
-     * carrier fields are {@code @Transient} on the bot, so nothing here ever
-     * touches the document.
-     */
-    private void postStart(RustPlusBot bot, String origin) {
-        userRepository.findById(bot.getOwnerId()).ifPresent(owner -> {
-            bot.setOwnerSteamId(owner.getSteamId());
-            bot.setOwnerDiscordId(owner.getDiscordId());
-            bot.setTrustedSteamIds(listOrEmpty(owner.getTrustedSteamIds()));
-            bot.setOfficerSteamIds(listOrEmpty(owner.getOfficerSteamIds()));
-            bot.setOfficerDiscordIds(officerDiscordIdsOf(owner));
-        });
-        restTemplate.postForObject(botConfig.REST_URL() + "/bots/start?origin=" + origin, bot, String.class);
-    }
-
-    private static List<String> listOrEmpty(List<String> list) {
-        return list == null ? List.of() : list;
-    }
-
-    /**
-     * The linked Discord ids behind the owner's officer steamIds — what lets an
-     * officer run !auth from a bound Discord channel. One $in query; officers
-     * without an account (or without Discord linked) simply contribute nothing.
-     */
-    List<String> officerDiscordIdsOf(User owner) {
-        List<String> officers = owner.getOfficerSteamIds();
-        if (officers == null || officers.isEmpty()) return List.of();
-        List<String> ids = new ArrayList<>();
-        userRepository.findBySteamIdIn(officers).forEach(u -> {
-            if (u.getDiscordId() != null && !u.getDiscordId().isBlank()) ids.add(u.getDiscordId());
-        });
-        return ids;
-    }
-
-    /**
-     * Push the owner's current authority state onto every RUNNING bot they
-     * have (node-bot merges it live). Called after every standing-list change
-     * (in-game grant, friend accept, panel edit) and after a Discord link
-     * change. Best-effort per bot: a stopped or unreachable bot picks the
-     * state up from its next /bots/start payload instead.
-     */
-    public void pushAuthStateForOwner(String ownerId) {
-        userRepository.findById(ownerId).ifPresent(owner -> {
-            Map<String, Object> state = new HashMap<>();
-            state.put("ownerSteamId", owner.getSteamId());
-            state.put("ownerDiscordId", owner.getDiscordId());
-            state.put("trustedSteamIds", listOrEmpty(owner.getTrustedSteamIds()));
-            state.put("officerSteamIds", listOrEmpty(owner.getOfficerSteamIds()));
-            state.put("officerDiscordIds", officerDiscordIdsOf(owner));
-            List<String> running = getRunningBots();
-            for (RustPlusBot bot : botRepository.findByOwnerId(ownerId)) {
-                if (!running.contains(bot.getId())) continue;
-                try {
-                    Map<String, Object> body = new HashMap<>(state);
-                    body.put("botId", bot.getId());
-                    restTemplate.postForObject(botConfig.REST_URL() + "/bots/authState", body, String.class);
-                } catch (Exception e) {
-                    log.warn("auth-state push to bot {} failed: {}", bot.getId(), e.getMessage());
-                }
-            }
-        });
     }
 
     /**
@@ -347,8 +261,6 @@ public class RustPlusService {
         }
         cacheService.removeBot(bot.getId());
         setBotField(bot.getId(), "running", false);
-        // A stopped bot's team poll is gone — its presence sightings die too.
-        presenceService.dropBot(bot.getId());
     }
 
     /**
@@ -455,7 +367,7 @@ public class RustPlusService {
 
         log.info("new bot {} created from pairing: {}:{} owner {}",
                 bot.getId(), bot.getIp(), bot.getPort(), ownerName);
-        postStart(bot, "fcm");
+        restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=fcm", bot, String.class);
 
         setServerName(bot.getId());
     }
@@ -511,7 +423,7 @@ public class RustPlusService {
                     existing.setRunning(true);
                     setBotField(existing.getId(), "running", true);
                     cacheService.addRunningBot(existing.getId());
-                    postStart(existing, "fcm");
+                    restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=fcm", existing, String.class);
                     return true;
                 })
                 .orElse(false);
@@ -688,10 +600,7 @@ public class RustPlusService {
     }
 
     public ResponseEntity<?> startBot(Authentication auth, String botId) {
-        // canPower: owner, admin, or an OFFICER with view access — a start
-        // reconnects a real team's bot and announces in their chat, so plain
-        // viewers (and merely-trusted friends) don't get the switch.
-        return botForCanPower(auth, botId).map(bot -> {
+        return hasBotAccessNew(auth, botId).map(bot -> {
             UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
             // One-per-team rule: refuse with the reason in the body — the web
             // shows this text verbatim. Checked on every UI start (not just
@@ -724,7 +633,7 @@ public class RustPlusService {
             // investigation needs first.
             log.info("start bot {} requested via UI by {}", botId,
                     ((UsrDetails) auth.getPrincipal()).getUsername());
-            postStart(bot, "ui");
+            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=ui", bot, String.class);
             cacheService.addRunningBot(botId);
             // Persist desired-running so the set survives a backend restart (#8).
             // Two fields, not the whole document: the read above happened before
@@ -733,7 +642,7 @@ public class RustPlusService {
             applyToBot(botId, new org.springframework.data.mongodb.core.query.Update()
                     .set("running", true)
                     .set("lastStartedAt", System.currentTimeMillis()));
-            return ResponseEntity.ok("success");
+            return ResponseEntity.ok(response);
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
@@ -741,7 +650,7 @@ public class RustPlusService {
     public void startBot(String botId) {
         botRepository.findById(botId).ifPresent(bot -> {
             log.info("restoring bot {} ({}) after node-bot reconnect", botId, bot.getIp());
-            postStart(bot, "restore");
+            restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=restore", bot, String.class);
         });
     }
 
@@ -768,14 +677,13 @@ public class RustPlusService {
     }
 
     public ResponseEntity<?> stopBot(Authentication auth, String botId) {
-        return botForCanPower(auth, botId).map(bot -> {
+        return hasBotAccessNew(auth, botId).map(bot -> {
             String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/stop?botId=" + bot.getId(),"", String.class);
             cacheService.removeBot(botId);
             // Clear desired-running so a backend restart won't re-start a stopped bot (#8).
             // Field-scoped: the node's teardown-time writes land inside the stop
             // round trip above, and a whole-document save would undo them.
             setBotField(botId, "running", false);
-            presenceService.dropBot(botId);
             return ResponseEntity.ok(response);
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -814,7 +722,6 @@ public class RustPlusService {
             log.warn("stop for deleted bot {} failed ({}) - deleting anyway", botId, e.getMessage());
         }
         cacheService.removeBot(botId);
-        presenceService.dropBot(botId);
 
         long purgedRows = chatLogRepository.deleteByBotId(botId);
         botRepository.deleteById(botId);
@@ -843,29 +750,12 @@ public class RustPlusService {
         webSocketUpdate();
     }
 
-    // Role-based gates (BotAccessPolicy is the one statement of the rules):
-    //   view  — owner / whitelist / admin / sticky friend-trust-admin share /
-    //           wipe-auth while on the live team: the read surfaces.
-    //   input — owner / admin / viewer on the owner's standing list: switches,
-    //           chat, track-group edits.
-    //   power — owner / admin / OFFICER: start and stop only.
-    private Optional<RustPlusBot> botForCanView(Authentication auth, String botId) {
-        return botForPolicy(auth, botId, accessPolicy::canView);
-    }
-
-    private Optional<RustPlusBot> botForCanInput(Authentication auth, String botId) {
-        return botForPolicy(auth, botId, accessPolicy::canInput);
-    }
-
-    private Optional<RustPlusBot> botForCanPower(Authentication auth, String botId) {
-        return botForPolicy(auth, botId, accessPolicy::canPower);
-    }
-
-    private Optional<RustPlusBot> botForPolicy(Authentication auth, String botId,
-                                               java.util.function.BiPredicate<RustPlusBot, User> allowed) {
+    //Check if usr is owner or in allowed user list (admins pass for any bot —
+    //the admin panel's kill switch)
+    private Optional<RustPlusBot> hasBotAccessNew(Authentication auth, String botId) {
         UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
-        return userRepository.findById(usrDetails.usrId()).flatMap(user ->
-                botRepository.findById(botId).filter(bot -> allowed.test(bot, user)));
+        return botRepository.findById(botId)
+                .filter(bot -> isAdmin(usrDetails) || bot.hasAccess(usrDetails.usrId()));
     }
 
     private boolean isAdmin(UsrDetails usrDetails) {
@@ -897,10 +787,7 @@ public class RustPlusService {
     }
 
     /**
-     * Owned plus whitelisted bots — the FCM routing's work list. Deliberately
-     * WITHOUT the friend-share below: a friend's dashboard view must not start
-     * attracting that friend's pairings and alarms (the team-member fallback
-     * already routes those).
+     * All bots a user can see: the ones they own plus the ones shared with them.
      */
     private List<RustPlusBot> accessibleBots(String userId) {
         List<RustPlusBot> bots = new ArrayList<>(botRepository.findByOwnerId(userId));
@@ -909,47 +796,12 @@ public class RustPlusService {
     }
 
     /**
-     * Dashboard list candidates: owned + whitelisted + sticky shares + bots
-     * whose stored roster currently contains this steamId (live friend/trust
-     * path before the first sticky write, and wipe-auth while on the team).
-     * {@link BotAccessPolicy#canView} is the filter; this is only the query.
-     */
-    private List<RustPlusBot> visibleBotCandidates(User user) {
-        java.util.LinkedHashMap<String, RustPlusBot> bots = new java.util.LinkedHashMap<>();
-        for (RustPlusBot bot : accessibleBots(user.getId())) bots.putIfAbsent(bot.getId(), bot);
-        if (user.getSteamId() != null) {
-            for (RustPlusBot bot : botRepository.findByDashboardShareSteamIdsContaining(user.getSteamId())) {
-                bots.putIfAbsent(bot.getId(), bot);
-            }
-            for (RustPlusBot bot : botRepository.findByTeamSteamIdsContaining(user.getSteamId())) {
-                bots.putIfAbsent(bot.getId(), bot);
-            }
-        }
-        return new ArrayList<>(bots.values());
-    }
-
-    /**
-     * Builds the BotData list sent to a user: which they own, and what the
-     * role ACL lets them do on each (the web disables controls off canInput /
-     * canPower). Owners are prefetched in one $in query — the policy checks
-     * would otherwise be a findById per bot per status fan-out.
+     * Builds the BotData list sent to a user, flagging which bots they own.
      */
     private List<BotData> buildBotDataForUser(User user, List<String> runningBots) {
-        Set<String> friendIds = accessPolicy.friendIdsOf(user.getId());
-        List<RustPlusBot> candidates = visibleBotCandidates(user);
-        Map<String, User> owners = new HashMap<>();
-        userRepository.findAllById(candidates.stream().map(RustPlusBot::getOwnerId).distinct().toList())
-                .forEach(owner -> owners.put(owner.getId(), owner));
         List<BotData> bots = new ArrayList<>();
-        for (RustPlusBot bot : candidates) {
-            User owner = owners.get(bot.getOwnerId());
-            if (!accessPolicy.canView(bot, user, owner, friendIds)) continue;
-            bots.add(new BotData(bot, getAddedUsers(bot),
-                    runningBots.contains(bot.getId()),
-                    bot.isBotOwner(user.getId()),
-                    accessPolicy.canInput(bot, user, owner, friendIds),
-                    accessPolicy.canPower(bot, user, owner, friendIds)));
-        }
+        accessibleBots(user.getId()).forEach(bot ->
+                bots.add(new BotData(bot, getAddedUsers(bot), runningBots.contains(bot.getId()), bot.isBotOwner(user.getId()))));
         return bots;
     }
 
@@ -1059,253 +911,13 @@ public class RustPlusService {
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
 
-    // Wipe cleanup: the node-bot detected a map wipe and every stored entity id
-    // is dead. The per-wipe command authority (!auth grants, !bypassauth) dies
-    // with the map in the same update — clearDevices() on the model empties all
-    // four; the owner's standing lists live on the user document and survive.
+    // Wipe cleanup: the node-bot detected a map wipe and every stored entity id is dead.
     public ResponseEntity<String> clearDevices(Authentication authentication, String botId) {
         return botForServiceOrAccess(authentication, botId).map(bot -> {
             bot.clearDevices();
             applyToBot(botId, new org.springframework.data.mongodb.core.query.Update()
                     .set("devices", bot.getDevices())
-                    .set("deviceGroups", bot.getDeviceGroups())
-                    .set("wipeAuthSteamIds", bot.getWipeAuthSteamIds())
-                    .set("authBypassed", false));
-            return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    // --- Command authority + friend-share pushes from the node-bot ---
-
-    /**
-     * A standing-list delta from an in-game grant command (!trust / !untrust /
-     * !admin / !unadmin). Applied to the BOT OWNER's user document —
-     * officer implies trusted, untrust drops both — then the resulting state
-     * is re-pushed to every running bot that owner has, which also re-syncs
-     * the bot the command was typed on (idempotent there). Service account
-     * (the node) or the owner themselves; a merely-shared user must not be
-     * able to trust themselves.
-     */
-    public ResponseEntity<String> applyStanding(Authentication authentication, String botId,
-                                                String op, String steamId, String name) {
-        UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
-        return botRepository.findById(botId)
-                .filter(bot -> isServiceAccount(usrDetails) || bot.isBotOwner(usrDetails.usrId()))
-                .map(bot -> {
-                    if (!applyStandingOp(bot.getOwnerId(), op, steamId, name)) {
-                        return ResponseEntity.badRequest().body("unknown op");
-                    }
-                    pushAuthStateForOwner(bot.getOwnerId());
-                    return ResponseEntity.ok("success");
-                }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    /**
-     * The four standing ops on one user's lists, field-scoped. `name` is the
-     * granted player's current in-game name, remembered for display only.
-     * Public-ish (package) because FriendService applies the same ops on
-     * friend accept and panel edits.
-     */
-    boolean applyStandingOp(String ownerUserId, String op, String steamId, String name) {
-        if (steamId == null || steamId.isBlank()) return false;
-        org.springframework.data.mongodb.core.query.Update update =
-                new org.springframework.data.mongodb.core.query.Update();
-        switch (op == null ? "" : op) {
-            case "trust" -> update.addToSet("trustedSteamIds", steamId);
-            case "untrust" -> update.pull("trustedSteamIds", steamId).pull("officerSteamIds", steamId);
-            case "officer" -> update.addToSet("officerSteamIds", steamId).addToSet("trustedSteamIds", steamId);
-            case "unofficer" -> update.pull("officerSteamIds", steamId);
-            default -> {
-                return false;
-            }
-        }
-        if (addressableKey(steamId)) {
-            if (("trust".equals(op) || "officer".equals(op)) && name != null && !name.isBlank()) {
-                update.set("standingNames." + steamId, name);
-            } else if ("untrust".equals(op)) {
-                update.unset("standingNames." + steamId);
-            }
-        }
-        applyToUser(ownerUserId, update);
-        if ("trust".equals(op) || "officer".equals(op)) {
-            stickifyDashboardShare(ownerUserId, steamId);
-        } else if ("untrust".equals(op)) {
-            dropDashboardShareIfUnqualified(ownerUserId, steamId);
-        }
-        pushBotListForSteamId(steamId);
-        return true;
-    }
-
-    /**
-     * A qualifier currently on one of this owner's bots gets that bot's
-     * dashboard share recorded now, so a later kick or new team does not
-     * take it away. No-op when they are not on any stored roster yet.
-     */
-    public void stickifyDashboardShare(String ownerUserId, String steamId) {
-        if (steamId == null || steamId.isBlank()) return;
-        boolean changed = false;
-        for (RustPlusBot bot : botRepository.findByOwnerId(ownerUserId)) {
-            if (bot.getTeamSteamIds() != null && bot.getTeamSteamIds().contains(steamId)) {
-                applyToBot(bot.getId(), new org.springframework.data.mongodb.core.query.Update()
-                        .addToSet("dashboardShareSteamIds", steamId));
-                changed = true;
-            }
-        }
-        if (changed) pushBotListForSteamId(steamId);
-    }
-
-    /**
-     * Owner removed the last remaining grant (not a friend, not on standing).
-     * Pull the sticky share from every bot they own; leaving the team never
-     * does this.
-     */
-    public void dropDashboardShareIfUnqualified(String ownerUserId, String steamId) {
-        if (steamId == null || steamId.isBlank()) return;
-        User owner = userRepository.findById(ownerUserId).orElse(null);
-        if (owner == null) return;
-        if (accessPolicy.qualifiesForDashboardShare(owner, steamId, friendSteamIdsOf(ownerUserId))) {
-            return;
-        }
-        boolean changed = false;
-        for (RustPlusBot bot : botRepository.findByOwnerId(ownerUserId)) {
-            if (bot.getDashboardShareSteamIds() != null && bot.getDashboardShareSteamIds().contains(steamId)) {
-                applyToBot(bot.getId(), new org.springframework.data.mongodb.core.query.Update()
-                        .pull("dashboardShareSteamIds", steamId));
-                changed = true;
-            }
-        }
-        if (changed) pushBotListForSteamId(steamId);
-    }
-
-    private Set<String> friendSteamIdsOf(String ownerUserId) {
-        Set<String> friendUserIds = accessPolicy.friendIdsOf(ownerUserId);
-        if (friendUserIds == null || friendUserIds.isEmpty()) return Set.of();
-        Set<String> steamIds = new java.util.HashSet<>();
-        userRepository.findAllById(friendUserIds).forEach(u -> {
-            if (u.getSteamId() != null && !u.getSteamId().isBlank()) steamIds.add(u.getSteamId());
-        });
-        return steamIds;
-    }
-
-    private void pushBotListForSteamId(String steamId) {
-        userRepository.findBySteamId(steamId).ifPresent(u -> pushBotListTo(u.getUsername()));
-    }
-
-    // This bot's per-wipe !auth list — full-set replace pushed by the node on
-    // every !auth/!unauth; the web grant path is dashboardWipeAuth below.
-    public ResponseEntity<String> setWipeAuth(Authentication authentication, String botId, List<String> steamIds) {
-        if (!isServiceAccount((UsrDetails) authentication.getPrincipal())) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        }
-        return botRepository.findById(botId).map(bot -> {
-            List<String> next = steamIds == null ? new ArrayList<>() : steamIds;
-            Set<String> changed = new java.util.HashSet<>(
-                    bot.getWipeAuthSteamIds() == null ? List.of() : bot.getWipeAuthSteamIds());
-            Set<String> incoming = new java.util.HashSet<>(next);
-            Set<String> added = new java.util.HashSet<>(incoming);
-            added.removeAll(changed);
-            changed.removeAll(incoming);
-            changed.addAll(added);
-            setBotField(botId, "wipeAuthSteamIds", next);
-            if (!changed.isEmpty()) {
-                userRepository.findBySteamIdIn(changed).forEach(u -> pushBotListTo(u.getUsername()));
-            }
-            return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    public ResponseEntity<String> setAuthBypassed(Authentication authentication, String botId, boolean enabled) {
-        if (!isServiceAccount((UsrDetails) authentication.getPrincipal())) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        }
-        return botRepository.findById(botId).map(bot -> {
-            setBotField(botId, "authBypassed", enabled);
-            return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    /**
-     * The node's team-roster push ([{steamId, name, online}]), written on
-     * change only. Three things hang off it: {@code teamSteamIds} is the live
-     * (or frozen-while-stopped) roster; friends / trusted / officers in the
-     * old or new set are added to {@code dashboardShareSteamIds} so a kick
-     * or a new team does not take the dashboard away; the online set feeds
-     * ephemeral friend presence; and a MEMBERSHIP change refreshes the bot
-     * lists of everyone who joined or left plus makes the dashboard stream
-     * re-check this bot's viewers immediately (wipe-auth viewers drop; sticky
-     * shares stay).
-     */
-    public ResponseEntity<String> setTeamRoster(Authentication authentication, String botId,
-                                                List<Map<String, Object>> members) {
-        if (!isServiceAccount((UsrDetails) authentication.getPrincipal())) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        }
-        return botRepository.findById(botId).map(bot -> {
-            List<Map<String, Object>> rows = members == null ? List.of() : members;
-            List<String> newIds = rows.stream()
-                    .map(m -> String.valueOf(m.get("steamId")))
-                    .filter(id -> !"null".equals(id) && !id.isBlank())
-                    .toList();
-            List<String> online = rows.stream()
-                    .filter(m -> Boolean.TRUE.equals(m.get("online")))
-                    .map(m -> String.valueOf(m.get("steamId")))
-                    .toList();
-            Set<String> oldIds = new java.util.HashSet<>(
-                    bot.getTeamSteamIds() == null ? List.of() : bot.getTeamSteamIds());
-            User owner = userRepository.findById(bot.getOwnerId()).orElse(null);
-            Set<String> friendSteamIds = friendSteamIdsOf(bot.getOwnerId());
-            Set<String> seen = new java.util.HashSet<>(oldIds);
-            seen.addAll(newIds);
-            for (String id : seen) {
-                if (accessPolicy.qualifiesForDashboardShare(owner, id, friendSteamIds)) {
-                    applyToBot(botId, new org.springframework.data.mongodb.core.query.Update()
-                            .addToSet("dashboardShareSteamIds", id));
-                }
-            }
-            setBotField(botId, "teamSteamIds", newIds);
-            presenceService.applyRoster(botId, bot.getOwnerId(), bot.getName(), online,
-                    System.currentTimeMillis());
-
-            Set<String> changed = new java.util.HashSet<>(newIds);
-            changed.removeAll(oldIds);
-            Set<String> removed = new java.util.HashSet<>(oldIds);
-            newIds.forEach(removed::remove);
-            changed.addAll(removed);
-            if (!changed.isEmpty()) {
-                userRepository.findBySteamIdIn(changed)
-                        .forEach(u -> pushBotListTo(u.getUsername()));
-                eventPublisher.publishEvent(new BotRosterChangedEvent(this, botId));
-            }
-            return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
-    }
-
-    /**
-     * Wipe-auth from the live dashboard's team panel: an owner or officer
-     * grants/revokes a teammate's per-wipe Member role. canPower is exactly
-     * the owner-or-officer set, so it doubles as this gate. Pushed live onto
-     * the running bot so the chat gate follows within one poll.
-     */
-    public ResponseEntity<String> dashboardWipeAuth(Authentication auth, String botId, String steamId, boolean grant) {
-        if (steamId == null || steamId.isBlank()) return ResponseEntity.badRequest().build();
-        return botForCanPower(auth, botId).map(bot -> {
-            applyToBot(botId, grant
-                    ? new org.springframework.data.mongodb.core.query.Update().addToSet("wipeAuthSteamIds", steamId)
-                    : new org.springframework.data.mongodb.core.query.Update().pull("wipeAuthSteamIds", steamId));
-            List<String> current = new ArrayList<>(
-                    bot.getWipeAuthSteamIds() == null ? List.of() : bot.getWipeAuthSteamIds());
-            if (grant) {
-                if (!current.contains(steamId)) current.add(steamId);
-            } else {
-                current.remove(steamId);
-            }
-            try {
-                restTemplate.postForObject(botConfig.REST_URL() + "/bots/authState",
-                        Map.of("botId", botId, "wipeAuthSteamIds", current), String.class);
-            } catch (Exception e) {
-                log.warn("wipe-auth push to bot {} failed: {}", botId, e.getMessage());
-            }
-            pushBotListForSteamId(steamId);
+                    .set("deviceGroups", bot.getDeviceGroups()));
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.FORBIDDEN).build());
     }
@@ -1404,11 +1016,11 @@ public class RustPlusService {
     }
 
     // Live-dashboard map data, proxied from the node-bot's in-memory getMap
-    // response. User-facing (view access via botForCanView) — the
+    // response. User-facing (owner/shared/admin via hasBotAccessNew) — the
     // per-tick snapshot deliberately has NO REST endpoint, it only travels over
     // the /ws channel (DashboardStreamService).
     public ResponseEntity<String> dashboardMapMeta(Authentication auth, String botId) {
-        return botForCanView(auth, botId).map(bot -> {
+        return hasBotAccessNew(auth, botId).map(bot -> {
             try {
                 String body = restTemplate.getForObject(
                         botConfig.REST_URL() + "/bots/mapMeta?botId=" + botId, String.class);
@@ -1425,7 +1037,7 @@ public class RustPlusService {
     // wipe fingerprint) can answer 304 end-to-end — a page refresh re-ships
     // nothing until the map actually changes.
     public ResponseEntity<byte[]> dashboardMapImage(Authentication auth, String botId, String ifNoneMatch) {
-        return botForCanView(auth, botId).map(bot -> {
+        return hasBotAccessNew(auth, botId).map(bot -> {
             try {
                 HttpHeaders headers = new HttpHeaders();
                 if (ifNoneMatch != null) headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
@@ -1511,7 +1123,7 @@ public class RustPlusService {
      * dashboard just renders no button.
      */
     public ResponseEntity<byte[]> dashboardRustmapsUrl(Authentication auth, String botId, String ifNoneMatch) {
-        return botForCanView(auth, botId).map(bot -> {
+        return hasBotAccessNew(auth, botId).map(bot -> {
             try {
                 HttpHeaders headers = new HttpHeaders();
                 if (ifNoneMatch != null) headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
@@ -1541,8 +1153,7 @@ public class RustPlusService {
     // owns the group logic and every BattleMetrics lookup (via bm-gateway —
     // this backend never talks to BM). The node's JSON answer passes through.
     private ResponseEntity<String> proxyGroupAction(Authentication auth, String botId, String path, Map<String, Object> payload) {
-        // Track-group edits mutate shared team state — input rights required.
-        return botForCanInput(auth, botId).map(bot -> {
+        return hasBotAccessNew(auth, botId).map(bot -> {
             try {
                 Map<String, Object> body = new HashMap<>(payload);
                 body.put("botId", botId);
@@ -1586,7 +1197,7 @@ public class RustPlusService {
     // Web dashboard smart-switch toggle: silent setEntityValue on the node
     // side (no team-chat line, unlike the in-game !toggle).
     public ResponseEntity<String> dashboardToggle(Authentication auth, String botId, String entityId, boolean value) {
-        return botForCanInput(auth, botId).map(bot -> {
+        return hasBotAccessNew(auth, botId).map(bot -> {
             try {
                 String body = restTemplate.postForObject(
                         botConfig.REST_URL() + "/bots/toggleDevice",
@@ -1604,7 +1215,7 @@ public class RustPlusService {
     // Same, for a device group (!newgroup/!gadd): node sets every member to the
     // group's new state in one pass, so this stays a thin passthrough.
     public ResponseEntity<String> dashboardToggleGroup(Authentication auth, String botId, String groupName, boolean value) {
-        return botForCanInput(auth, botId).map(bot -> {
+        return hasBotAccessNew(auth, botId).map(bot -> {
             try {
                 String body = restTemplate.postForObject(
                         botConfig.REST_URL() + "/bots/toggleGroup",
@@ -1627,7 +1238,7 @@ public class RustPlusService {
             return ResponseEntity.badRequest().build();
         }
         UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
-        return botForCanInput(auth, botId).map(bot -> {
+        return hasBotAccessNew(auth, botId).map(bot -> {
             try {
                 String body = restTemplate.postForObject(
                         botConfig.REST_URL() + "/bots/webChat",
@@ -1663,10 +1274,9 @@ public class RustPlusService {
     /**
      * Rebuild and push one account's bot list. Used wherever something changed
      * for a SPECIFIC user rather than for everyone, so the change reaches them
-     * without a fleet-wide broadcast. Public: FriendService pushes on friend
-     * accept/unfriend (the friend-share changes what each side sees).
+     * without a fleet-wide broadcast.
      */
-    public void pushBotListTo(String username) {
+    private void pushBotListTo(String username) {
         if (username == null) return;
         final List<String> runningBots = getRunning();
         userRepository.findByUsername(username).ifPresent(user ->

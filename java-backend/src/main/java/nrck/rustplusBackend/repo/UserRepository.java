@@ -4,8 +4,6 @@ import nrck.rustplusBackend.model.User;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.data.mongodb.repository.Query;
 
-import java.util.Collection;
-import java.util.List;
 import java.util.Optional;
 
 public interface UserRepository extends MongoRepository<User, String> {
@@ -15,15 +13,6 @@ public interface UserRepository extends MongoRepository<User, String> {
     Optional<User> findByDiscordId(String discordId);
 
     Optional<User> findBySteamId(String steamId);
-
-    // Standing-list resolution (friends & roles): officer steamIds -> their
-    // linked Discord ids in one $in query, and team-roster diffs -> the
-    // accounts behind them.
-    List<User> findBySteamIdIn(Collection<String> steamIds);
-
-    // Whose standing list carries this steamId as officer — the accounts whose
-    // running bots need a fresh authState push when this user links Discord.
-    List<User> findByOfficerSteamIdsContaining(String steamId);
 
     boolean existsByUsername(String username);
 

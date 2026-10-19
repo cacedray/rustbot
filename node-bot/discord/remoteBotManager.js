@@ -14,7 +14,7 @@ const TIMEOUT_MS = 10000;
 // the method names, arguments and return shapes are exactly what BotManager
 // answered:
 //
-//   getBotByChannel  -> {botId, serverName, callerRole?} | null
+//   getBotByChannel  -> {botId, serverName} | null   (only .serverName is read)
 //   bindChannelToBot -> boolean, false = "not running right now"
 //   handleDiscordCommand / relayDiscordChat -> fire and forget
 //   rest.pairWithToken / rest.getBotIdByServerNameAndDiscordId -> promises
@@ -81,21 +81,16 @@ class RemoteBotManager {
 	 * would go stale exactly when a bot stops, and "which bot owns this channel"
 	 * is the question the whole binding bug was about.
 	 */
-	getBotByChannel(channelId, discordId) {
-		// With a Discord user id the connector adds `callerRole` (what that
-		// account is to the bound bot); !switch uses it to let the incumbent's
-		// owner or officer move the channel without Manage Channels.
-		let path = `/discord/botByChannel?channelId=${encodeURIComponent(channelId)}`;
-		if (discordId) path += `&discordId=${encodeURIComponent(discordId)}`;
-		return this.call("GET", path);
+	getBotByChannel(channelId) {
+		return this.call("GET", `/discord/botByChannel?channelId=${encodeURIComponent(channelId)}`);
 	}
 
 	bindChannelToBot(botId, channelId) {
 		return this.call("POST", "/discord/bind", { botId, channelId }).then((r) => !!(r && r.ok));
 	}
 
-	handleDiscordCommand(channelId, command, sender, discordId) {
-		return this.call("POST", "/discord/command", { channelId, command, sender, discordId });
+	handleDiscordCommand(channelId, command, sender) {
+		return this.call("POST", "/discord/command", { channelId, command, sender });
 	}
 
 	relayDiscordChat(channelId, discordUser, text) {

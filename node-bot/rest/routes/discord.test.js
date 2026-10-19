@@ -55,24 +55,16 @@ test("botByChannel answers null for an unbound channel", async () => {
 	server.close();
 });
 
-test("a command reaches the manager with channel, text, sender and author id", async () => {
+test("a command reaches the manager with its channel, text and sender", async () => {
 	const seen = [];
 	const { server, port } = await serve(
 		stub({ handleDiscordCommand: (...a) => seen.push(a) }),
 	);
 	const r = await call(port, "/discord/command", {
-		body: { channelId: "c1", command: "!pop", sender: "nils", discordId: "111" },
-	});
-	assert.strictEqual(r.status, 200);
-	// The author's Discord id rides along for the grant commands (!trust,
-	// !auth, ...); ordinary commands ignore it. An older bridge that omits it
-	// still dispatches — the id just arrives undefined.
-	assert.deepStrictEqual(seen, [["c1", "!pop", "nils", "111"]]);
-	const withoutId = await call(port, "/discord/command", {
 		body: { channelId: "c1", command: "!pop", sender: "nils" },
 	});
-	assert.strictEqual(withoutId.status, 200);
-	assert.deepStrictEqual(seen[1], ["c1", "!pop", "nils", undefined]);
+	assert.strictEqual(r.status, 200);
+	assert.deepStrictEqual(seen, [["c1", "!pop", "nils"]]);
 	server.close();
 });
 
@@ -123,26 +115,4 @@ test("botIdByName passes the resolved id through, and null when unowned", async 
 	// the bridge tells those apart and must not see an empty string.
 	assert.deepStrictEqual(r.body, { botId: null });
 	s1.server.close();
-});
-
-test("botByChannel names the caller's role on the bound bot when asked about a Discord id", async () => {
-	// !switch lets the incumbent's owner or officer move the channel without
-	// Manage Channels; the bridge learns which one the typist is from here,
-	// through the same resolveRole gate the grant commands use.
-	const bot = {
-		botId: "b1",
-		serverName: "My Server",
-		auth: { ownerDiscordId: "owner-1", officerDiscordIds: ["officer-1"] },
-	};
-	const { server, port } = await serve(stub({ getBotByChannel: () => bot }));
-	const owner = await call(port, "/discord/botByChannel?channelId=c1&discordId=owner-1");
-	const officer = await call(port, "/discord/botByChannel?channelId=c1&discordId=officer-1");
-	const stranger = await call(port, "/discord/botByChannel?channelId=c1&discordId=nobody");
-	assert.strictEqual(owner.body.callerRole, "owner");
-	assert.strictEqual(officer.body.callerRole, "officer");
-	assert.strictEqual(stranger.body.callerRole, "guest");
-	// Without a discordId the DTO stays exactly the two fields it always was.
-	const plain = await call(port, "/discord/botByChannel?channelId=c1");
-	assert.deepStrictEqual(plain.body, { botId: "b1", serverName: "My Server" });
-	server.close();
 });

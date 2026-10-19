@@ -65,10 +65,7 @@ class BotWriteScopeTest {
                 mock(CacheService.class),
                 mock(ChatLogRepository.class),
                 mock(RestoreExecutor.class),
-                mongoTemplate,
-                mock(BotAccessPolicy.class),
-                mock(PresenceService.class),
-                mock(org.springframework.context.ApplicationEventPublisher.class));
+                mongoTemplate);
     }
 
     private static Authentication auth(String userId) {

@@ -81,10 +81,7 @@ class PairingRaceTest {
                 mock(CacheService.class),
                 mock(ChatLogRepository.class),
                 mock(RestoreExecutor.class),
-                mock(MongoTemplate.class),
-                mock(BotAccessPolicy.class),
-                mock(PresenceService.class),
-                mock(org.springframework.context.ApplicationEventPublisher.class));
+                mock(MongoTemplate.class));
     }
 
     private static Authentication serviceAccount() {

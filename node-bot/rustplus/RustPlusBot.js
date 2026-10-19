@@ -43,7 +43,6 @@ const { createTranslateClient } = require("./translateClient.js");
 const { normalizeTargetLang, isAsciiSafeLang } = require("./translateLangs.js");
 const { findDeviceByName } = require("./deviceAdd.js");
 const { PAIRING_FRESH_MS } = require("./deviceCommands.js");
-const { startupChatLines } = require("./startupChat.js");
 const { makeLog } = require("../util/log.js");
 const { clearInterval } = require("timers");
 
@@ -160,25 +159,6 @@ class RustPlusBot {
 	teamLastOnline = new Map();
 	teamOnlineIds = null; // last poll's online set (null until the first poll)
 	teamLastOnlinePersistedAt = 0;
-	// Command authority (rustplus/commandAuth.js + authCommands.js): the
-	// owner's standing lists plus this bot's per-wipe grants. Seeded from the
-	// /bots/start payload, updated live by the grant commands and by backend
-	// /bots/authState pushes (friend accepts, panel edits). playerId is folded
-	// in so the pure gate can read everything from this one object.
-	auth = {
-		playerId: null,
-		ownerSteamId: null,
-		ownerDiscordId: null,
-		trustedSteamIds: new Set(),
-		officerSteamIds: new Set(),
-		officerDiscordIds: new Set(),
-		wipeAuthSteamIds: new Set(),
-		authBypassed: false,
-	};
-	// Fingerprint of the last roster+online set pushed to the backend
-	// (membership feeds sticky dashboard share, online drives the
-	// friends panel's presence) — null until the first team poll lands.
-	teamRosterKey = null;
 	// Hibernation (see rustplus/hibernation.js): 24h without a single teammate
 	// online -> release the shared map feed, pause BM tracking, team poll
 	// down to 1/min (which stays on as the wake sensor). The last-online stamp
@@ -231,7 +211,6 @@ class RustPlusBot {
 		teamTimesEnabled,
 		lastTeamOnlineAt,
 		teamLastOnline,
-		authState,
 	) {
 		this.botId = botId;
 		this.server = server;
@@ -242,10 +221,6 @@ class RustPlusBot {
 		this.discordChannel = discordChannelId;
 		// Persisted !teamtimes toggle, delivered on the /bots/start payload.
 		this.teamTimesEnabled = !!teamTimesEnabled;
-		// Command authority: the paired account is always the owner, plus the
-		// standing/wipe-auth state the /bots/start payload delivered.
-		this.auth.playerId = String(playerId);
-		this.applyAuthState(authState);
 		// Persisted per-member last-online stamps (also on the /bots/start
 		// payload) — the first team poll prunes/refreshes them.
 		this.teamLastOnline = deserializeTeamLastOnline(teamLastOnline);
@@ -493,9 +468,7 @@ class RustPlusBot {
 			// meant the game server's nightly restart read in team chat exactly like the
 			// bot had crashed and come back — it hadn't; the SERVER had. The reconnect is
 			// in the log above, where that belongs.
-			if (first) {
-				for (const line of startupChatLines()) this.sendTeamMessage(line);
-			}
+			if (first) this.sendTeamMessage("Rustbot started!");
 		});
 
 		try {
@@ -979,7 +952,6 @@ class RustPlusBot {
 			if (msg.response.teamInfo) {
 				this.trackTeamTimes(msg.response.teamInfo.members);
 				this.maintainTeamLastOnline(msg.response.teamInfo.members);
-				this.maintainTeamRoster(msg.response.teamInfo.members);
 				// Hibernation rides this poll — BEFORE the first-read early-return,
 				// so the sleep/wake decision also runs on the first poll after a
 				// (re)connect (that's the boot-restore and the reconnect-wake case).
@@ -1052,27 +1024,6 @@ class RustPlusBot {
 				serializeTeamLastOnline(map),
 			);
 		}
-	}
-
-	// Current team membership + who is online, for the backend: membership
-	// feeds sticky dashboard share (bot.dashboardShareSteamIds) and the online set is
-	// the friends panel's presence. Runs on every team poll but WRITES only when
-	// either set actually changed — the first poll after a (re)connect always
-	// writes (teamRosterKey is reset per process), which is the "resync on
-	// start" moment the ACL needs: the roster is empty until that poll lands.
-	maintainTeamRoster(members) {
-		const roster = members.map((m) => ({
-			steamId: String(m.steamId),
-			name: m.name,
-			online: !!m.isOnline,
-		}));
-		const key = roster
-			.map((m) => m.steamId + (m.online ? "+" : "-"))
-			.sort()
-			.join(",");
-		if (key === this.teamRosterKey) return;
-		this.teamRosterKey = key;
-		this.botManager.saveTeamRoster(this.botId, roster);
 	}
 
 	toggleTeamTimes() {
@@ -1295,12 +1246,6 @@ class RustPlusBot {
 			this.upkeepAlerted = new Set();
 			this.lastPairedId = null;
 			this.lastPairedAt = 0;
-			// Per-wipe authority dies with the map. The backend's clearDevices
-			// pass empties wipeAuthSteamIds/authBypassed on the doc in the same
-			// update; this mirrors it on the running instance. The owner's
-			// standing lists are cross-wipe and stay untouched.
-			this.auth.wipeAuthSteamIds = new Set();
-			this.auth.authBypassed = false;
 			// clearDevices() emptied both the registry and every group — the web
 			// panel must empty with it, not keep drawing dead switches.
 			this.deviceStates = [];
@@ -1580,7 +1525,6 @@ for (const mixin of [
 	require("./dashboardState.js"),
 	require("./chatSend.js"),
 	require("./pairingProbe.js"),
-	require("./authCommands.js"),
 ]) {
 	Object.defineProperties(
 		RustPlusBot.prototype,

@@ -35,14 +35,4 @@ public interface BotRepository extends MongoRepository<RustPlusBot, String> {
     // documents that need healing. addDiscordChannel clears the extras.
     List<RustPlusBot> findByDiscordChannelId(String discordChannelId);
 
-    // Friend-share dashboard ACL: bots whose sticky share list includes this
-    // steamId (kept after they leave the group). Covered by the
-    // dashboardShareSteamIds index.
-    List<RustPlusBot> findByDashboardShareSteamIdsContaining(String steamId);
-
-    // Live (or frozen-while-stopped) roster: friends / trusted / officers not
-    // yet sticky, and wipe-auth viewers who only see the dashboard while on
-    // this team. Covered by the teamSteamIds index. canView filters the rest.
-    List<RustPlusBot> findByTeamSteamIdsContaining(String steamId);
-
 }

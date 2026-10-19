@@ -24,15 +24,9 @@ public class BotData {
     // otherwise serialize as "owner".
     @JsonProperty("isOwner")
     boolean isOwner;
-    // Role-based dashboard ACL (friends & roles, BotAccessPolicy): may this
-    // user flip switches / send chat / edit track groups, and may they
-    // start/stop the bot. The web disables (not hides) controls off these.
-    boolean canInput;
-    boolean canPower;
     //TODO: DISCORD INFO
 
-    public BotData(RustPlusBot bot, List<String> addedUsers, boolean running, boolean isOwner,
-                   boolean canInput, boolean canPower) {
+    public BotData(RustPlusBot bot, List<String> addedUsers, boolean running, boolean isOwner) {
         this.botId = bot.getId();
         this.serverName = bot.getName();
         this.serverIp = bot.getIp();
@@ -41,8 +35,6 @@ public class BotData {
         this.addedUsers = addedUsers;
         this.running = running;
         this.isOwner = isOwner;
-        this.canInput = canInput;
-        this.canPower = canPower;
     }
 
 }

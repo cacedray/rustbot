@@ -4,15 +4,8 @@
 // prefer the device).
 const { timeLine } = require("./gameClock.js");
 const { TokenBucket } = require("../util/tokenBucket.js");
-const { gateCommand, helpCommands } = require("./commandAuth.js");
 
-const HIDDEN_FROM_HELP = new Set([
-	"!adddevice",
-	"!groupadd",
-	"!togglegroup",
-	"!officer",
-	"!unofficer",
-]);
+const HIDDEN_FROM_HELP = new Set(["!adddevice", "!groupadd", "!togglegroup"]);
 
 // Commands that reach BattleMetrics. The budget they spend is NOT this team's:
 // bm-gateway holds one global token bucket (BM_MAX_RPM, 59/min in prod) shared
@@ -119,10 +112,6 @@ class RustCommandHandler {
 			// Not 0: with an injected clock that starts near zero, 0 reads as
 			// "just warned" and swallows the first notice, the one that matters.
 			lastThrottleNotice: -Infinity,
-			// Same idea for the role gate's refusal lines: each one costs 2 Rust+
-			// tokens to send, so a spammed refused command must not answer itself
-			// into an amplifier.
-			lastAuthNotice: -Infinity,
 		};
 	}
 
@@ -231,22 +220,13 @@ class RustCommandHandler {
 		// echo of that answer is dispatched as a command. The bot's own output is
 		// never a command source.
 		if (echo) return;
-		// The steamId is the sender's real identity (the game server stamps it) —
-		// it feeds the role gate; the display name is attacker-chosen and never
-		// authorizes anything.
-		this.dispatch(commandMessage, sender, {
-			origin: "game",
-			steamId: String(teamMessage.steamId),
-		});
+		this.dispatch(commandMessage, sender);
 	}
 
-	// Parse and run a !command. Shared by in-game team chat, bound Discord
-	// channels and the dashboard's web chat. Responses go through the bot's
-	// sendTeamMessage, which is mirrored back to Discord — so a Discord-issued
-	// command replies in both places. `identity` is {origin, steamId?, discordId?}
-	// and drives the role gate (commandAuth.js); an absent identity is treated
-	// like web chat: ordinary commands ungated, grant commands refused.
-	dispatch(commandMessage, sender, identity) {
+	// Parse and run a !command. Shared by in-game team chat and bound Discord
+	// channels. Responses go through the bot's sendTeamMessage, which is mirrored
+	// back to Discord — so a Discord-issued command replies in both places.
+	dispatch(commandMessage, sender) {
 		const parts = commandMessage.split(/\s+/);
 
 		const baseCommand = parts[0].toLowerCase();
@@ -280,19 +260,13 @@ class RustCommandHandler {
 					);
 				});
 			},
-			"!help": (args, sender, identity) => {
+			"!help": (args) => {
 				// One line was 363 chars and Rust cuts chat around 128 — everything
 				// from !toggle onwards (devices, groups, track groups) was invisible
 				// in game. Same split rule as !upkeep's overview.
-				// Filtered per sender: a Guest sees only what they may run, and the
-				// grant commands appear only for whoever could actually grant.
 				for (const line of chunkList(
 					"Available commands:",
-					helpCommands(
-						Object.keys(commands).filter((c) => !HIDDEN_FROM_HELP.has(c)),
-						identity,
-						this.rustBot.auth,
-					),
+					Object.keys(commands).filter((c) => !HIDDEN_FROM_HELP.has(c)),
 				)) {
 					this.rustBot.sendTeamMessage(line);
 				}
@@ -388,39 +362,6 @@ class RustCommandHandler {
 			"!promote": (args) => {
 				this.rustBot.promoteToLeader(args);
 			},
-			// Command authority (rustplus/authCommands.js). The role gate below
-			// already refused these for anyone who may not grant, so the handlers
-			// only parse, match the teammate and persist.
-			"!trust": (args) => {
-				this.rustBot.trustCommand(args, true);
-			},
-			"!untrust": (args) => {
-				this.rustBot.trustCommand(args, false);
-			},
-			"!admin": (args) => {
-				this.rustBot.officerCommand(args, true);
-			},
-			"!unadmin": (args) => {
-				this.rustBot.officerCommand(args, false);
-			},
-			"!officer": (args) => {
-				this.rustBot.officerCommand(args, true);
-			},
-			"!unofficer": (args) => {
-				this.rustBot.officerCommand(args, false);
-			},
-			"!auth": (args) => {
-				this.rustBot.wipeAuthCommand(args, true);
-			},
-			"!unauth": (args) => {
-				this.rustBot.wipeAuthCommand(args, false);
-			},
-			"!bypassauth": (args) => {
-				this.rustBot.bypassAuthCommand(true);
-			},
-			"!unbypassauth": (args) => {
-				this.rustBot.bypassAuthCommand(false);
-			},
 			// Toggle teammate online/offline + AFK announcements (default off).
 			"!teamtimes": (args) => {
 				this.rustBot.toggleTeamTimes();
@@ -445,30 +386,11 @@ class RustCommandHandler {
 		});
 
 		if (!commands[baseCommand]) return;
-		// Role gate FIRST — a refused command must not spend a budget, and a
-		// grant command must never run for the wrong identity (commandAuth.js).
-		const verdict = gateCommand(baseCommand, identity, this.rustBot.auth);
-		if (!verdict.allowed) {
-			this.refuse(baseCommand, verdict.reply);
-			return;
-		}
 		// Before the budgets: a shelved command reaches nothing, so charging it
 		// against the BM or entity allowance would spend a scarce bucket on a
 		// request that is never made.
 		if (!this.allow(baseCommand)) return;
-		commands[baseCommand](args.join(" "), sender, identity);
-	}
-
-	// Answer a role-gate refusal at most once per THROTTLE_NOTICE_MS — the reply
-	// itself costs 2 Rust+ tokens, so a spammed refused command must not turn
-	// the gate into a chat-send amplifier. Same shape as allow()'s notice.
-	refuse(baseCommand, reply) {
-		if (!reply) return;
-		const now = this._now();
-		if (now - this.budgets.lastAuthNotice < THROTTLE_NOTICE_MS) return;
-		this.budgets.lastAuthNotice = now;
-		this.rustBot.log.info(`role gate refused ${baseCommand}`);
-		this.rustBot.sendTeamMessage(reply);
+		commands[baseCommand](args.join(" "), sender);
 	}
 
 	// convertTime lived here and hardcoded "24 in-game hours = 60 real minutes"

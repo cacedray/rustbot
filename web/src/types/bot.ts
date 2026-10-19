@@ -19,11 +19,6 @@ export interface BotData {
   addedUsers: string[];
   running: boolean;
   isOwner: boolean;
-  // Role ACL (friends & roles): may this user flip switches / send chat /
-  // edit track groups, and may they start/stop the bot. Cosmetic here — the
-  // backend re-checks every call; the UI disables (not hides) off these.
-  canInput: boolean;
-  canPower: boolean;
   dc?: {
     serverName: string;
     connected: boolean;

@@ -20,9 +20,6 @@ interface GroupPanelProps {
   token: TOKEN;
   group: DashboardGroup | null; // null = deleted elsewhere / cleared by a wipe
   onClose: () => void;
-  // Viewer lacks input rights (role ACL) or the bot is unreachable — the
-  // panel stays readable, its actions disable (read-only, not broken).
-  disabled?: boolean;
 }
 
 const noteFor = (r: AddMemberResult): string => {
@@ -50,10 +47,9 @@ const noteFor = (r: AddMemberResult): string => {
   }
 };
 
-const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose, disabled }) => {
+const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose }) => {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const locked = busy || !!disabled;
   const [note, setNote] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<{ id: string; name: string }[] | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -133,7 +129,7 @@ const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose, d
               type="button"
               className="lv-map-panel-close"
               aria-label={`remove ${m.name}`}
-              disabled={locked}
+              disabled={busy}
               onClick={() => remove(m.bmId)}
             >
               ×
@@ -153,10 +149,10 @@ const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose, d
           <input
             value={input}
             placeholder="BM id or online name"
-            disabled={locked}
+            disabled={busy}
             onChange={(e) => setInput(e.target.value)}
           />
-          <button type="submit" className="lv-send-btn" disabled={locked || !input.trim()}>
+          <button type="submit" className="lv-send-btn" disabled={busy || !input.trim()}>
             Add
           </button>
         </form>
@@ -167,7 +163,7 @@ const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose, d
               key={c.id}
               type="button"
               className="lv-group-candidate"
-              disabled={locked}
+              disabled={busy}
               onClick={() => submit(c.id)}
             >
               {c.name} <span className="lv-map-panel-sub">({c.id})</span>
@@ -176,7 +172,7 @@ const GroupPanel: React.FC<GroupPanelProps> = ({ botId, token, group, onClose, d
         <button
           type="button"
           className="lv-group-delete"
-          disabled={locked}
+          disabled={busy}
           onClick={() => setConfirmDelete(true)}
         >
           Delete group

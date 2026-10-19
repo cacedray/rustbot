@@ -104,17 +104,6 @@ module.exports = function (botManager) {
 			teamTimesEnabled,
 			lastTeamOnlineAt,
 			teamLastOnline,
-			// Command authority: this bot's per-wipe grants ride the doc itself;
-			// the owner's standing lists and linked ids are backend enrichment
-			// (transient on the doc). All optional — an older backend just
-			// starts the bot with an empty auth state, i.e. owner-only grants.
-			wipeAuthSteamIds,
-			authBypassed,
-			trustedSteamIds,
-			officerSteamIds,
-			ownerSteamId,
-			ownerDiscordId,
-			officerDiscordIds,
 		} = req.body;
 		if (!id || !ip || !port || !steam || !token) {
 			return res.status(400).json({ error: "Incomplete Json/Bot data" });
@@ -133,34 +122,11 @@ module.exports = function (botManager) {
 				// Why the backend is starting this bot: ?origin=ui|fcm|restore.
 				// Absent (older backend) logs as "unknown" rather than guessing.
 				req.query.origin,
-				{
-					wipeAuthSteamIds,
-					authBypassed,
-					trustedSteamIds,
-					officerSteamIds,
-					ownerSteamId,
-					ownerDiscordId,
-					officerDiscordIds,
-				},
 			);
 			//TODO: MAKE THIS PROPER: IF A RUSTBOT STARTED AND IS CONNECT RETURN SUCCESS OTHERWISE CALL ERR
 			res.json({ success: true });
 		} catch (err) {
 			res.status(500).json({ error: "couldnt start Server" });
-		}
-	});
-
-	// Live authority push (friend accepted, dashboard panel edit, Discord link
-	// changed): merge the carried fields onto the running instance's auth
-	// state. running:false when the bot isn't up — fine, the doc's state rides
-	// the next /bots/start.
-	router.post("/authState", (req, res) => {
-		const { botId, ...state } = req.body || {};
-		if (!botId) return res.status(400).json({ error: "botId required" });
-		try {
-			res.json({ running: botManager.applyAuthState(botId, state) });
-		} catch (err) {
-			res.status(500).json({ error: "couldnt apply auth state" });
 		}
 	});
 
