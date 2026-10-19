@@ -1,4 +1,4 @@
-import { BotFormData, TOKEN } from "../types";
+import { TOKEN } from "../types";
 import { noteAuthResponse } from "./session";
 
 const apiURL = "/api";
@@ -28,32 +28,6 @@ const authedFetch = (path: string, token: TOKEN, init: RequestInit = {}) =>
       ...init.headers,
     },
   }).then(noteAuthResponse);
-
-export const addBot = async (botData: BotFormData, token: TOKEN): Promise<boolean> => {
-  try {
-    const res = await authedFetch("/bots/new", token, {
-      method: "POST",
-      body: JSON.stringify(botData),
-    });
-    return res.ok;
-  } catch (err) {
-    console.error("Add bot failed:", err);
-    return false;
-  }
-};
-
-export const uploadJson = async (jsonData: string, token: TOKEN): Promise<boolean> => {
-  try {
-    const res = await authedFetch("/user/upCred", token, {
-      method: "POST",
-      body: jsonData,
-    });
-    return res.ok;
-  } catch (err) {
-    console.error("Upload JSON failed:", err);
-    return false;
-  }
-};
 
 /**
  * Completes the "Link with Rust+" flow: sends the Steam-login auth token (captured

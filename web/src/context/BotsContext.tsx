@@ -1,13 +1,11 @@
 import { useState, useCallback, createContext, useContext } from 'react';
-import { BotFormData, BotData, TOKEN } from '../types';
+import { BotData, TOKEN } from '../types';
 import ConfirmDialog from '../components/ConfirmDialog';
 import {
-  addBot as addBotService,
   deleteBot as deleteBotService,
   toggleBot as toggleBotService,
   removeUser as removeUserService,
   addUser as addUserService,
-  uploadJson as uploadJsonService,
   savedJson as savedJsonService,
   startListen as startListenService,
   getFcmState as getFcmStateService,
@@ -20,19 +18,15 @@ type BotsContextType = {
   botsLoaded: boolean;
   /** Adopt a fresh list (websocket push / login payload) and mark it loaded. */
   applyBotList: (bots: BotData[]) => void;
-  loading: boolean;
   settingsState: SettingsState;
-  error: string | null;
   systemStatus: boolean;
   setSettingsState: React.Dispatch<React.SetStateAction<SettingsState>>;
-  addBot: (bot: BotFormData, token: TOKEN) => Promise<void>;
   removeBot: (id: string, token: TOKEN) => Promise<void>;
   toggleBot: (bot: BotData, token: TOKEN) => Promise<void>;
   setBots: React.Dispatch<React.SetStateAction<BotData[]>>;
   removeUser: (botId: string, username: string, token: TOKEN) => Promise<void>;
   addUser: (botId: string, username: string, token: TOKEN) => Promise<void>;
   setSystemStatus: React.Dispatch<React.SetStateAction<boolean>>;
-  uploadJson: (jsonData: string, token: TOKEN) => Promise<void>;
   savedJson: (token: TOKEN) => Promise<CredentialStatus>;
   startListen: (token: TOKEN) => Promise<boolean>;
   getFcmState: (token: TOKEN) => Promise<boolean>;
@@ -49,8 +43,6 @@ export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [botsLoaded, setBotsLoaded] = useState<boolean>(false);
   const [settingsState, setSettingsState] = useState<SettingsState>(null);
   const [systemStatus, setSystemStatus] = useState<boolean>(false);
-  const [loading, setLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
   // A refused bot start (409 + reason, e.g. the one-Rustbot-per-team rule).
   // Rendered here in the provider so BOTH toggle surfaces (dashboard table and
   // live-view header) get the dialog without wiring it up themselves.
@@ -63,12 +55,6 @@ export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setBots(list);
     setBotsLoaded(true);
   }, []);
-
-  const addBot = async (bot: BotFormData, token: TOKEN) => {
-    setLoading(true);
-    if (!await addBotService(bot, token))setError("Failed to add bot");
-    setLoading(false);
-  };
 
   const removeBot = async (id: string, token: TOKEN) => {
     deleteBotService(id, token);
@@ -98,10 +84,6 @@ export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children
     addUserService(botId, username, token);
   };
 
-  const uploadJson = async (jsonData: string, token: TOKEN) => {
-    uploadJsonService(jsonData, token);
-  }
-
   const savedJson = async (token: TOKEN) => {
     return savedJsonService(token);
   };
@@ -116,8 +98,8 @@ export const BotsProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   return (
     <BotsContext.Provider value={{
-      bots, botsLoaded, applyBotList, loading, settingsState, error, systemStatus,
-      setSettingsState, addBot, removeBot, toggleBot, setBots, removeUser, addUser, setSystemStatus, uploadJson, savedJson, startListen, getFcmState
+      bots, botsLoaded, applyBotList, settingsState, systemStatus,
+      setSettingsState, removeBot, toggleBot, setBots, removeUser, addUser, setSystemStatus, savedJson, startListen, getFcmState
     }}>
       {children}
       {startRefusal && (
