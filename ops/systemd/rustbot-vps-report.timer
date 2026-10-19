@@ -1,0 +1,11 @@
+[Unit]
+Description=Rustbot VPS report: post yesterday's summary just after midnight UTC
+
+[Timer]
+OnCalendar=*-*-* 00:05:00 UTC
+# A box that was off at 00:05 posts when it comes back; the report itself
+# refuses to post the same day twice.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

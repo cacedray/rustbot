@@ -221,8 +221,8 @@ const LAYOUT = {
 				},
 				{
 					name: "vps-status",
-					topic: "Live container memory on the production VPS. One message, "
-						+ "edited every 30s by ops/vps-monitor.py.",
+					topic: "Daily usage and uptime of the production VPS, "
+						+ "posted after midnight UTC by ops/vps_report.py.",
 					// Admin-only, tighter than the STAFF category's own preset:
 					// this board carries the shape of the production host, and
 					// mods have no operational reason to see it.

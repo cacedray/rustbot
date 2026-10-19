@@ -1,0 +1,13 @@
+# One reading for the daily VPS report (ops/vps_report.py).
+[Unit]
+Description=Rustbot VPS report: take one sample
+
+[Service]
+Type=oneshot
+User=rustbot
+ExecStart=/usr/bin/python3 /home/rustbot/ops/vps_report.py sample
+# Reads /proc, /sys/fs/cgroup and `docker ps`; writes only ~/vps-report.
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ReadWritePaths=/home/rustbot/vps-report

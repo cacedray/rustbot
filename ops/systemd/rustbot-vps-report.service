@@ -1,0 +1,16 @@
+# Posts yesterday's summary to #vps-status (ops/vps_report.py).
+[Unit]
+Description=Rustbot VPS report: post the daily summary
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=rustbot
+# Holds VPS_MONITOR_WEBHOOK_URL. chmod 600: anyone with it can post to the channel.
+EnvironmentFile=/home/rustbot/.rustbot-monitor.env
+ExecStart=/usr/bin/python3 /home/rustbot/ops/vps_report.py report
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ReadWritePaths=/home/rustbot/vps-report
