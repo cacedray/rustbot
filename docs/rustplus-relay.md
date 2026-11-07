@@ -135,7 +135,11 @@ clears the Mongo state → node `POST /relay/rearm`. Nothing re-arms on a timer.
    direct dial that fails with `socket hang up`/`ECONNRESET` 3 times in a row means
    the server took the hotfix: state `repair_needed`, direct redials slow to one per
    30 min. TCP refused/timeout keeps the normal backoff and asks BM (below).
-3. neither → `repair_needed`, never dials.
+3. neither → never dials: node `/bots/start` answers 400 `Incomplete Json/Bot data:
+   serverId or ip+port required`, and the backend's restore logs `restore of bot …
+   failed` and leaves the document as it is (seen on the v0.11.0 prod release for the
+   two address-less documents). The next pairing push for that server adopts it
+   (section 9).
 
 Relay sockets never use the egress proxy pool (`EGRESS_PROXIES`); they leave from
 the host IP.
