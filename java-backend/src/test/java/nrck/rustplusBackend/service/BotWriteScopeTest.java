@@ -65,7 +65,8 @@ class BotWriteScopeTest {
                 mock(CacheService.class),
                 mock(ChatLogRepository.class),
                 mock(RestoreExecutor.class),
-                mongoTemplate);
+                mongoTemplate,
+                mock(RustPlusTokens.class));
     }
 
     private static Authentication auth(String userId) {

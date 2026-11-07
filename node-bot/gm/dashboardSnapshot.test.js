@@ -433,3 +433,26 @@ test("a group nobody has ever been seen in reports lastSeen null", () => {
 	assert.equal(groups[1].lastSeen, null);
 });
 
+
+// docs/rustplus-relay.md section 5: the per-server push carries the bot's one
+// connection state as `connection`. The web maps `state` to its own copy.
+test("the snapshot carries the bot's connection state as `connection`", () => {
+	const conn = {
+		state: "relink_needed",
+		route: "relay",
+		since: NOW - 1000,
+		detail: "relay refused the account token (HTTP 403)",
+		serverStatus: null,
+	};
+	const bot = { botId: "b1", connSnapshot: () => conn };
+	assert.deepEqual(buildDashboardSnapshot(bot, NOW).connection, conn);
+	// A bot without the connection mixin (or one whose read throws) is null, not a crash.
+	assert.equal(buildDashboardSnapshot({ botId: "b1" }, NOW).connection, null);
+	const broken = {
+		botId: "b1",
+		connSnapshot: () => {
+			throw new Error("boom");
+		},
+	};
+	assert.equal(buildDashboardSnapshot(broken, NOW).connection, null);
+});

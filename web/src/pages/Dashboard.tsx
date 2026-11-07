@@ -8,6 +8,8 @@ import { useBots } from '../context/BotsContext';
 import { useAuth } from '../context/AuthContext';
 import { initWebSocket } from '../backendConnection/websocket';
 import { getBotLimits } from '../services/botservices';
+import { useBotConnections } from '../hooks/useBotConnections';
+import SetupChecklist from '../components/SetupChecklist';
 import { useEffect, useMemo, useState } from 'react';
 
 // This is the "add the bot to MY server" invite, not the community server the
@@ -51,6 +53,11 @@ const Dashboard = () => {
     sharedBots: bots.filter(bot => !bot.isOwner),
   }), [bots]);
 
+  // Rust+ connection state per running bot, for the status column and the
+  // setup checklist. Re-asked shortly after any bot is switched on or off.
+  const runningKey = bots.filter(bot => bot.running).map(bot => bot.botId).sort().join(',');
+  const { connections, supported: connectionsSupported } = useBotConnections(token, runningKey);
+
   // Counted over OWNED bots, because that is what the limit is scoped to: a bot
   // spends its owner's quota, so one shared with you is on their count, not
   // yours. The "Shared with me" panel below still reports its own running total.
@@ -92,6 +99,13 @@ const Dashboard = () => {
         }
       />
       <main className="page-main">
+        <SetupChecklist
+          ownedBots={ownedBots}
+          botsLoaded={botsLoaded}
+          systemOn={systemStatus}
+          connections={connections}
+          connectionsSupported={connectionsSupported}
+        />
         <BotTable
           title="My bots"
           bots={ownedBots}
@@ -103,6 +117,7 @@ const Dashboard = () => {
           showOwner={false}
           showSettings
           runningLimit={runningLimit}
+          connections={connections}
         />
         <BotTable
           title="Shared with me"
@@ -114,6 +129,7 @@ const Dashboard = () => {
           emptyMessage="No bots have been shared with you."
           showOwner
           showSettings={false}
+          connections={connections}
         />
       </main>
       <BotSettings />

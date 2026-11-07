@@ -176,6 +176,11 @@ services:
       ALERT_WEBHOOK_FORMAT: ${ALERT_WEBHOOK_FORMAT:-json}
       ALERT_WEBHOOK_MIN_SEVERITY: ${ALERT_WEBHOOK_MIN_SEVERITY:-WARNING}
       ALERT_WEBHOOK_PING_USER_IDS: ${ALERT_WEBHOOK_PING_USER_IDS:-}
+      # This stack's FCM push device id (same value the app service uses). The
+      # backend only hands a Rust+ relay token to node-bot, or refreshes one, when
+      # the credentials were registered under THIS device id: dev's Mongo holds
+      # copies of prod's credentials, and dev must never dial Facepunch with them.
+      FCM_DEVICE_ID: ${FCM_DEVICE_ID:-rustplus-mono-dev}
     volumes:
       - web_logs:/var/log/rustweb:ro
       # Writable, unlike web_logs: the backend is the writer here, not a reader.

@@ -202,12 +202,26 @@ function pairingOf(bot) {
 	};
 }
 
+// The bot's one connection state (rustplus/connState.js, docs/rustplus-relay.md
+// section 5): {state, route, since, detail, serverStatus}. The web maps `state`
+// to its own copy and never shows `detail` (operator English). null for a bot
+// without the connection mixin (test stubs).
+function connectionOf(bot) {
+	if (!bot || typeof bot.connSnapshot !== "function") return null;
+	try {
+		return bot.connSnapshot();
+	} catch {
+		return null;
+	}
+}
+
 function buildDashboardSnapshot(bot, now) {
 	if (!bot) return null;
 	const info = bot.serverInfo || null;
 	return {
 		now,
 		pairing: pairingOf(bot),
+		connection: connectionOf(bot),
 		server: info
 			? {
 					name: info.name || null,

@@ -35,6 +35,16 @@ public class RustPlusBot {
     String port;
     String steam;
     String token;
+    // Facepunch's relay id for the game server (a GUID: the pairing push's `id`).
+    // Since 2026-11-06 updated servers refuse direct Rust+ connections, bots reach
+    // them through wss://companion-rust.facepunch.com/socket/{serverId}, and their
+    // pairing pushes carry NO ip/port, so for those bots this is the only address
+    // there is (docs/rustplus-relay.md). ip/port stay null on such a bot.
+    // NOT @JsonIgnore: it rides the /bots/start payload, which is how node-bot
+    // picks the route (serverId -> relay, else ip/port -> direct). Sparse because
+    // legacy bots have none until they are paired again.
+    @Indexed(sparse = true)
+    String serverId;
     // Resolved on every Discord command once the bridge is its own process, and
     // cleared off other bots on each bind (see RustPlusService.addDiscordChannel).
     // Sparse: null for every bot nobody has bound, which is most of them.

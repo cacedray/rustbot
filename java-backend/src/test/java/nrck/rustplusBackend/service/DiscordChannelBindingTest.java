@@ -56,7 +56,8 @@ class DiscordChannelBindingTest {
                 mock(CacheService.class),
                 mock(ChatLogRepository.class),
                 mock(RestoreExecutor.class),
-                mongoTemplate);
+                mongoTemplate,
+                mock(RustPlusTokens.class));
     }
 
     private static Authentication auth(String username, String userId, String... authorities) {

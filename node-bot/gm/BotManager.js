@@ -16,8 +16,30 @@ const {
 	EgressPool,
 } = require("../rustplus/egressPool.js");
 const { SocksProxyAgent } = require("socks-proxy-agent");
+const { RelayGate, gateSettingsFromEnv } = require("../rustplus/relayGate.js");
+const { TokenRefusals } = require("../rustplus/authTokens.js");
+const { serverKeyOf, decodeAuthToken } = require("../rustplus/relayRoute.js");
+const {
+	pushRegister,
+	registerRustPlusCredentials,
+	DEVICE_ID,
+} = require("../fcm/fcmRegister.js");
 
 const log = makeLog("manager");
+
+// How often an unreadable relay-gate state is re-read from the backend, and how
+// often a trip the backend has not acknowledged yet is re-sent.
+const RELAY_GATE_RETRY_MS = 30 * 1000;
+
+// Where an FCM push says it came from, for log lines: the relay id when the
+// push carries one, plus the ip(:port) when it carries that too.
+function pushWhere(body) {
+	const b = body || {};
+	const parts = [];
+	if (b.id) parts.push(`relay:${b.id}`);
+	if (b.ip) parts.push(b.port ? `${b.ip}:${b.port}` : String(b.ip));
+	return parts.length ? parts.join(" ") : "no server id or ip";
+}
 
 class BotManager {
 	runningServers = {};
@@ -44,7 +66,9 @@ class BotManager {
 	// channelId -> when we last told that channel it was going too fast.
 	discordThrottleNoticeAt = {};
 
-	constructor() {
+	// `opts.pushRegister` is injectable for tests; the default is the real
+	// companion-rust.facepunch.com call (fcm/fcmRegister.js).
+	constructor(opts = {}) {
 		// Which source IP each bot's Rust+ socket leaves through. Extra IPs
 		// arrive as SOCKS5 proxies in EGRESS_PROXIES; unset = direct-only and
 		// everything behaves exactly as before the pool existed. Capacity per
@@ -68,6 +92,27 @@ class BotManager {
 					`(${this.egressPool.capacity} sockets per endpoint per game server)`,
 			);
 		}
+		// The relay dead switch + its stack-wide budgets (docs/rustplus-relay.md
+		// section 4). Starts CLOSED until loadRelayGate() has read the persisted
+		// state from the backend.
+		this.relayGate = new RelayGate(gateSettingsFromEnv());
+		// Refusal marks for account tokens, keyed (steamId, iss): a refused token
+		// is never dialled by ANY bot. The tokens themselves live on each bot.
+		this.tokenRefusals = new TokenRefusals();
+		this.warnedTokenWithoutBotIds = false;
+		this.pushRegister = opts.pushRegister || pushRegister;
+		// The link flow's FCM + Expo + push/register sequence; injectable so a
+		// test can run linkRustPlus without Google, Expo or Facepunch.
+		this.registerCredentials = opts.registerCredentials || registerRustPlusCredentials;
+		this.relayGateLoadTimer = null;
+		this.relayTripPersistTimer = null;
+		// "<steamId>:<iss>" -> {steamId, iss, status, queuedAt, held, delivered,
+		// inflight}: relay 403s for the backend, once per token per process,
+		// HELD for a gate window first (see reportAuthTokenRejected).
+		this.tokenRejectionReports = new Map();
+		this.tokenRejectionTimer = null;
+		// channelId -> last "bot not connected" notice (Discord), throttled.
+		this.notConnectedNoticeAt = {};
 	}
 
 	// RustPlusBot.initConnection asks here on every (re)dial; assignment is
@@ -89,6 +134,532 @@ class BotManager {
 	// stopped bot's slot frees no matter who initiated the stop.
 	egressRelease(botId) {
 		this.egressPool.release(botId);
+	}
+
+	// --- Facepunch relay (docs/rustplus-relay.md) -------------------------
+	//
+	// The gate's DECISIONS are pure (rustplus/relayGate.js); its side effects
+	// live here: closing relay sockets when it trips, persisting the trip to
+	// the backend (which raises CRITICAL relay.gate-tripped), reading the
+	// persisted state at boot, and resuming relay bots on a re-arm.
+
+	relayBots() {
+		return Object.values(this.runningServers).filter((b) => b && b.serverId);
+	}
+
+	// RustPlusBot.stop() frees the bot's account socket slot here.
+	relayRelease(botId) {
+		this.relayGate.releaseSocket(botId);
+	}
+
+	// Every gate-counting answer from the relay (a bot's dial) or from
+	// push/register (a refresh, as pseudo-bot `refresh:<steamId>`).
+	noteRelayFailure({ botId, steamId, kind, status }) {
+		const result = this.relayGate.record({ botId, steamId, kind, status });
+		log.warn(
+			`relay gate event: ${kind} (HTTP ${status ?? "?"}) from ${botId} ` +
+				`(steam ${steamId || "?"})${result.justTripped ? " - TRIPS THE GATE" : ""}`,
+		);
+		if (result.justTripped) this.onRelayGateTripped(result.reason);
+		return result;
+	}
+
+	onRelayGateTripped(reason) {
+		log.error(
+			`RELAY GATE TRIPPED: ${reason} - closing every relay socket; no request to ` +
+				"companion-rust.facepunch.com (relay dials, token refresh, history) until an " +
+				"operator re-arms it. Direct-route bots are unaffected.",
+		);
+		// Refusals still held were part of this incident (a relay-wide 403 is
+		// our problem, not every user's token): never tell the backend, and
+		// undo their in-memory marks so those bots redial after a re-arm.
+		this.dropHeldTokenReports();
+		// Deferred: this can run inside a bot's own socket 'error' handler, and
+		// tearing sockets down from inside that emit is asking for trouble. Each
+		// pause is contained: this runs on the bare event loop, where a throw is
+		// a fatal uncaughtException for every tenant. The running-bot list does
+		// not change (paused bots stay running), so no status push is needed.
+		setImmediate(() => {
+			for (const bot of this.relayBots()) {
+				try {
+					bot.pauseForRelayGate();
+				} catch (err) {
+					log.warn(`pausing relay bot ${bot.botId} failed:`, err && err.message);
+				}
+			}
+		});
+		this.persistRelayTrip();
+	}
+
+	// POST /system/relayGate/trip, re-sent every 30s until the backend has it
+	// (or an operator re-armed in the meantime).
+	persistRelayTrip() {
+		if (this.relayTripPersistTimer) {
+			clearTimeout(this.relayTripPersistTimer);
+			this.relayTripPersistTimer = null;
+		}
+		if (!this.relayGate.tripped) return;
+		const retry = () => {
+			if (!this.relayGate.tripped) return;
+			this.relayTripPersistTimer = setTimeout(
+				() => this.persistRelayTrip(),
+				RELAY_GATE_RETRY_MS,
+			);
+			if (this.relayTripPersistTimer.unref) this.relayTripPersistTimer.unref();
+		};
+		if (!this.rest || typeof this.rest.relayGateTrip !== "function") return retry();
+		const snap = this.relayGate.snapshot();
+		Promise.resolve(this.rest.relayGateTrip(snap.reason, snap.events)).then(
+			(ok) => {
+				if (ok) {
+					log.info("relay gate trip persisted to the backend");
+					return;
+				}
+				log.warn("relay gate trip NOT persisted yet - retrying in 30s");
+				retry();
+			},
+			() => retry(),
+		);
+	}
+
+	// POST /relay/trip (admin, manual).
+	tripRelayGate(reason) {
+		if (this.relayGate.trip(reason)) this.onRelayGateTripped(this.relayGate.reason);
+		return this.relayGate.snapshot();
+	}
+
+	// POST /relay/rearm — the backend has already cleared its copy. The only
+	// way back; nothing re-arms on a timer.
+	rearmRelayGate() {
+		if (this.relayGate.isOpen()) {
+			log.info("relay gate re-arm on an open gate - nothing to do");
+			return this.relayGate.snapshot();
+		}
+		const was = this.relayGate.tripped ? this.relayGate.reason : null;
+		this.relayGate.rearm();
+		if (this.relayTripPersistTimer) {
+			clearTimeout(this.relayTripPersistTimer);
+			this.relayTripPersistTimer = null;
+		}
+		const bots = this.relayBots();
+		log.warn(
+			`relay gate RE-ARMED${was ? ` (was: ${was})` : ""} - ${bots.length} relay bot(s) ` +
+				"redial through the dial budget",
+		);
+		for (const bot of bots) {
+			try {
+				bot.resumeAfterRelayGate();
+			} catch (err) {
+				log.warn(`resuming relay bot ${bot.botId} failed:`, err.message);
+			}
+		}
+		return this.relayGate.snapshot();
+	}
+
+	relayGateSnapshot() {
+		return this.relayGate.snapshot();
+	}
+
+	// Boot: read the persisted gate (GET /system/relayGate) before any relay
+	// traffic. Unreadable -> stay CLOSED and retry every 30s. Resolves true
+	// once read.
+	loadRelayGate() {
+		if (this.relayGateLoadTimer) {
+			clearTimeout(this.relayGateLoadTimer);
+			this.relayGateLoadTimer = null;
+		}
+		const retry = (why) => {
+			log.warn(`relay gate state unreadable (${why}) - relay stays CLOSED, retrying in 30s`);
+			this.relayGateLoadTimer = setTimeout(() => this.loadRelayGate(), RELAY_GATE_RETRY_MS);
+			if (this.relayGateLoadTimer.unref) this.relayGateLoadTimer.unref();
+			return false;
+		};
+		if (!this.rest || typeof this.rest.getRelayGate !== "function") {
+			return Promise.resolve(retry("no backend client"));
+		}
+		return Promise.resolve()
+			.then(() => this.rest.getRelayGate())
+			.then(
+				(state) => {
+					// Only an answer that SAYS whether it is tripped counts as read.
+					// A 200 with an empty or odd body used to load as "open".
+					if (!state || typeof state !== "object" || typeof state.tripped !== "boolean") {
+						return retry("answer has no boolean `tripped`");
+					}
+					const wasOpen = this.relayGate.isOpen();
+					const tripped = this.relayGate.load(state);
+					if (tripped) {
+						log.warn(
+							`relay gate read from the backend: TRIPPED (${this.relayGate.reason}) - ` +
+								"relay bots stay paused until an operator re-arms it",
+						);
+					} else {
+						log.info("relay gate read from the backend: open");
+					}
+					for (const bot of this.relayBots()) {
+						try {
+							if (tripped) bot.pauseForRelayGate();
+							else if (!wasOpen) bot.resumeAfterRelayGate();
+						} catch (err) {
+							log.warn(`relay bot ${bot.botId} gate update failed:`, err && err.message);
+						}
+					}
+					return true;
+				},
+				(err) => retry((err && err.message) || "error"),
+			);
+	}
+
+	/**
+	 * POST /user/authToken {token, botIds}: the backend hands THESE bots this
+	 * token (after a link or a refresh). Applied only to running bots in the
+	 * list whose Steam account (playerId) is the token's steamId claim; that
+	 * wakes any of them parked on relink_needed. A body without botIds is
+	 * accepted but applies to no bot: tokens are per bot, and node never
+	 * guesses which bots a token is for (that is the backend's owner rule).
+	 * Returns {ok, steamId, applied, skipped}. Never logs the token.
+	 */
+	applyAuthToken(token, botIds) {
+		const claims = decodeAuthToken(token);
+		if (!claims) return { ok: false, steamId: null, applied: [], skipped: [] };
+		if (!Array.isArray(botIds)) {
+			if (!this.warnedTokenWithoutBotIds) {
+				this.warnedTokenWithoutBotIds = true;
+				log.warn(
+					"POST /user/authToken without botIds - applied to no bot " +
+						"(the backend names the bots a token is for; logged once)",
+				);
+			}
+			return { ok: true, steamId: claims.steamId, applied: [], skipped: [] };
+		}
+		const applied = [];
+		const skipped = [];
+		for (const raw of botIds) {
+			const botId = String(raw);
+			const bot = this.runningServers[botId];
+			if (!bot) {
+				skipped.push({ botId, reason: "not_running" });
+				continue;
+			}
+			if (String(bot.playerId) !== claims.steamId) {
+				skipped.push({ botId, reason: "steam_mismatch" });
+				continue;
+			}
+			try {
+				bot.setAuthToken(token);
+				applied.push(botId);
+			} catch (err) {
+				skipped.push({ botId, reason: "error" });
+				log.warn(`applying a token to bot ${botId} failed:`, err && err.message);
+			}
+		}
+		log.info(
+			`auth token for steam ${claims.steamId} (expires ${new Date(claims.exp * 1000).toISOString()}) ` +
+				`applied to ${applied.length} bot(s)` +
+				(skipped.length ? `, skipped ${skipped.map((x) => `${x.botId}:${x.reason}`).join(",")}` : ""),
+		);
+		return { ok: true, steamId: claims.steamId, applied, skipped };
+	}
+
+	/**
+	 * The relay refused (403) an account token we believed valid: tell OUR
+	 * backend (POST /system/authTokenRejected {steamId, iss, status}) so it marks
+	 * that token rejected and sends authToken: null on /bots/start for the
+	 * account from then on, which keeps a node restart from dialling the same
+	 * refused token again (the in-memory refusal mark does not survive one).
+	 *
+	 * HELD for one gate window (RELAY_GATE_WINDOW_MS) first: a relay-wide 403
+	 * (a WAF block, a protocol change) refuses every token at once, and telling
+	 * the backend each of them would have every affected user told to re-link
+	 * for OUR problem. If the gate trips while a report is held, it is dropped
+	 * (dropHeldTokenReports). Once released, delivery is gate-independent (it
+	 * is our backend, not Facepunch) and retried every 30s until 2xx.
+	 *
+	 * Once per (steamId, iss) per process. No iss = no report (the backend
+	 * could not tell the token from the account's next one). Takes claims
+	 * only, so the token cannot end up in a log line or a body. Returns true
+	 * when this call queued a new report.
+	 */
+	reportAuthTokenRejected({ steamId, iss, status }) {
+		if (!steamId || iss == null || !Number.isFinite(Number(iss))) return false;
+		// An answer that lands while the gate is tripped is part of the incident:
+		// not reported, and its refusal mark undone right here (the same thing
+		// the trip does for held reports), or the bot would sit on relink_needed
+		// after the re-arm for a refusal that was never the token's.
+		if (this.relayGate.tripped) {
+			this.tokenRefusals.clear(steamId, iss);
+			return false;
+		}
+		const key = `${steamId}:${Number(iss)}`;
+		if (this.tokenRejectionReports.has(key)) return false;
+		this.tokenRejectionReports.set(key, {
+			steamId: String(steamId),
+			iss: Number(iss),
+			status: Number(status),
+			queuedAt: Date.now(),
+			held: true,
+			delivered: false,
+			inflight: false,
+		});
+		log.warn(
+			`relay refused the account token of steam ${steamId} (iss ${iss}, HTTP ${status}) - ` +
+				`holding the report for ${Math.round(this.relayGate.windowMs / 60000)} min, then telling the backend`,
+		);
+		this.scheduleTokenRejectionTick();
+		return true;
+	}
+
+	// Release every held report whose window passed without a trip, send every
+	// released one not yet delivered, and re-arm the timer. `now` injectable.
+	tokenRejectionTick(now = Date.now()) {
+		if (this.tokenRejectionTimer) {
+			clearTimeout(this.tokenRejectionTimer);
+			this.tokenRejectionTimer = null;
+		}
+		if (!this.relayGate.tripped) {
+			for (const report of this.tokenRejectionReports.values()) {
+				if (report.held && now - report.queuedAt >= this.relayGate.windowMs) {
+					report.held = false;
+				}
+			}
+		}
+		this.sendReleasedTokenReports();
+		this.scheduleTokenRejectionTick(now);
+	}
+
+	sendReleasedTokenReports() {
+		const ready = [...this.tokenRejectionReports.values()].filter(
+			(r) => !r.held && !r.delivered && !r.inflight,
+		);
+		if (ready.length === 0) return;
+		if (!this.rest || typeof this.rest.reportAuthTokenRejected !== "function") return;
+		for (const report of ready) {
+			report.inflight = true;
+			Promise.resolve()
+				.then(() => this.rest.reportAuthTokenRejected(report.steamId, report.iss, report.status))
+				.then(
+					(ok) => ok === true,
+					() => false,
+				)
+				.then((ok) => {
+					report.inflight = false;
+					if (ok) {
+						report.delivered = true;
+						log.info(
+							`backend has the relay refusal for steam ${report.steamId} (iss ${report.iss})`,
+						);
+					}
+					this.scheduleTokenRejectionTick();
+				});
+		}
+	}
+
+	// One timer for all reports: the earliest held release, or 30s for a
+	// released report whose send failed.
+	scheduleTokenRejectionTick(now = Date.now()) {
+		if (this.tokenRejectionTimer) {
+			clearTimeout(this.tokenRejectionTimer);
+			this.tokenRejectionTimer = null;
+		}
+		let wait = Infinity;
+		for (const r of this.tokenRejectionReports.values()) {
+			if (r.delivered || r.inflight) continue;
+			if (r.held) wait = Math.min(wait, r.queuedAt + this.relayGate.windowMs - now);
+			else wait = Math.min(wait, RELAY_GATE_RETRY_MS);
+		}
+		if (!Number.isFinite(wait)) return;
+		this.tokenRejectionTimer = setTimeout(
+			() => {
+				this.tokenRejectionTimer = null;
+				this.tokenRejectionTick();
+			},
+			Math.max(1000, wait),
+		);
+		if (this.tokenRejectionTimer.unref) this.tokenRejectionTimer.unref();
+	}
+
+	// The gate tripped: every still-held report goes, and its token's refusal
+	// mark with it. Released ones (they survived a full window) keep sending.
+	dropHeldTokenReports() {
+		let dropped = 0;
+		for (const [key, report] of this.tokenRejectionReports) {
+			if (!report.held) continue;
+			this.tokenRejectionReports.delete(key);
+			this.tokenRefusals.clear(report.steamId, report.iss);
+			dropped += 1;
+		}
+		if (dropped) {
+			log.warn(
+				`relay gate tripped with ${dropped} token refusal report(s) still held - dropped; ` +
+					"those tokens are not reported and will be retried after a re-arm",
+			);
+		}
+		this.scheduleTokenRejectionTick();
+	}
+
+	/**
+	 * POST /user/refreshAuthToken (docs/rustplus-relay.md section 6). Answers
+	 * {status, body}:
+	 *   200 {token}                 Facepunch issued a fresh 14-day token
+	 *   400                         missing fields / unreadable token
+	 *   403                         token expired, or Facepunch refused it
+	 *   409 {error:"device_mismatch"} not this stack's FCM device id
+	 *   429                         Facepunch rate limited the refresh
+	 *   502                         Facepunch unreachable / unexpected answer
+	 *   503 {error:"gate_closed"}   relay gate closed: zero Facepunch calls
+	 * The device check is load-bearing: dev's Mongo holds copies of prod's
+	 * credentials, and re-registering a prod expo token under dev's device id
+	 * would make Facepunch deliver that account's pushes twice to prod.
+	 */
+	async refreshAuthToken({ authToken, expoPushToken, deviceId } = {}) {
+		if (!authToken || !expoPushToken) {
+			return { status: 400, body: { error: "authToken and expoPushToken required" } };
+		}
+		if (!this.relayGate.isOpen()) return { status: 503, body: { error: "gate_closed" } };
+		const credentialsDevice = deviceId || "rustplus-mono";
+		if (credentialsDevice !== DEVICE_ID) {
+			return { status: 409, body: { error: "device_mismatch" } };
+		}
+		const claims = decodeAuthToken(authToken);
+		if (!claims) return { status: 400, body: { error: "unreadable_token" } };
+		if (claims.exp * 1000 <= Date.now()) {
+			return { status: 403, body: { error: "token_expired" } };
+		}
+		const pseudoBot = `refresh:${claims.steamId}`;
+		// Its own pool (the link flow has another): over it nothing reaches
+		// Facepunch, so no gate count either.
+		if (!this.relayGate.tryPushRegister("refresh")) {
+			log.warn(`token refresh for steam ${claims.steamId}: push/register budget spent - not calling Facepunch`);
+			return { status: 429, body: { error: "budget" } };
+		}
+		let res;
+		try {
+			res = await this.pushRegister(authToken, expoPushToken);
+		} catch (err) {
+			log.warn(
+				`token refresh for steam ${claims.steamId}: push/register unreachable (${err && err.message})`,
+			);
+			return { status: 502, body: { error: "upstream_unreachable" } };
+		}
+		const status = Number(res && res.status) || 0;
+		if (res && res.ok) {
+			if (!res.token) {
+				log.warn(`token refresh for steam ${claims.steamId}: 200 without a token`);
+				return { status: 502, body: { error: "no_token_in_response" } };
+			}
+			// Not applied here: the backend saves it and pushes it back through
+			// POST /user/authToken {token, botIds}, naming the bots it is for.
+			log.info(`token refresh for steam ${claims.steamId}: ok`);
+			return { status: 200, body: { token: res.token } };
+		}
+		log.warn(`token refresh for steam ${claims.steamId}: push/register answered HTTP ${status}`);
+		if (status === 429) {
+			this.noteRelayFailure({ botId: pseudoBot, steamId: claims.steamId, kind: "429", status });
+			return { status: 429, body: { error: "rate_limited" } };
+		}
+		if (status >= 400 && status < 500) {
+			this.noteRelayFailure({
+				botId: pseudoBot,
+				steamId: claims.steamId,
+				kind: "refusal",
+				status,
+			});
+			if (status === 401 || status === 403) {
+				// Facepunch just refused this exact token: no bot holding a copy
+				// dials it again, not even before the backend's next push.
+				this.tokenRefusals.mark(authToken, status);
+				return { status: 403, body: { error: "token_rejected" } };
+			}
+			return { status: 502, body: { error: `facepunch_${status}` } };
+		}
+		return { status: 502, body: { error: `facepunch_${status || "error"}` } };
+	}
+
+	/**
+	 * POST /user/fcmRegister, the "Link with Rust+" flow: FCM device + Expo
+	 * token + push/register. Answers {status, body, error?}:
+	 *   200 credentials blob (with device_id)
+	 *   429 {error:"budget"}       the link pool's push/register budget is
+	 *                              spent (no Facepunch call, no gate count)
+	 *   503 {error:"gate_closed"}  relay gate closed (zero Facepunch calls)
+	 *   500 {error:"fcm register failed"}  anything else (as before)
+	 *
+	 * ONLY a Facepunch 429 counts toward the relay gate (as pseudo-bot
+	 * `link:<userId>`). The link flow is user-driven: a 401/403/other 4xx here
+	 * is a junk or stale token, and counting it under the token's own (self-
+	 * claimed) Steam id let three junk link attempts across two claimed ids
+	 * trip the gate for everyone. And "Facepunch" means the push/register call
+	 * itself (`err.facepunch`, tagged in fcmRegister.js): the Firebase, GCM and
+	 * Expo steps before it throw errors with an HTTP status too.
+	 * The returned token is NOT applied here: the backend saves it and pushes
+	 * it back through POST /user/authToken {token, botIds}.
+	 */
+	async linkRustPlus(authToken, userId) {
+		if (!this.relayGate.isOpen()) return { status: 503, body: { error: "gate_closed" } };
+		// Asked before Google and Expo are bothered; spent at the actual call.
+		if (!this.relayGate.tryPushRegister("link", { consume: false })) {
+			return { status: 429, body: { error: "budget" } };
+		}
+		const pseudoBot = `link:${userId || "unknown"}`;
+		const guarded = async (token, expoPushToken) => {
+			// Re-checked at the moment of the call: the FCM/Expo steps before it
+			// take seconds, and the gate can trip or the budget run out meanwhile.
+			if (!this.relayGate.isOpen()) {
+				throw Object.assign(new Error("relay gate closed"), { gateClosed: true });
+			}
+			if (!this.relayGate.tryPushRegister("link")) {
+				throw Object.assign(new Error("push/register budget spent"), { budget: true });
+			}
+			return this.pushRegister(token, expoPushToken);
+		};
+		try {
+			const credentials = await this.registerCredentials(authToken, guarded);
+			return { status: 200, body: credentials };
+		} catch (err) {
+			if (err && err.gateClosed) return { status: 503, body: { error: "gate_closed" } };
+			if (err && err.budget) return { status: 429, body: { error: "budget" } };
+			if (err && err.facepunch === true && Number(err.status) === 429) {
+				this.noteRelayFailure({ botId: pseudoBot, steamId: null, kind: "429", status: 429 });
+			}
+			return {
+				status: 500,
+				body: { error: "fcm register failed" },
+				error: err,
+			};
+		}
+	}
+
+	// Is this bot's socket up right now? (Not the conn state: a just-opened
+	// relay socket is good enough to carry a command.)
+	botSocketUp(bot) {
+		return !!(bot && bot.rustplus && bot.rustplus.websocket && bot.rustplus.isConnected());
+	}
+
+	// Commands from Discord/web against a bot with no live socket (relay_paused,
+	// relink_needed, parked, mid-redial) used to reach a handler that called a
+	// torn-down socket and threw into an Express 500. They now answer
+	// "not_connected", and a bound channel hears it once per 30s.
+	static NOT_CONNECTED_NOTICE_MS = 30000;
+	noteNotConnected(channelId) {
+		if (!channelId) return;
+		this.notConnectedNoticeAt = this.notConnectedNoticeAt || {};
+		const now = Date.now();
+		if (now - (this.notConnectedNoticeAt[channelId] || 0) < BotManager.NOT_CONNECTED_NOTICE_MS) return;
+		this.notConnectedNoticeAt[channelId] = now;
+		this.sendMessageToBoundChannels(
+			channelId,
+			"The bot is not connected to the game server right now, so that did not go through.",
+		);
+	}
+
+	// GET /bots/connections: {botId: conn} for every running bot.
+	getConnections() {
+		const out = {};
+		for (const [botId, bot] of Object.entries(this.runningServers)) {
+			if (!bot) continue;
+			out[botId] = typeof bot.connSnapshot === "function" ? bot.connSnapshot() : null;
+		}
+		return out;
 	}
 
 	// One-line health snapshot for the heartbeat in index.js.
@@ -127,6 +698,13 @@ class BotManager {
 			// ended the 2026-07-22 hunt in seconds.
 			fcmLive: Object.values(this.fcmConnections).filter((c) => c && c.rpmLive)
 				.length,
+			// open / tripped / unread (closed until the backend's copy is read).
+			relayGate: this.relayGate.isOpen()
+				? "open"
+				: this.relayGate.tripped
+					? "tripped"
+					: "unread",
+			relayBots: bots.filter((b) => b.serverId).length,
 		};
 	}
 
@@ -138,7 +716,7 @@ class BotManager {
 	}
 
 	releaseMapFeed(bot) {
-		const key = `${bot.server}:${bot.port}`;
+		const key = serverKeyOf(bot);
 		const feed = this.mapFeeds[key];
 		if (!feed) return;
 		feed.unsubscribe(bot);
@@ -238,18 +816,36 @@ class BotManager {
 	// way to tell a user pressing Start from a pairing landing. Working out which of
 	// the two happened on 2026-07-22 took a full forensic pass over Mongo and still
 	// ended ambiguous.
-	startServer(botId, serverIp, serverPort, steam, token, discordChannelId, teamTimesEnabled, lastTeamOnlineAt, teamLastOnline, origin) {
+	//
+	// `relay` = {serverId, name, authToken} from the same payload
+	// (docs/rustplus-relay.md section 7). serverId set = relay route, and
+	// serverIp/serverPort may then be null. authToken is THIS bot's token,
+	// three ways:
+	//   a string   this bot uses it (only if its steamId claim is `steam`;
+	//              otherwise the bot holds none and reads relink_needed)
+	//   null       this bot has no usable token (relink_needed), and NO other
+	//              bot is touched, even on the same Steam account
+	//   absent     keep the running instance's token (a fresh one has none)
+	startServer(botId, serverIp, serverPort, steam, token, discordChannelId, teamTimesEnabled, lastTeamOnlineAt, teamLastOnline, origin, relay = {}) {
 		const why = origin || "unknown";
+		const serverId = (relay && relay.serverId) || null;
+		const name = (relay && relay.name) || null;
+		const tokenGiven = !!relay && relay.authToken !== undefined;
 		const existing = this.runningServers[botId];
 		if (existing) {
 			// Re-pairing the same server issues fresh credentials (new playerToken):
 			// the backend re-uses the bot doc and re-pushes /start, so a live instance
 			// with STALE creds must be torn down and rebuilt — its reconnect loop
-			// would otherwise keep dialing with the dead token forever.
+			// would otherwise keep dialing with the dead token forever. A bot that
+			// just learned its relay id (a legacy bot re-paired on an updated
+			// server) is a route change and rebuilds the same way.
 			const credsChanged =
 				String(existing.playerId) !== String(steam) ||
-				String(existing.playerToken) !== String(token);
+				String(existing.playerToken) !== String(token) ||
+				String(existing.serverId || "") !== String(serverId || "");
 			if (!credsChanged) {
+				if (name) existing.storedName = name;
+				if (tokenGiven) existing.setAuthToken(relay.authToken, { onUnusable: "clear" });
 				log.info(
 					`bot ${botId} start (origin=${why}) - already running with the same credentials, keeping existing instance`,
 				);
@@ -275,6 +871,8 @@ class BotManager {
 					`(FCM events for this bot are dropped until it is back)`,
 			);
 			if (!discordChannelId) discordChannelId = existing.discordChannel;
+			// Absent = keep the running instance's token across the rebuild.
+			if (!tokenGiven) relay = { ...relay, authToken: existing.authToken || null };
 			existing.stop();
 		} else {
 			log.info(`bot ${botId} start (origin=${why}) - fresh instance`);
@@ -290,6 +888,7 @@ class BotManager {
 			teamTimesEnabled,
 			lastTeamOnlineAt,
 			teamLastOnline,
+			{ serverId, name, authToken: (relay && relay.authToken) || null },
 		);
 		this.sendStatusUpdate();
 	}
@@ -359,6 +958,12 @@ class BotManager {
 		// process that is shutting down.
 		this.fcmStartTokens = {};
 		this.fcmStarting = {};
+		if (this.relayGateLoadTimer) clearTimeout(this.relayGateLoadTimer);
+		if (this.relayTripPersistTimer) clearTimeout(this.relayTripPersistTimer);
+		if (this.tokenRejectionTimer) clearTimeout(this.tokenRejectionTimer);
+		this.relayGateLoadTimer = null;
+		this.relayTripPersistTimer = null;
+		this.tokenRejectionTimer = null;
 	}
 
 	getServerName(botId) {
@@ -384,10 +989,23 @@ class BotManager {
 			.filter(([, bot]) => bot)
 			.map(([botId, bot]) => {
 				const tracker = bot.playerTracker;
+				const conn =
+					typeof bot.connSnapshot === "function" ? bot.connSnapshot() : null;
 				return {
 					botId,
-					server: `${bot.server}:${bot.port}`,
+					// `ip:port` for direct bots (unchanged), `relay:<serverId>` for relay ones.
+					server: serverKeyOf(bot),
 					serverName: bot.serverName,
+					// How this bot reaches its server ("relay" / "direct" / "none"), its
+					// relay id, and the one connection state (docs/rustplus-relay.md s5).
+					route: typeof bot.routeOf === "function" ? bot.routeOf() : "direct",
+					serverId: bot.serverId || null,
+					conn,
+					// This bot's token, as claims only (never the token).
+					authTokenExp:
+						typeof bot.authTokenClaims === "function" && bot.authTokenClaims()
+							? bot.authTokenClaims().exp
+							: null,
 					// Which egress endpoint this bot's socket leaves through
 					// ("direct" or a proxy label from EGRESS_PROXIES).
 					egress: bot.egressId || "direct",
@@ -455,6 +1073,9 @@ class BotManager {
 				hasMap: !!feed.map,
 			})),
 			fcmConnections: Object.keys(this.fcmConnections).length,
+			// The relay dead switch, its dial budget and per-account socket slots.
+			// Account tokens appear as claims only (never the token).
+			relayGate: { ...this.relayGate.snapshot(), refusedTokens: this.tokenRefusals.snapshot() },
 			// Since the Discord split this.discord is the BRIDGE client, which
 			// reports its own reachability (there is no discord.js Client in this
 			// process to ask isReady()). Shape unchanged, so /admin/runtime and the
@@ -602,9 +1223,15 @@ class BotManager {
 		delete this.fcmConnections[userId];
 	}
 
-	addBotFromFCM(serverIp, serverPort, steam, token, userId) {
+	// `relay` = {serverId, name} from the push (body.id / body.name). Pushes from
+	// servers on the 2026-11-06 hotfix carry NO ip/port, so serverId is then the
+	// only way the backend can match or create the bot.
+	addBotFromFCM(serverIp, serverPort, steam, token, userId, relay = {}) {
+		const serverId = (relay && relay.serverId) || null;
+		const name = (relay && relay.name) || null;
+		const where = pushWhere({ id: serverId, ip: serverIp, port: serverPort });
 		log.info(
-			`server pairing -> backend: ${serverIp}:${serverPort} for user ${userId} ` +
+			`server pairing -> backend: ${where} for user ${userId} ` +
 				`(creates the bot, or refreshes+restarts an existing one)`,
 		);
 		// The backend can refuse: a user at the per-user bot cap gets a 409. There
@@ -612,11 +1239,11 @@ class BotManager {
 		// to speak through — so say it in the log, which is where an operator will
 		// look when someone reports "I paired and nothing happened".
 		this.rest
-			.addBotFromFCM(serverIp, serverPort, steam, token, userId)
+			.addBotFromFCM(serverIp, serverPort, steam, token, userId, { serverId, name })
 			.then((persisted) => {
 				if (!persisted) {
 					log.warn(
-						`backend did not create a bot for ${serverIp}:${serverPort} (user ${userId}) - ` +
+						`backend did not create a bot for ${where} (user ${userId}) - ` +
 							`at the per-user bot limit, or the backend rejected it`,
 					);
 				}
@@ -803,6 +1430,13 @@ class BotManager {
 	}
 
 	// Web dashboard switch toggle (silent — no team-chat announcement).
+	// Running but no live socket -> "not_connected" (the route answers 409).
+	isBotConnected(botId) {
+		const bot = this.runningServers[botId];
+		if (!bot) return null;
+		return this.botSocketUp(bot);
+	}
+
 	async setDeviceValueFromWeb(botId, deviceId, value) {
 		const bot = this.runningServers[botId];
 		if (!bot) return false;
@@ -857,9 +1491,14 @@ class BotManager {
 		if (!bot) return false;
 		const text = String(message || "").trim();
 		if (!text) return false;
+		// No live socket (relay_paused, relink_needed, parked, mid-redial): the
+		// route answers 409 instead of a handler throwing on a dead socket.
+		if (!this.botSocketUp(bot) || !bot.RustCommandHandler) return "not_connected";
 		this.logChat(botId, { kind: "web", sender, steamId: null, message: text });
 		if (text.startsWith("!")) {
-			bot.RustCommandHandler.dispatch(text, sender);
+			const run = () => bot.RustCommandHandler.dispatch(text, sender);
+			if (typeof bot.guard === "function") bot.guard("web command", run);
+			else run();
 		} else {
 			bot.relayChatToGame(sender, text);
 		}
@@ -871,7 +1510,7 @@ class BotManager {
 	// server's feed may still exist for another bot — and its retained geometry
 	// is what mapMeta reads.
 	feedKeyOf(bot) {
-		return `${bot.server}:${bot.port}`;
+		return serverKeyOf(bot);
 	}
 
 	// Why can't this bot serve its map right now? Every failure in the live-map
@@ -1044,6 +1683,10 @@ class BotManager {
 	relayDiscordChat(channelId, discordUser, text) {
 		const bot = this.getBotByChannel(channelId);
 		if (!bot) return;
+		if (!this.botSocketUp(bot)) {
+			this.noteNotConnected(channelId);
+			return "not_connected";
+		}
 		if (!this.allowDiscordTraffic(channelId)) return;
 		const line = String(text == null ? "" : text).slice(0, BotManager.MAX_RELAY_CHARS);
 		this.logChat(bot.botId, {
@@ -1060,6 +1703,10 @@ class BotManager {
 	handleDiscordCommand(channelId, commandMessage, sender) {
 		const bot = this.getBotByChannel(channelId);
 		if (!bot) return; // channel isn't bound to a running bot
+		if (!this.botSocketUp(bot) || !bot.RustCommandHandler) {
+			this.noteNotConnected(channelId);
+			return "not_connected";
+		}
 		// Same budget as the relay: !pop and !time each issue a fresh getInfo /
 		// getTime before any dedup applies, so command spam is the same shape of
 		// drain as chat spam.
@@ -1070,7 +1717,9 @@ class BotManager {
 			steamId: null,
 			message: commandMessage,
 		});
-		bot.RustCommandHandler.dispatch(commandMessage, sender);
+		const run = () => bot.RustCommandHandler.dispatch(commandMessage, sender);
+		if (typeof bot.guard === "function") bot.guard("discord command", run);
+		else run();
 	}
 
 	// Resolve which running bot an FCM event (alarm / entity pairing) belongs to,
@@ -1093,27 +1742,27 @@ class BotManager {
 			.then((botId) => {
 				if (!botId) {
 					log.warn(
-						`${kind} DROPPED: no bot of user ${userId} matches ${bodyJson.ip}:${bodyJson.port ?? "?"} ` +
-							`(missing bot doc, or the doc holds a different ip/port)`,
+						`${kind} DROPPED: no bot of user ${userId} matches ${pushWhere(bodyJson)} ` +
+							`(missing bot doc, or the doc holds a different relay id / ip:port)`,
 					);
 					return null;
 				}
 				const bot = this.runningServers[botId];
 				if (!bot) {
 					log.warn(
-						`${kind} DROPPED: bot ${botId} (ip ${bodyJson.ip}, user ${userId}) is not running - ` +
+						`${kind} DROPPED: bot ${botId} (${pushWhere(bodyJson)}, user ${userId}) is not running - ` +
 							`start it to receive pairings and alarms`,
 					);
 					return null;
 				}
 				log.info(
-					`${kind} routed to bot ${botId} (ip ${bodyJson.ip}, user ${userId})`,
+					`${kind} routed to bot ${botId} (${pushWhere(bodyJson)}, user ${userId})`,
 				);
 				return bot;
 			})
 			.catch((err) => {
 				log.warn(
-					`${kind} DROPPED: routing lookup failed for ip ${bodyJson.ip}, user ${userId}:`,
+					`${kind} DROPPED: routing lookup failed for ${pushWhere(bodyJson)}, user ${userId}:`,
 					err.message,
 				);
 				return null;

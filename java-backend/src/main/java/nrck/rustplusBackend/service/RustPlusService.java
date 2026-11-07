@@ -23,6 +23,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import java.net.URLEncoder;
@@ -57,6 +58,16 @@ public class RustPlusService {
     private final ChatLogRepository chatLogRepository;
     private final RestoreExecutor restoreExecutor;
     private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
+    private final RustPlusTokens rustPlusTokens;
+
+    /**
+     * Turns a bot document into the {@code /bots/start} body. A plain mapper is
+     * enough: the document has no dates or polymorphism, and Jackson honours the
+     * same {@code @JsonIgnore}/READ_ONLY annotations it did when the RestTemplate
+     * serialised the bot directly.
+     */
+    private static final com.fasterxml.jackson.databind.ObjectMapper START_PAYLOAD_MAPPER =
+            new com.fasterxml.jackson.databind.ObjectMapper();
 
     /**
      * Optional ceiling on how many bots an account may OWN. <b>Off by default
@@ -82,8 +93,11 @@ public class RustPlusService {
      * Owning a bot is free; running one is not, and the cap above (10) was never a
      * meaningful throttle on the scarce thing.
      *
-     * <p>Default 4. Overridable per account via {@code User.maxRunningBots}, which
-     * is the hook a subscription tier hangs off later.
+     * <p>Default 2 (was 4 until the relay, owner's call 2026-11-07: every running
+     * bot is now a socket through Facepunch's relay on the user's own account
+     * token, see docs/rustplus-relay.md section 3). Overridable per account via
+     * {@code User.maxRunningBots}, which is the hook a subscription tier hangs off
+     * later.
      *
      * <p>The two paths that hit it behave differently on purpose. A dashboard start
      * is REFUSED with a 409 naming the fix: the person is looking at all their bots
@@ -91,10 +105,11 @@ public class RustPlusService {
      * expecting the bot to show up, and there is no UI in front of them to answer a
      * refusal with. See {@link RunningBotQuota} for who gives way.
      */
-    @Value("${app.max-running-bots-per-user:4}")
-    private int maxRunningBotsPerUser;
+    @Value("${app.max-running-bots-per-user:2}")
+    private int maxRunningBotsPerUser = 2;
 
-    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService, ChatLogRepository chatLogRepository, RestoreExecutor restoreExecutor, org.springframework.data.mongodb.core.MongoTemplate mongoTemplate) {
+    public RustPlusService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, BotRepository botRepository, UserRepository userRepository, RustPlusEventHandler rustPlusEventHandler, CacheService cacheService, ChatLogRepository chatLogRepository, RestoreExecutor restoreExecutor, org.springframework.data.mongodb.core.MongoTemplate mongoTemplate, RustPlusTokens rustPlusTokens) {
+        this.rustPlusTokens = rustPlusTokens;
         this.botConfig = botConfig;
         this.restTemplate = restTemplate;
         this.botRepository = botRepository;
@@ -233,7 +248,7 @@ public class RustPlusService {
             RustPlusBot victim = candidate.get();
             log.info("pairing of bot {} needs a slot: owner {} runs {} of {} bots, stopping {} ({}) - {}",
                     newBotId, ownerId, running.size(), limit, victim.getId(),
-                    victim.getName() == null ? victim.getIp() : victim.getName(),
+                    victim.getName() == null ? describeServer(victim) : victim.getName(),
                     RunningBotQuota.isHibernating(victim, now) ? "hibernating" : "oldest running");
             stopBotRuntime(victim);
             running.remove(victim);
@@ -264,10 +279,10 @@ public class RustPlusService {
     }
 
     /**
-     * Serialises pairing per (owner, server). Deduping a re-pair is check-then-act
-     * — {@link #refreshExistingBot} looks for a matching ip:port and
+     * Serialises pairing per OWNER. Deduping a re-pair is check-then-act
+     * — {@link #findPairingMatch} looks for this owner's bot on the server and
      * {@link #persistAndStartNewBot} mints a document when it finds none — and
-     * nothing in Mongo enforces one document per owner and server.
+     * only a partial unique index stands behind it.
      *
      * <p>Two pairing pushes for the same server arriving together (FCM
      * double-delivery is documented behaviour, and tapping "pair" twice in the
@@ -280,27 +295,78 @@ public class RustPlusService {
      * guard does not catch it: it is deliberately fail-open and reads the node's
      * live team poll, which a bot started milliseconds ago does not have yet.
      *
-     * <p>One key per owner+server, so pairings for different servers still run
-     * concurrently. The map is bounded by the number of real bots.
+     * <p>One key per OWNER, not per owner+server as it was: since the relay one
+     * server has up to three identities in a push (relay id, ip:port, name) and
+     * two pushes for the same server can carry different subsets of them, so no
+     * per-server key is guaranteed to collide when it must. Pairings are rare
+     * enough per account that serialising them costs nothing, and it also stops
+     * two concurrent pairings of one owner evicting against the same running
+     * count. The map is bounded by the number of accounts that ever paired.
      */
     private final java.util.concurrent.ConcurrentMap<String, Object> pairingLocks =
             new java.util.concurrent.ConcurrentHashMap<>();
 
-    private Object pairingLock(String ownerId, RustPlusBot bot) {
-        return pairingLocks.computeIfAbsent(
-                ownerId + "|" + bot.getIp() + "|" + bot.getPort(), key -> new Object());
+    private Object pairingLock(String ownerId) {
+        return pairingLocks.computeIfAbsent(ownerId, key -> new Object());
     }
 
+    static final String ADDRESS_REQUIRED =
+            "A bot needs a server: serverId, or ip and port.";
+
+    /**
+     * Blank, {@code "undefined"} and {@code "null"} mean absent. node-bot builds
+     * these from FCM payloads, and a JS {@code undefined} that went through string
+     * concatenation arrives as the literal text (updateServerName already guards
+     * the same thing for names).
+     */
+    static String present(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() || "undefined".equals(trimmed) || "null".equals(trimmed) ? null : trimmed;
+    }
+
+    private static void normalizeAddress(RustPlusBot bot) {
+        bot.setServerId(present(bot.getServerId()));
+        bot.setIp(present(bot.getIp()));
+        bot.setPort(present(bot.getPort()));
+        bot.setName(present(bot.getName()));
+    }
+
+    /** At least a relay id, or a full ip:port (contract section 7). */
+    static boolean hasAddress(RustPlusBot bot) {
+        return bot.getServerId() != null || (bot.getIp() != null && bot.getPort() != null);
+    }
+
+    /** How a server is named in a log line: its relay id when it has one. */
+    static String describeServer(RustPlusBot bot) {
+        if (bot.getServerId() != null) {
+            return "relay " + bot.getServerId()
+                    + (bot.getIp() != null ? " (" + bot.getIp() + ":" + bot.getPort() + ")" : "");
+        }
+        return bot.getIp() + ":" + bot.getPort();
+    }
+
+    /**
+     * {@code POST /bots/new}: a bot created by hand (no UI calls it since the
+     * add-bot form went; the route stays, see commit 0028e02).
+     *
+     * <p>Since the relay a bot's {@code steam} is a capability: {@code /bots/start}
+     * resolves the stored account token for that Steam id from ANY user's
+     * credentials (contract section 7), and node-bot dials Facepunch with it. A
+     * hand-made bot naming someone else's Steam id would spend that person's relay
+     * sockets on a stranger's bot. The pairing path is the service account's and
+     * carries the push's own playerId, so only this path needs the check.
+     */
     public ResponseEntity<?> createNewBot(Authentication auth, RustPlusBot bot) {
         UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
-        //TODO: Maybe check if bot is correct syntax
-
-        synchronized (pairingLock(usrDetails.usrId(), bot)) {
-            if (refreshExistingBot(usrDetails.usrId(), bot)) return ResponseEntity.ok().build();
-            if (atBotLimit(usrDetails.usrId())) return botLimitResponse();
-            persistAndStartNewBot(bot, usrDetails.usrId(), usrDetails.getUsername());
-            return ResponseEntity.ok().build();
+        String steam = present(bot.getSteam());
+        if (steam != null && (rustPlusTokens == null || !rustPlusTokens.isOwnSteamAccount(usrDetails.usrId(), steam))) {
+            log.warn("bot creation by {} refused: steam {} is not their own Steam account",
+                    usrDetails.getUsername(), steam);
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body("A bot's steam must be your own Steam account.");
         }
+        return pair(usrDetails.usrId(), usrDetails.getUsername(), bot);
     }
 
     /**
@@ -315,16 +381,98 @@ public class RustPlusService {
         UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
         if (!usrDetails.getUsername().equals("server")) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
 
-        return userRepository.findById(userId).map(user -> {
-            // This is the FCM path — the one a double-delivered pairing push
-            // actually arrives on. See pairingLock.
-            synchronized (pairingLock(user.getId(), bot)) {
-                if (refreshExistingBot(user.getId(), bot)) return ResponseEntity.ok().build();
-                if (atBotLimit(user.getId())) return botLimitResponse();
-                persistAndStartNewBot(bot, user.getId(), user.getUsername());
-                return ResponseEntity.ok().build();
+        // This is the FCM path, the one a double-delivered pairing push actually
+        // arrives on (see pairingLock), and since 2026-11-06 the one whose pushes
+        // carry only a relay id: {steam, token, serverId, name}, no ip/port.
+        return userRepository.findById(userId)
+                .<ResponseEntity<?>>map(user -> pair(user.getId(), user.getUsername(), bot))
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    /**
+     * Shared head of both create paths: validate the address, then either refresh
+     * the owner's existing bot for this server or mint a new one.
+     *
+     * <p>The node start can fail (node-bot down, or refusing the payload) AFTER the
+     * document is saved. That used to escape as an exception, a 500 that the
+     * security chain's error dispatch then reported as 403 (see SecurityConfig),
+     * which node-bot reads as "my token was rejected" and answers by logging in
+     * again. It is a 502 now: the bot is saved and marked running, and the next
+     * restore pass or a dashboard start brings it up.
+     */
+    private ResponseEntity<?> pair(String ownerId, String ownerName, RustPlusBot incoming) {
+        normalizeAddress(incoming);
+        if (!hasAddress(incoming)) {
+            log.warn("pairing for owner {} refused: no serverId and no ip:port in the push", ownerId);
+            return ResponseEntity.badRequest().body(ADDRESS_REQUIRED);
+        }
+        synchronized (pairingLock(ownerId)) {
+            Optional<PairingMatch> match = findPairingMatch(botRepository.findByOwnerId(ownerId), incoming);
+            boolean accepted;
+            if (match.isPresent()) {
+                accepted = refreshExistingBot(ownerId, match.get(), incoming);
+            } else {
+                if (atBotLimit(ownerId)) return botLimitResponse();
+                accepted = persistAndStartNewBot(incoming, ownerId, ownerName);
             }
-        }).orElse(ResponseEntity.notFound().build());
+            return accepted
+                    ? ResponseEntity.ok().build()
+                    : ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                            .body("The bot was saved, but the bot runtime did not accept the start.");
+        }
+    }
+
+    /** Which of the owner's bots a pairing push refers to, and by which identity. */
+    record PairingMatch(RustPlusBot bot, String by) {
+    }
+
+    /**
+     * The owner's existing bot for the server in this pairing push, in the order
+     * of docs/rustplus-relay.md section 9:
+     * <ol>
+     *   <li><b>serverId</b>, the relay id: exact, and the only identity an updated
+     *       server's push carries for sure;</li>
+     *   <li><b>ip + port</b>, both present on both sides (legacy bots, and pushes
+     *       from servers still on the pre-hotfix build);</li>
+     *   <li><b>exact name</b>, only when the push has NO ip, and only against bots
+     *       that have no relay id yet. That is how a legacy bot learns its relay
+     *       id; a bot that already has a DIFFERENT relay id is a different server
+     *       that happens to share the display name, and taking it over would move
+     *       that server's devices and history onto this one;</li>
+     *   <li>an <b>address-less</b> bot (no relay id, no ip, no port). Only the
+     *       pre-2026-11-07 backend could write those: it saved a relay-only push
+     *       with nothing to dial, then failed the start. Such a document can never
+     *       connect, so adopting it costs nothing and heals the account instead of
+     *       leaving a dead bot holding one of its running slots.</li>
+     * </ol>
+     * Pure, so the order is testable without Mongo.
+     */
+    static Optional<PairingMatch> findPairingMatch(List<RustPlusBot> owned, RustPlusBot incoming) {
+        if (owned == null || owned.isEmpty()) return Optional.empty();
+        String serverId = incoming.getServerId();
+        String ip = incoming.getIp();
+        String port = incoming.getPort();
+        String name = incoming.getName();
+        if (serverId != null) {
+            Optional<RustPlusBot> bySid = owned.stream()
+                    .filter(b -> serverId.equals(b.getServerId())).findFirst();
+            if (bySid.isPresent()) return Optional.of(new PairingMatch(bySid.get(), "serverId"));
+        }
+        if (ip != null && port != null) {
+            Optional<RustPlusBot> byAddr = owned.stream()
+                    .filter(b -> ip.equals(b.getIp()) && port.equals(b.getPort())).findFirst();
+            if (byAddr.isPresent()) return Optional.of(new PairingMatch(byAddr.get(), "ip:port"));
+        }
+        if (ip == null && name != null) {
+            Optional<RustPlusBot> byName = owned.stream()
+                    .filter(b -> b.getServerId() == null && name.equals(b.getName())).findFirst();
+            if (byName.isPresent()) return Optional.of(new PairingMatch(byName.get(), "name"));
+        }
+        return owned.stream()
+                .filter(b -> present(b.getServerId()) == null && present(b.getIp()) == null
+                        && present(b.getPort()) == null)
+                .findFirst()
+                .map(b -> new PairingMatch(b, "address-less"));
     }
 
     // Shared tail of both create paths: persist with running=true (so a backend
@@ -332,26 +480,26 @@ public class RustPlusService {
     // One-per-team rule: pairing still creates the document, but it stays
     // STOPPED when the user's team already has a running bot on this server —
     // the UI start explains; auto-starting here would put a second bot in the
-    // same team chat.
-    private void persistAndStartNewBot(RustPlusBot bot, String ownerId, String ownerName) {
+    // same team chat. Returns false only when the node refused the start.
+    private boolean persistAndStartNewBot(RustPlusBot bot, String ownerId, String ownerName) {
         bot.setAllowedUsers(new ArrayList<>());
         bot.setOwnerId(ownerId);
         bot.setOwnerName(ownerName);
         bot.setId(new ObjectId().toString());
 
-        Optional<RustPlusBot> blocker = teamRuleBlocker(ownerId, bot.getIp(), bot.getPort(), bot.getId());
+        Optional<RustPlusBot> blocker = teamRuleBlocker(ownerId, bot);
         if (blocker.isPresent()) {
             // The name normally arrives via the started bot's socket; a bot that
             // never starts would sit unnamed, so borrow the running twin's.
             if (bot.getName() == null || bot.getName().isBlank()) bot.setName(blocker.get().getName());
             bot.setRunning(false);
             botRepository.save(bot);
-            log.info("new bot {} created from pairing ({}:{} owner {}) but NOT auto-started: " +
+            log.info("new bot {} created from pairing ({} owner {}) but NOT auto-started: " +
                             "running bot {} already covers this team (one Rustbot per team)",
-                    bot.getId(), bot.getIp(), bot.getPort(), ownerName, blocker.get().getId());
+                    bot.getId(), describeServer(bot), ownerName, blocker.get().getId());
             // No node start -> no status push -> tell dashboards ourselves.
             webSocketUpdate();
-            return;
+            return true;
         }
 
         // Room for one more? At the running limit the sleepiest of this owner's
@@ -365,68 +513,135 @@ public class RustPlusService {
         botRepository.save(bot);
         cacheService.addRunningBot(bot.getId());
 
-        log.info("new bot {} created from pairing: {}:{} owner {}",
-                bot.getId(), bot.getIp(), bot.getPort(), ownerName);
-        restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=fcm", bot, String.class);
+        log.info("new bot {} created from pairing: {} owner {}",
+                bot.getId(), describeServer(bot), ownerName);
+        boolean accepted = startOnNode(bot, "fcm");
 
         setServerName(bot.getId());
+        return accepted;
     }
 
     /**
      * Pairing the same server twice must not create a second bot (every re-pair
-     * pushes a fresh FCM pairing notification). If this owner already has a bot
-     * for ip:port, refresh its credentials (a re-pair issues a new playerToken),
-     * persist and (re)start it — the node side tears down a running instance
-     * whose credentials changed. Returns true when an existing bot was reused.
+     * pushes a fresh FCM pairing notification). When {@link #findPairingMatch}
+     * found this owner's bot for the server, refresh its credentials (a re-pair
+     * issues a new playerToken), record the relay id the push carries (how a
+     * legacy bot moves to the relay), and (re)start it: the node side tears down a
+     * running instance whose credentials changed.
+     *
+     * <p>A stopped bot is started too, as it always was, subject to the
+     * one-per-team rule and the running-slot eviction: whoever paired is standing
+     * in the game expecting the bot to appear. Returns false only when the node
+     * refused the start.
      */
-    private boolean refreshExistingBot(String ownerId, RustPlusBot incoming) {
-        return botRepository.findByOwnerId(ownerId).stream()
-                .filter(b -> Objects.equals(b.getIp(), incoming.getIp())
-                        && Objects.equals(b.getPort(), incoming.getPort()))
-                .findFirst()
-                .map(existing -> {
-                    log.info("re-pairing of {}:{} refreshes existing bot {} (owner {})",
-                            incoming.getIp(), incoming.getPort(), existing.getId(), ownerId);
-                    // Credential refresh only. This runs on every re-pair of a
-                    // RUNNING bot, whose document the node is actively writing to.
-                    existing.setSteam(incoming.getSteam());
-                    existing.setToken(incoming.getToken());
-                    applyToBot(existing.getId(), new org.springframework.data.mongodb.core.query.Update()
-                            .set("steam", incoming.getSteam())
-                            .set("token", incoming.getToken()));
+    private boolean refreshExistingBot(String ownerId, PairingMatch match, RustPlusBot incoming) {
+        RustPlusBot existing = match.bot();
+        log.info("re-pairing of {} refreshes existing bot {} (owner {}, matched by {})",
+                describeServer(incoming), existing.getId(), ownerId, match.by());
+        // Credential refresh only, field-scoped. This runs on every re-pair of a
+        // RUNNING bot, whose document the node is actively writing to.
+        org.springframework.data.mongodb.core.query.Update update =
+                new org.springframework.data.mongodb.core.query.Update()
+                        .set("steam", incoming.getSteam())
+                        .set("token", incoming.getToken());
+        existing.setSteam(incoming.getSteam());
+        existing.setToken(incoming.getToken());
+        if (incoming.getServerId() != null && !incoming.getServerId().equals(existing.getServerId())) {
+            // Unique per owner by construction: a bot already holding this id
+            // would have matched first (findPairingMatch step 1).
+            update.set("serverId", incoming.getServerId());
+            existing.setServerId(incoming.getServerId());
+        }
+        // ip/port are deliberately NOT overwritten on a match: a legacy twin of the
+        // same server can still hold them, and the (owner, ip, port) index would
+        // refuse the write. Only a bot with no address at all takes the push's.
+        if (existing.getIp() == null && existing.getPort() == null
+                && incoming.getIp() != null && incoming.getPort() != null) {
+            update.set("ip", incoming.getIp()).set("port", incoming.getPort());
+            existing.setIp(incoming.getIp());
+            existing.setPort(incoming.getPort());
+        }
+        // The node reports the real name once connected; the push's is only a
+        // stand-in for a bot that has none yet.
+        if ((existing.getName() == null || existing.getName().isBlank()) && incoming.getName() != null) {
+            update.set("name", incoming.getName());
+            existing.setName(incoming.getName());
+        }
+        applyToBot(existing.getId(), update);
 
-                    // One-per-team rule, but only for a bot that is NOT already
-                    // running: a re-pair of a running bot is a credential
-                    // refresh of the team's existing presence, not a second one.
-                    boolean alreadyRunning = getRunningBots().contains(existing.getId());
-                    if (!alreadyRunning) {
-                        Optional<RustPlusBot> blocker =
-                                teamRuleBlocker(ownerId, existing.getIp(), existing.getPort(), existing.getId());
-                        if (blocker.isPresent()) {
-                            existing.setRunning(false);
-                            setBotField(existing.getId(), "running", false);
-                            log.info("re-pairing refreshed credentials of bot {} but did NOT start it: " +
-                                            "running bot {} already covers this team (one Rustbot per team)",
-                                    existing.getId(), blocker.get().getId());
-                            webSocketUpdate();
-                            return true;
-                        }
-                        // Same eviction as a first-time pairing — this bot is about
-                        // to join the running set and needs a slot for it. A
-                        // re-pair of an ALREADY running bot changes no count, so it
-                        // must not cost anyone theirs.
-                        makeRoomForPairing(ownerId, existing.getId());
-                        existing.setLastStartedAt(System.currentTimeMillis());
-                        setBotField(existing.getId(), "lastStartedAt", existing.getLastStartedAt());
-                    }
+        // One-per-team rule, but only for a bot that is NOT already
+        // running: a re-pair of a running bot is a credential
+        // refresh of the team's existing presence, not a second one.
+        boolean alreadyRunning = getRunningBots().contains(existing.getId());
+        if (!alreadyRunning) {
+            Optional<RustPlusBot> blocker = teamRuleBlocker(ownerId, existing);
+            if (blocker.isPresent()) {
+                existing.setRunning(false);
+                setBotField(existing.getId(), "running", false);
+                log.info("re-pairing refreshed credentials of bot {} but did NOT start it: " +
+                                "running bot {} already covers this team (one Rustbot per team)",
+                        existing.getId(), blocker.get().getId());
+                webSocketUpdate();
+                return true;
+            }
+            // Same eviction as a first-time pairing — this bot is about
+            // to join the running set and needs a slot for it. A
+            // re-pair of an ALREADY running bot changes no count, so it
+            // must not cost anyone theirs.
+            makeRoomForPairing(ownerId, existing.getId());
+            existing.setLastStartedAt(System.currentTimeMillis());
+            setBotField(existing.getId(), "lastStartedAt", existing.getLastStartedAt());
+        }
 
-                    existing.setRunning(true);
-                    setBotField(existing.getId(), "running", true);
-                    cacheService.addRunningBot(existing.getId());
-                    restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=fcm", existing, String.class);
-                    return true;
-                })
-                .orElse(false);
+        existing.setRunning(true);
+        setBotField(existing.getId(), "running", true);
+        cacheService.addRunningBot(existing.getId());
+        return startOnNode(existing, "fcm");
+    }
+
+    /**
+     * The {@code /bots/start} body: the bot document as it always was, plus the
+     * transient {@code authToken} the relay authenticates with (the stored account
+     * token per RustPlusTokens' owner-only rule; null when that rule yields none,
+     * which node-bot reports as {@code relink_needed} without dialing; the key is
+     * left out entirely when the lookup itself failed). Built as a map so
+     * the token never touches the model: {@link RustPlusBot} is persisted and
+     * reaches other serialisers, and a token field on it would be one mistake away
+     * from Mongo or a browser.
+     */
+    Map<String, Object> startPayload(RustPlusBot bot) {
+        Map<String, Object> payload = START_PAYLOAD_MAPPER.convertValue(bot,
+                new com.fasterxml.jackson.core.type.TypeReference<java.util.LinkedHashMap<String, Object>>() {});
+        // Three states, and node-bot treats them differently:
+        //   a string -> dial with it;
+        //   null     -> the owner-only rule DELIBERATELY yields none (no verified
+        //               Steam login, steam mismatch, expired, refused, another
+        //               stack's or an uploaded registration): relink_needed;
+        //   absent   -> the lookup itself failed (Mongo error), so nothing is
+        //               known: node keeps whatever token the running instance has
+        //               rather than taking a hiccup for "the user must re-link".
+        try {
+            payload.put("authToken", rustPlusTokens == null ? null : rustPlusTokens.tokenFor(bot));
+        } catch (RuntimeException e) {
+            // A start must not fail over a lookup.
+            log.warn("auth-token lookup for bot {} failed, starting without an authToken key: {}",
+                    bot.getId(), e.getMessage());
+        }
+        return payload;
+    }
+
+    /** POST /bots/start for a pairing; false (logged) when the node refused it. */
+    private boolean startOnNode(RustPlusBot bot, String origin) {
+        try {
+            restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=" + origin,
+                    startPayload(bot), String.class);
+            return true;
+        } catch (RestClientException e) {
+            // e.getMessage() is the node's status line and body, never the payload.
+            log.warn("node-bot did not accept the start of bot {} ({}, origin {}): {}",
+                    bot.getId(), describeServer(bot), origin, e.getMessage());
+            return false;
+        }
     }
 
 
@@ -445,18 +660,39 @@ public class RustPlusService {
      * A wrongly-refused start locks a user out; a wrongly-allowed one merely
      * recreates today's status quo.
      */
-    private Optional<RustPlusBot> teamRuleBlocker(String userId, String ip, String port, String excludeBotId) {
+    private Optional<RustPlusBot> teamRuleBlocker(String userId, RustPlusBot subject) {
         String steamId = userRepository.findById(userId).map(User::getSteamId).orElse(null);
         if (steamId == null || steamId.isBlank()) return Optional.empty();
         List<String> running = getRunningBots();
-        List<RustPlusBot> candidates = botRepository.findByIpAndPort(ip, port).stream()
-                .filter(bot -> !bot.getId().equals(excludeBotId))
+        List<RustPlusBot> candidates = sameServerBots(subject.getServerId(), subject.getIp(), subject.getPort())
+                .stream()
+                .filter(bot -> !bot.getId().equals(subject.getId()))
                 .filter(bot -> running.contains(bot.getId()))
                 .toList();
         Set<String> inTeam = botsWithTeamMember(steamId, candidates);
         return candidates.stream()
                 .filter(bot -> inTeam.contains(bot.getId()))
                 .findFirst();
+    }
+
+    /**
+     * Every bot on one game server, by relay id and by ip:port (a legacy twin of a
+     * relay bot is still on the same server). Neither identity means no server at
+     * all, so nothing matches: this used to ask Mongo for {@code ip: null, port:
+     * null}, which since the relay is every relay bot of every user, and the team
+     * rule would then refuse a start because the user's team runs a bot on some
+     * OTHER server.
+     */
+    private List<RustPlusBot> sameServerBots(String serverId, String ip, String port) {
+        Map<String, RustPlusBot> out = new java.util.LinkedHashMap<>();
+        if (serverId != null) {
+            botRepository.findByServerId(serverId).forEach(b -> out.putIfAbsent(b.getId(), b));
+        }
+        if (ip != null) {
+            (port == null ? botRepository.findByIp(ip) : botRepository.findByIpAndPort(ip, port))
+                    .forEach(b -> out.putIfAbsent(b.getId(), b));
+        }
+        return new ArrayList<>(out.values());
     }
 
     /**
@@ -503,17 +739,16 @@ public class RustPlusService {
      * for the server, so the common owner path costs nothing extra. Legacy
      * accounts without a steamId can't be matched and simply don't fall back.
      */
-    private Optional<String> teamBotFor(User user, String serverIp, String serverPort) {
+    private Optional<String> teamBotFor(User user, String serverId, String serverIp, String serverPort) {
         String steamId = user.getSteamId();
         if (steamId == null || steamId.isBlank()) return Optional.empty();
         // Was findByRunningTrue() — every running bot in the system, dragged back
         // and filtered in Java on the alarm path. The server is the selective
         // part of the question and is now indexed, so ask Mongo for it.
-        List<RustPlusBot> candidates = (serverPort == null || serverPort.isBlank()
-                ? botRepository.findByIp(serverIp)
-                : botRepository.findByIpAndPort(serverIp, serverPort))
+        List<RustPlusBot> candidates = sameServerBots(serverId, serverIp, serverPort)
                 .stream()
                 .filter(RustPlusBot::isRunning)
+                .filter(bot -> serverId == null || bot.getServerId() == null || serverId.equals(bot.getServerId()))
                 .toList();
         Set<String> inTeam = botsWithTeamMember(steamId, candidates);
         return candidates.stream()
@@ -526,7 +761,7 @@ public class RustPlusService {
     private String teamRuleMessage(RustPlusBot runningBot, String userId) {
         String name = runningBot.getName() != null && !runningBot.getName().isBlank()
                 ? runningBot.getName()
-                : runningBot.getIp() + ":" + runningBot.getPort();
+                : runningBot.getIp() != null ? runningBot.getIp() + ":" + runningBot.getPort() : "this server";
         boolean shared = userId.equals(runningBot.getOwnerId())
                 || (runningBot.getAllowedUsers() != null && runningBot.getAllowedUsers().contains(userId));
         if (shared) {
@@ -605,8 +840,7 @@ public class RustPlusService {
             // One-per-team rule: refuse with the reason in the body — the web
             // shows this text verbatim. Checked on every UI start (not just
             // creation) so "their bot stopped / I left the team" self-resolves.
-            Optional<RustPlusBot> blocker =
-                    teamRuleBlocker(usrDetails.usrId(), bot.getIp(), bot.getPort(), bot.getId());
+            Optional<RustPlusBot> blocker = teamRuleBlocker(usrDetails.usrId(), bot);
             if (blocker.isPresent()) {
                 log.info("start bot {} refused for {}: running bot {} already covers this team",
                         botId, usrDetails.getUsername(), blocker.get().getId());
@@ -633,7 +867,17 @@ public class RustPlusService {
             // investigation needs first.
             log.info("start bot {} requested via UI by {}", botId,
                     ((UsrDetails) auth.getPrincipal()).getUsername());
-            String response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=ui", bot, String.class);
+            String response;
+            try {
+                response = restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=ui",
+                        startPayload(bot), String.class);
+            } catch (RestClientException e) {
+                // Was an escaping exception: a 500 the error dispatch turned into
+                // a 403, which the dashboard shows as "not allowed".
+                log.warn("node-bot did not accept the UI start of bot {}: {}", botId, e.getMessage());
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                        .body("The bot runtime did not accept the start. Try again in a minute.");
+            }
             cacheService.addRunningBot(botId);
             // Persist desired-running so the set survives a backend restart (#8).
             // Two fields, not the whole document: the read above happened before
@@ -649,8 +893,9 @@ public class RustPlusService {
     //For starting cached bots on bot manager restart
     public void startBot(String botId) {
         botRepository.findById(botId).ifPresent(bot -> {
-            log.info("restoring bot {} ({}) after node-bot reconnect", botId, bot.getIp());
-            restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=restore", bot, String.class);
+            log.info("restoring bot {} ({}) after node-bot reconnect", botId, describeServer(bot));
+            restTemplate.postForObject(botConfig.REST_URL() + "/bots" + "/start?origin=restore",
+                    startPayload(bot), String.class);
         });
     }
 
@@ -1349,22 +1594,20 @@ public class RustPlusService {
 
     // FCM routing (alarm/pairing -> which bot): resolves ARBITRARY users' bots, so
     // only the node-bot's service account may call it.
-    public ResponseEntity<?> getIdByServerIpAndUserId(Authentication authentication, String serverIp,
-                                                      String serverPort, String userId) {
+    public ResponseEntity<?> getIdByServerIpAndUserId(Authentication authentication, String serverId,
+                                                      String serverIp, String serverPort, String userId) {
         if (!isServiceAccount((UsrDetails) authentication.getPrincipal())) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
-        return userRepository.findById(userId).map(user -> {
-            // Match ip AND port when the caller has one: two servers on the same
-            // host (common with rented instances) used to route every raid alarm
-            // to whichever bot happened to sort first — the wrong team's chat.
-            // Port-less callers keep the old ip-only behavior.
+        String sid = present(serverId);
+        String ip = present(serverIp);
+        String port = present(serverPort);
+        if (sid == null && ip == null) {
+            return ResponseEntity.badRequest().body("serverId or serverIp required");
+        }
+        return userRepository.findById(userId).<ResponseEntity<?>>map(user -> {
             List<String> running = getRunningBots();
-            List<RustPlusBot> accessible = accessibleBots(userId).stream()
-                    .filter(bot -> bot.getIp().equals(serverIp))
-                    .filter(bot -> serverPort == null || serverPort.isBlank()
-                            || serverPort.equals(bot.getPort()))
-                    .toList();
+            List<RustPlusBot> accessible = matchServer(accessibleBots(userId), sid, ip, port);
 
             // Resolution order, most-capable first:
             //  1. a RUNNING bot the user owns or was shared — since the
@@ -1380,13 +1623,74 @@ public class RustPlusService {
                     .filter(bot -> running.contains(bot.getId()))
                     .map(RustPlusBot::getId)
                     .findFirst()
-                    .orElseGet(() -> teamBotFor(user, serverIp, serverPort)
+                    .orElseGet(() -> teamBotFor(user, sid, ip, port)
                             .orElseGet(() -> accessible.stream()
                                     .map(RustPlusBot::getId)
                                     .findFirst()
                                     .orElse(null)));
             return ResponseEntity.ok(botId);
         }).orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /**
+     * The bots in {@code bots} that are on the server an FCM event names, in match
+     * order (contract section 7): relay id first, then ip (+port). Ordered rather
+     * than either/or, so the resolution above can still prefer a RUNNING legacy
+     * twin over a stopped relay document of the same server.
+     *
+     * <p>ip AND port when the caller has a port: two servers on the same host
+     * (common with rented instances) used to route every raid alarm to whichever
+     * bot happened to sort first, the wrong team's chat. A port-less caller keeps
+     * ip-only matching, and when it also named a relay id, a bot carrying a
+     * DIFFERENT relay id is excluded from the ip match for exactly that reason.
+     * Null-safe on the bot side: relay bots have no ip, and {@code bot.getIp()
+     * .equals(...)} threw on them.
+     */
+    static List<RustPlusBot> matchServer(List<RustPlusBot> bots, String serverId, String serverIp, String serverPort) {
+        Map<String, RustPlusBot> out = new java.util.LinkedHashMap<>();
+        if (serverId != null) {
+            bots.stream().filter(b -> serverId.equals(b.getServerId()))
+                    .forEach(b -> out.putIfAbsent(b.getId(), b));
+        }
+        if (serverIp != null) {
+            bots.stream()
+                    .filter(b -> serverIp.equals(b.getIp()))
+                    .filter(b -> serverPort == null || serverPort.equals(b.getPort()))
+                    .filter(b -> serverId == null || b.getServerId() == null || serverId.equals(b.getServerId()))
+                    .forEach(b -> out.putIfAbsent(b.getId(), b));
+        }
+        return new ArrayList<>(out.values());
+    }
+
+    /**
+     * {@code GET /bots/connections} for the dashboard: node-bot's per-bot
+     * connection state ({@code {state, route, since, detail, serverStatus}}),
+     * narrowed to the bots this caller owns or was shared. Node answers for every
+     * running bot in the system; the filter is what makes it safe to expose.
+     */
+    public ResponseEntity<?> connections(Authentication authentication) {
+        UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
+        Set<String> visible = new java.util.HashSet<>();
+        accessibleBots(usrDetails.usrId()).forEach(bot -> visible.add(bot.getId()));
+        JsonNode all;
+        try {
+            all = NodeJson.parse(restTemplate.getForObject(botConfig.REST_URL() + "/bots/connections", String.class));
+        } catch (RestClientException e) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"error\":\"node-bot unreachable\"}");
+        }
+        return ResponseEntity.ok(filterConnections(all, visible));
+    }
+
+    /** node's {@code {botId: conn}} map, keeping only {@code visible} ids. Pure. */
+    static Map<String, JsonNode> filterConnections(JsonNode all, Set<String> visible) {
+        Map<String, JsonNode> out = new java.util.LinkedHashMap<>();
+        if (all == null || !all.isObject()) return out;
+        all.properties().forEach(entry -> {
+            if (visible.contains(entry.getKey())) out.put(entry.getKey(), entry.getValue());
+        });
+        return out;
     }
 
     /**

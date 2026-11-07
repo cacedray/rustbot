@@ -776,6 +776,33 @@
 .status-ind.on { color: var(--ok); }
 .status-ind.off { color: var(--text-muted); }
 
+/* Rust+ connection state (utils/rustplusStatus.ts). `need` is the one loud
+   variant: the user has to do something (link again, pair again, stop a bot),
+   so it takes the accent. `wait` is a transient reconnect, softer than Running
+   and never an alarm. */
+.status-ind.need { color: var(--accent-hover); }
+.status-ind.wait { color: var(--text-secondary); }
+
+/* The one-line fix under a server name whose bot needs the user. */
+.bt-conn-note {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.bot-table tbody tr.needs-user .bt-conn-note::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: 1px;
+  background: var(--accent);
+}
+
 /* Server-IP hint */
 .bot-info-icon {
   display: inline-flex;
@@ -1879,6 +1906,10 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
 .ext-state.on { color: var(--ok); }
 .ext-state.off { color: var(--text-muted); }
 
+/* Rust+ link expired or refused by Facepunch: the account has to link again. */
+.cred-status.need { border-color: var(--border-danger); }
+.cred-status.need .cred-dot { background: var(--accent); }
+
 .ext-dl {
   flex-shrink: 0;
   padding: 5px 11px;
@@ -2775,6 +2806,34 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
   font-size: 12px;
   color: var(--text-secondary);
   pointer-events: none;
+}
+
+/* A connection state the user has to fix (link again, pair again, stop a bot).
+   Accent border, readable text, and clickable: the relink case carries the
+   Link Rust+ button inside it. */
+.live-banner.need {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: min(640px, calc(100% - 24px));
+  box-sizing: border-box;
+  padding: 8px 14px;
+  border-color: var(--accent);
+  background: rgba(18, 17, 16, 0.92);
+  color: var(--text-primary);
+  pointer-events: auto;
+  z-index: 3;
+}
+
+/* Reconnecting: say it, don't sound it. */
+.live-banner.quiet { color: var(--text-muted); }
+
+.live-banner .rp-link { flex: none; }
+.live-banner .rp-link-btn { padding: 5px 12px; font-size: var(--fs-xs); }
+
+@media screen and (max-width: 640px) {
+  .live-banner.need { flex-direction: column; align-items: flex-start; }
 }
 
 /* Layer chips, bottom-left */
@@ -3795,4 +3854,156 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
 
 @media (max-width: 720px) {
   .console-ts { display: none; }
+}
+
+/* ---------- Rust+ link button (components/LinkRustPlusButton.tsx) ----------
+   The link flow outside User Settings: one button and, under it, the one line
+   it may need (extension did not answer, registration failed, linked). */
+
+.rp-link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+/* .primary-btn runs full width inside modals; here it sizes to its label. */
+.rp-link .rp-link-btn { width: auto; }
+
+.rp-link-note {
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  max-width: 340px;
+}
+
+.rp-link-note.error { color: var(--text-danger); }
+
+.rp-link-note a {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ---------- Setup checklist (components/SetupChecklist.tsx) ----------
+   Numbered on purpose: step 2 (Link Rust+) is the one new users do not know
+   exists, so the order has to read at a glance. Done steps go quiet, the first
+   open one takes the accent, the rest wait in muted grey. */
+
+.setup-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.setup-hide {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.setup-hide:hover { color: var(--text-secondary); }
+
+.setup-steps {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.setup-step {
+  display: flex;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text-muted);
+}
+
+.setup-step:last-child { border-bottom: none; }
+
+.setup-num {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.setup-step.done .setup-num {
+  border-color: var(--border-ok);
+  color: var(--ok);
+}
+
+.setup-step.current .setup-num {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.setup-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.setup-title {
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.setup-step.current .setup-title { color: var(--text-primary); }
+.setup-step.done .setup-title { font-weight: 500; }
+
+.setup-sub {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  line-height: 1.45;
+  max-width: 62ch;
+}
+
+.setup-step.current .setup-sub { color: var(--text-secondary); }
+
+.setup-actions {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.setup-ext { text-decoration: none; }
+
+/* ---------- Admin: Rust+ relay gate card (pages/admin/RelayGateCard.tsx) ---------- */
+
+.relay-gate-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.relay-gate-actions .ghost-btn {
+  padding: 4px 10px;
+  font-size: var(--fs-xs);
+}
+
+.relay-gate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  font-size: var(--fs-xs);
+}
+
+.relay-gate-events-head {
+  padding: 8px 14px;
+  border-top: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--border-soft);
 }

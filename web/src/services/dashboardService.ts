@@ -1,5 +1,6 @@
 import { TOKEN } from "../types";
 import { noteAuthResponse } from "./session";
+import type { BotConnection } from "./botservices";
 
 // Same helper, and the same reason, as botservices.ts: an id goes into a
 // query string, and a value that is not encoded is a value that can end the
@@ -186,6 +187,10 @@ export interface DashboardSnapshot {
   now: number;
   // Optional: a node-bot from before this field simply doesn't send it.
   pairing?: DashboardPairing | null;
+  // The bot's Rust+ connection state (docs/rustplus-relay.md section 5), same
+  // shape as GET /bots/connections. Supersedes `pairing` for the banner when
+  // present; absent on a node-bot from before the relay transport.
+  connection?: BotConnection | null;
   server: DashboardServerInfo | null;
   mapVersion: string | null;
   team: DashboardTeam | null;

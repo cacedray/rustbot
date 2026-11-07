@@ -1,5 +1,6 @@
 import { TOKEN } from "../types";
 import { noteAuthResponse } from "./session";
+import type { BotConnection } from "./botservices";
 
 // Admin panel API (backend /admin/**, gated to the "admin" authority).
 // The backend aggregates Mongo state and proxies the node-bot runtime stats
@@ -83,6 +84,11 @@ export interface RuntimeBot {
   bmBlocked: boolean;
   bmBlockKind: string | null;
   rustplus: RustplusApiStats | null;
+  // Relay transport (docs/rustplus-relay.md section 7). Optional: older
+  // node-bot images do not send them.
+  route?: string | null; // "relay" | "direct"
+  serverId?: string | null; // Facepunch relay id
+  conn?: BotConnection | null; // `detail` here is operator English, fine for admin
 }
 
 // Per GAME SERVER, the grain the platform's hard ceiling is keyed on: a server
@@ -109,6 +115,8 @@ export interface RuntimeStats {
   servers?: RuntimeServer[];
   fcmConnections: number;
   discord: { enabled: boolean; ready: boolean };
+  // The node process's own view of the relay gate. Optional (older node-bot).
+  relayGate?: Partial<RelayGateState> | null;
 }
 
 export interface BmFamilyCounters {
@@ -319,6 +327,83 @@ export const setUserAuthority = async (
     return { ok: false, error: "Could not reach the server." };
   }
 };
+
+// ---- Rust+ relay gate (docs/rustplus-relay.md section 4) ----
+//
+// The dead switch: once tripped, node-bot sends zero requests to
+// companion-rust.facepunch.com until an operator re-arms it from here. Nothing
+// re-arms on a timer.
+
+// One refusal the gate counted. node-bot (rustplus/relayGate.js) sends
+// {at, botId, steamId, kind: "429" | "refusal", status}; botId may be the
+// pseudo-bot "refresh:<steamId>". The contract does not pin the event shape,
+// so every field stays optional and the card renders what arrives.
+export interface RelayGateEvent {
+  at?: number;
+  ts?: number;
+  botId?: string;
+  steamId?: string | null;
+  status?: number | string | null;
+  kind?: string;
+  reason?: string;
+  detail?: string;
+}
+
+export interface RelayGateState {
+  tripped: boolean;
+  reason: string | null;
+  since: number | null;
+  events: RelayGateEvent[];
+  // The node process's own view (GET /admin/relayGate `node`). It can differ from
+  // the stored record after a half-done re-arm (record cleared, node still
+  // tripped), and the card must still offer re-arm then.
+  nodeTripped?: boolean;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+// null = the backend could not say (older backend without the endpoint, or a
+// failed read). The card says "unknown" rather than "open" in that case.
+export const getAdminRelayGate = async (token: TOKEN): Promise<RelayGateState | null> => {
+  const raw = await getJson<unknown>("/admin/relayGate", token);
+  if (!isRecord(raw) || typeof raw.tripped !== "boolean") return null;
+  return {
+    tripped: raw.tripped,
+    reason: typeof raw.reason === "string" && raw.reason ? raw.reason : null,
+    since: typeof raw.since === "number" ? raw.since : null,
+    events: Array.isArray(raw.events)
+      ? raw.events.filter(isRecord).map((e) => e as RelayGateEvent)
+      : [],
+    nodeTripped: isRecord(raw.node) && raw.node.tripped === true,
+  };
+};
+
+export type GateActionResult = { ok: true } | { ok: false; error: string };
+
+const postGateAction = async (
+  path: string,
+  token: TOKEN,
+  body?: object,
+): Promise<GateActionResult> => {
+  try {
+    const res = await authedFetch(path, token, {
+      method: "POST",
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.ok) return { ok: true };
+    const text = (await res.text().catch(() => "")).trim();
+    return { ok: false, error: text.slice(0, 300) || `Request failed (${res.status}).` };
+  } catch (err) {
+    console.error(`POST ${path} failed:`, err);
+    return { ok: false, error: "Could not reach the server." };
+  }
+};
+
+export const rearmRelayGate = (token: TOKEN) => postGateAction("/admin/relayGate/rearm", token);
+
+export const tripRelayGate = (reason: string, token: TOKEN) =>
+  postGateAction("/admin/relayGate/trip", token, { reason });
 
 // Admin kill switch / restart for any bot (not just owned ones). "restart" is
 // orchestrated by the backend (stop → start, one audit row).

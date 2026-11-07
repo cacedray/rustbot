@@ -308,6 +308,10 @@ class PlayerTracker {
 	// Rusticated, ...) and does NOT equal the game-server IP BattleMetrics lists — so the
 	// exact-IP search silently finds nothing. We try IP first (cheap and exact when it works),
 	// then fall back to the server's name + map seed/size from Rust+ getInfo.
+	//
+	// A relay bot (docs/rustplus-relay.md) may have no ip at all, so the IP search is
+	// skipped rather than sent with an empty query; and one that never connected has
+	// no getInfo name yet, so the name the backend stored for it is the last fallback.
 	async resolveServer() {
 		if (this.bmBlocked()) return; // don't burn calls (or log noise) during a backoff
 		this.serverResolved = true;
@@ -315,10 +319,10 @@ class PlayerTracker {
 
 		const info = this.rustbot.serverInfo || {};
 
-		const byIp = await this.findServerByIp(ip, info);
+		const byIp = ip ? await this.findServerByIp(ip, info) : null;
 		if (byIp) return this.useResolvedServer(byIp, `ip ${ip}`);
 
-		const name = this.rustbot.serverName || info.name;
+		const name = this.rustbot.serverName || info.name || this.rustbot.storedName;
 		if (name) {
 			const byName = await this.findServerByName(name, info);
 			if (byName) return this.useResolvedServer(byName, `name "${name}"`);
@@ -326,7 +330,7 @@ class PlayerTracker {
 
 		if (this.bmBlocked()) return; // failed because the API is blocked, not missing
 		this.log.info(
-			`no BattleMetrics server found for ${ip}` +
+			`no BattleMetrics server found for ${ip || "(no ip)"}` +
 				(name ? ` / "${name}"` : "") +
 				"; tracking unavailable",
 		);

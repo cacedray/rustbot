@@ -1,14 +1,18 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useBots } from "../context/BotsContext";
 import { useAuth } from "../context/AuthContext";
-import { generatePairingToken, linkRustPlus, deleteOwnAccount } from "../services/botservices";
+import {
+    generatePairingToken,
+    deleteOwnAccount,
+    getRustPlusLink,
+    type RustPlusLinkStatus,
+} from "../services/botservices";
 import Switch from "./Switch";
 import { copyText } from "../utils/clipboard";
+import { EXT_STORE_URL, useRustPlusLink } from "../hooks/useRustPlusLink";
+import { fmtLinkDate, linkHealth, linkUnusableText } from "../utils/rustplusStatus";
 
 type SavedConfig = { deviceTail: string | null };
-type LinkState = "idle" | "waiting" | "registering" | "success" | "error";
-
-const RUSTPLUS_LOGIN_ORIGIN = "https://companion-rust.facepunch.com";
 
 // Presence is OBSERVED, never remembered.
 //
@@ -20,23 +24,11 @@ const RUSTPLUS_LOGIN_ORIGIN = "https://companion-rust.facepunch.com";
 // ("install it (below)", with no below). A stale yes was indistinguishable from a
 // real yes, which is the whole bug. So: no cache, and the install path is never
 // hidden. See the migration cleanup of this key in the mount effect.
+//
+// The probe, the login popup and the handshake that observes presence live in
+// hooks/useRustPlusLink.ts now (the dashboard's checklist and the per-server
+// banner start the same flow); the extension id and store URL moved with them.
 const STALE_EXT_SEEN_KEY = "rustplusLinkExtensionSeen";
-
-// "unknown" = we have no way to look right now (no extension id configured, and no
-// login handshake has run this session). It is NOT a synonym for "installed".
-type ExtPresence = "unknown" | "present" | "absent";
-
-// The published listing (browser-extension/README.md). The Chrome Web Store is ALWAYS
-// the preferred install path — one click, no developer mode, auto-updates, and Google
-// has reviewed it — so it is the primary call to action and the zip is only a fallback.
-// Baked in as defaults so any deployment gets it without .env plumbing; VITE_* still
-// overrides for forks. Note the listing's ?authuser/&hl/&pli query params are dropped:
-// hl=de would pin every visitor to German.
-const EXT_ID =
-    (import.meta.env.VITE_EXT_ID as string | undefined) || "ppnbebgdgijhlkjmlpoamafgbiklmhhk";
-const EXT_STORE_URL =
-    (import.meta.env.VITE_EXT_STORE_URL as string | undefined) ||
-    `https://chromewebstore.google.com/detail/rust+-link-rustplus-mono/${EXT_ID}`;
 
 const UserSettings: React.FC = () => {
     const [open, setOpen] = useState(false);
@@ -51,47 +43,19 @@ const UserSettings: React.FC = () => {
     const [pairToken, setPairToken] = useState<string | null>(null);
     const [pairError, setPairError] = useState(false);
     const [pairCopied, setPairCopied] = useState(false);
-    const [linkState, setLinkState] = useState<LinkState>("idle");
-    const [linkError, setLinkError] = useState<string | null>(null);
-    const [extPresence, setExtPresence] = useState<ExtPresence>("unknown");
-    const loginPopup = useRef<Window | null>(null);
-
-    // Live presence probe. The content script only runs on companion-rust.facepunch.com, so
-    // this page can never see the extension directly — but any page may fetch a file the
-    // extension declares in web_accessible_resources, and that fetch succeeds ONLY if it is
-    // really installed. Re-run on every open, so the badge goes green without having to
-    // visit the login page at all.
-    //
-    // A probe can only ever prove PRESENCE — a failure is not proof of absence:
-    //   * the browser isn't Chromium (Firefox serves extensions from
-    //     moz-extension://<random-uuid>, so a chrome-extension:// fetch always fails);
-    //   * the installed copy is OLDER than 1.3.0 and simply has no present.json to serve
-    //     (exactly the state of the 1.2.0 build that is on the Web Store today).
-    // Calling either of those "Not installed" would be a confident lie about something we
-    // did not actually check — the failure mode this whole change exists to remove. So a
-    // failed probe means "unknown", and only a silent login handshake proves absence.
-    const probeExtension = useCallback(async () => {
-        if (!EXT_ID || !("chrome" in window)) {
-            setExtPresence("unknown");
-            return;
-        }
-        try {
-            const res = await fetch(`chrome-extension://${EXT_ID}/present.json`, { cache: "no-store" });
-            setExtPresence(res.ok ? "present" : "unknown");
-        } catch {
-            setExtPresence("unknown");
-        }
-    }, []);
+    // The account's Rust+ link (token expiry, Facepunch refusal). null = this
+    // backend does not report it, and the card falls back to "Credentials stored".
+    const [linkStatus, setLinkStatus] = useState<RustPlusLinkStatus | null>(null);
 
     useEffect(() => {
         // Drop the old permanent latch if this browser still carries one, so nobody
         // keeps a stale "installed" flag around forever.
-        localStorage.removeItem(STALE_EXT_SEEN_KEY);
+        try {
+            localStorage.removeItem(STALE_EXT_SEEN_KEY);
+        } catch {
+            /* storage blocked: there is no latch to drop either */
+        }
     }, []);
-
-    useEffect(() => {
-        if (open) probeExtension();
-    }, [open, probeExtension]);
 
     // On success we deliberately do NOT call logout(): the account is gone, so the
     // revoke call it makes would 401 against a user that no longer exists. Clear
@@ -127,12 +91,29 @@ const UserSettings: React.FC = () => {
         } catch {
             setSavedConfig(null);
         }
+        setLinkStatus(await getRustPlusLink(token));
         try {
             setListenState(await getFcmState(token));
         } catch {
             setListenState(false);
         }
     }, [savedJson, getFcmState, token]);
+
+    // The shared flow (popup + extension handshake). On success it reloads the
+    // card, which is what the inline version here always did.
+    const {
+        linkState,
+        linkError,
+        extPresence,
+        probeExtension,
+        startLink: handleLinkRustPlus,
+    } = useRustPlusLink(loadSaved);
+
+    // Re-run the presence probe on every open, so the badge goes green without
+    // having to visit the login page at all.
+    useEffect(() => {
+        if (open) probeExtension();
+    }, [open, probeExtension]);
 
     useEffect(() => {
         if (open) loadSaved();
@@ -143,78 +124,13 @@ const UserSettings: React.FC = () => {
         setListenState(await startListen(token));
     };
 
-    // Sends the captured Steam auth token to the backend, which runs the whole
-    // fcm-register (FCM device + Expo token + Rust Companion API) via the bot,
-    // stores the credentials and (re)starts the listener.
-    const completeLink = useCallback(async (authToken: string) => {
-        setLinkState("registering");
-        setLinkError(null);
-        if (await linkRustPlus(authToken, token)) {
-            setLinkState("success");
-            await loadSaved();
-        } else {
-            setLinkState("error");
-            setLinkError("Registration failed, try again (a token is only valid for a short while).");
-        }
-    }, [token, loadSaved]);
-
-    // While a login popup is open, wait for the browser extension to hand the
-    // auth token back via postMessage (see browser-extension/shim.js). A repeated
-    // "hello" handshake tells the shim which origin to deliver the token to; its
-    // "ready" reply doubles as presence detection for the extension.
-    useEffect(() => {
-        if (linkState !== "waiting") return;
-        // Per-attempt, so a silent handshake is read as evidence of ABSENCE — the old
-        // code could only ever learn "present", which is half a detector.
-        let answered = false;
-        const onMessage = (e: MessageEvent) => {
-            if (e.origin !== RUSTPLUS_LOGIN_ORIGIN) return;
-            const data = e.data as { source?: string; token?: string; ready?: boolean };
-            if (data?.source !== "rustplus-mono-link") return;
-            if (data.ready) {
-                answered = true;
-                setExtPresence("present");
-                return;
-            }
-            if (typeof data.token !== "string") return;
-            loginPopup.current?.close();
-            completeLink(data.token);
-        };
-        window.addEventListener("message", onMessage);
-        const helloTimer = window.setInterval(() => {
-            loginPopup.current?.postMessage({ source: "rustplus-mono-link-hello" }, "*");
-        }, 700);
-        // Several seconds of hellos with no "ready" back: the extension isn't there.
-        // Recording that (rather than only ever recording "seen") is what lets the panel
-        // correct itself the moment someone uninstalls.
-        const hintTimer = window.setTimeout(() => {
-            if (!answered) setExtPresence("absent");
-        }, 6000);
-        // popup closed without logging in -> back to idle
-        const closedPoll = window.setInterval(() => {
-            if (loginPopup.current?.closed) setLinkState("idle");
-        }, 1000);
-        return () => {
-            window.removeEventListener("message", onMessage);
-            window.clearInterval(helloTimer);
-            window.clearTimeout(hintTimer);
-            window.clearInterval(closedPoll);
-        };
-    }, [linkState, completeLink]);
-
-    const handleLinkRustPlus = () => {
-        const popup = window.open(`${RUSTPLUS_LOGIN_ORIGIN}/login`, "rustplus-login", "width=800,height=760");
-        if (!popup) {
-            setLinkState("error");
-            setLinkError("Popup blocked, allow popups for this site and try again.");
-            return;
-        }
-        loginPopup.current = popup;
-        setLinkError(null);
-        setLinkState("waiting");
-    };
-
     const extPresent = extPresence === "present";
+
+    // What the stored link is worth right now. Only meaningful with credentials
+    // on file AND a backend that reports the token; otherwise the card keeps its
+    // older "Credentials stored" wording.
+    const health = savedConfig && linkStatus ? linkHealth(linkStatus) : null;
+    const deviceLine = savedConfig?.deviceTail ? `Paired device ••••${savedConfig.deviceTail}` : null;
 
     return (
         <>
@@ -258,15 +174,59 @@ const UserSettings: React.FC = () => {
                         <section className="settings-card">
                             <h3>Rust+ Credentials</h3>
 
-                            {savedConfig ? (
+                            {/* The link's own state first when the backend reports it:
+                                a stored credential with an expired or refused token is
+                                not "stored" in any sense that helps the user. */}
+                            {savedConfig && health === "ok" && linkStatus ? (
+                                <div className="cred-status saved">
+                                    <span className="cred-dot" />
+                                    <div>
+                                        <strong>Linked, renews automatically</strong>
+                                        <div className="cred-sub">
+                                            {[
+                                                linkStatus.expiresAt
+                                                    ? `Valid until ${fmtLinkDate(linkStatus.expiresAt)}`
+                                                    : null,
+                                                deviceLine,
+                                            ]
+                                                .filter(Boolean)
+                                                .join(" · ") || "FCM credentials on file for your account"}
+                                        </div>
+                                    </div>
+                                </div>
+                            ) : savedConfig && linkStatus && linkUnusableText(health ?? "none") ? (
+                                <div className="cred-status need">
+                                    <span className="cred-dot" />
+                                    <div>
+                                        <strong>Can't be used for bots yet</strong>
+                                        <div className="cred-sub">{linkUnusableText(health ?? "none")}</div>
+                                    </div>
+                                </div>
+                            ) : savedConfig && (health === "expired" || health === "rejected") && linkStatus ? (
+                                <div className="cred-status need">
+                                    <span className="cred-dot" />
+                                    <div>
+                                        <strong>
+                                            {health === "rejected"
+                                                ? "Rejected by Facepunch, link again"
+                                                : "Expired, link again"}
+                                        </strong>
+                                        <div className="cred-sub">
+                                            {health === "rejected"
+                                                ? "Facepunch no longer accepts the stored link."
+                                                : linkStatus.expiresAt
+                                                    ? `Expired on ${fmtLinkDate(linkStatus.expiresAt)}.`
+                                                    : "The stored link has run out."}
+                                        </div>
+                                    </div>
+                                </div>
+                            ) : savedConfig ? (
                                 <div className="cred-status saved">
                                     <span className="cred-dot" />
                                     <div>
                                         <strong>Credentials stored</strong>
                                         <div className="cred-sub">
-                                            {savedConfig.deviceTail
-                                                ? `Paired device ••••${savedConfig.deviceTail}`
-                                                : "FCM credentials on file for your account"}
+                                            {deviceLine ?? "FCM credentials on file for your account"}
                                         </div>
                                     </div>
                                 </div>
@@ -289,9 +249,11 @@ const UserSettings: React.FC = () => {
                                     ? "Waiting for Steam login…"
                                     : linkState === "registering"
                                         ? "Registering with Rust+…"
-                                        : savedConfig
-                                            ? "Re-link with Rust+ (Steam)"
-                                            : "Link with Rust+ (Steam)"}
+                                        : health === "expired" || health === "rejected"
+                                            ? "Link again with Rust+ (Steam)"
+                                            : savedConfig
+                                                ? "Re-link with Rust+ (Steam)"
+                                                : "Link with Rust+ (Steam)"}
                             </button>
                             {linkState === "waiting" && extPresence === "absent" && (
                                 <p className="settings-error">

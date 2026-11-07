@@ -92,7 +92,7 @@ setInterval(() => {
 	log.info(
 		`health bots=${h.bots} connected=${h.connected} down=${h.down} ` +
 			`trackers=${h.trackers} feeds=${h.feeds} timers=${h.timers} ` +
-			`fcm=${h.fcmLive}/${h.fcm} ` +
+			`fcm=${h.fcmLive}/${h.fcm} relay=${h.relayBots} gate=${h.relayGate} ` +
 			`rss=${rssMb}MB uptime=${Math.floor(process.uptime())}s`,
 	);
 }, HEARTBEAT_MS).unref();

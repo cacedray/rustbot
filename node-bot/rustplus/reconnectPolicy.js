@@ -38,6 +38,28 @@ function reconnectDelay(attempts, random = Math.random) {
 	return Math.round(baseDelay(attempts) * spread);
 }
 
+// The relay route's own schedule (docs/rustplus-relay.md section 3, guard rail
+// 6): 15s, 30s, 60s, 2m, 5m, then a 10m cap. Slower than the direct ladder on
+// purpose: every relay dial reaches Facepunch under a real user's account
+// token from one shared host IP, and the stack-wide dial budget (relayGate.js)
+// is 12 a minute for EVERY bot together. Same ±30% jitter, for the same reason
+// as above: bots on one game server all drop at its restart.
+const RELAY_STEPS_MS = [15000, 30000, 60000, 120000, 300000, 600000];
+
+function relayBaseDelay(attempts) {
+	if (!Number.isFinite(attempts) || attempts <= 1) return RELAY_STEPS_MS[0];
+	return RELAY_STEPS_MS[Math.min(attempts - 1, RELAY_STEPS_MS.length - 1)];
+}
+
+function relayReconnectDelay(attempts, random = Math.random) {
+	const spread = 1 + (random() * 2 - 1) * JITTER;
+	return Math.round(relayBaseDelay(attempts) * spread);
+}
+
+// A legacy (direct) bot whose server took the relay-only hotfix keeps one
+// dial per half hour, in case the owner rolls the hotfix back.
+const DIRECT_REPAIR_REDIAL_MS = 30 * 60 * 1000;
+
 // "4m54s" / "45s" / "1h02m" — outage lengths, meant to be read at a glance in a log.
 function formatDuration(ms) {
 	if (!Number.isFinite(ms) || ms < 0) ms = 0;
@@ -50,4 +72,15 @@ function formatDuration(ms) {
 	return `${s}s`;
 }
 
-module.exports = { reconnectDelay, baseDelay, formatDuration, BASE_MS, MAX_MS, JITTER };
+module.exports = {
+	reconnectDelay,
+	baseDelay,
+	relayReconnectDelay,
+	relayBaseDelay,
+	formatDuration,
+	BASE_MS,
+	MAX_MS,
+	JITTER,
+	RELAY_STEPS_MS,
+	DIRECT_REPAIR_REDIAL_MS,
+};

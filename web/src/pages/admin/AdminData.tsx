@@ -14,11 +14,13 @@ import {
   ConsoleSnapshot,
   ConsoleSource,
   HealthSnapshot,
+  RelayGateState,
   RuntimeStats,
   getAdminBm,
   getAdminConsole,
   getAdminHealth,
   getAdminOverview,
+  getAdminRelayGate,
   getAdminRuntime,
 } from "../../services/adminService";
 import { CONSOLE_SOURCES, DerivedAlert, deriveAlerts } from "./alerts";
@@ -71,6 +73,8 @@ interface AdminDataValue {
   runtime: RuntimeStats | null;
   bm: BmStats | null;
   health: HealthSnapshot | null;
+  /** The Rust+ relay gate (backend's persisted state). null = not reported. */
+  relayGate: RelayGateState | null;
   consoles: ConsoleSnaps;
   lastRefresh: number | null;
   refresh: () => Promise<void>;
@@ -87,6 +91,7 @@ export const AdminDataProvider = ({ children }: { children: React.ReactNode }) =
   const [runtime, setRuntime] = useState<RuntimeStats | null>(null);
   const [bm, setBm] = useState<BmStats | null>(null);
   const [health, setHealth] = useState<HealthSnapshot | null>(null);
+  const [relayGate, setRelayGate] = useState<RelayGateState | null>(null);
   const [consoles, setConsoles] = useState<ConsoleSnaps>({});
   const [lastRefresh, setLastRefresh] = useState<number | null>(null);
   // Bumped by markAllRead so the alert list recomputes without a new poll.
@@ -96,17 +101,19 @@ export const AdminDataProvider = ({ children }: { children: React.ReactNode }) =
   const tripsBaseline = useRef<number | null>(null);
 
   const refresh = useCallback(async () => {
-    const [o, r, b, h, ...snaps] = await Promise.all([
+    const [o, r, b, h, g, ...snaps] = await Promise.all([
       getAdminOverview(token),
       getAdminRuntime(token),
       getAdminBm(token),
       getAdminHealth(token),
+      getAdminRelayGate(token),
       ...CONSOLE_SOURCES.map((s) => getAdminConsole(s, token, CONSOLE_TAIL_LINES)),
     ]);
     setOverview(o);
     setRuntime(r);
     setBm(b);
     setHealth(h);
+    setRelayGate(g);
     const bySource: ConsoleSnaps = {};
     CONSOLE_SOURCES.forEach((s, i) => (bySource[s] = snaps[i]));
     setConsoles(bySource);
@@ -122,7 +129,15 @@ export const AdminDataProvider = ({ children }: { children: React.ReactNode }) =
 
   const alerts = useMemo<TimedAlert[]>(() => {
     const now = Date.now();
-    const derived = deriveAlerts(overview, runtime, bm, consoles, tripsBaseline.current, now);
+    const derived = deriveAlerts(
+      overview,
+      runtime,
+      bm,
+      consoles,
+      tripsBaseline.current,
+      now,
+      relayGate,
+    );
     const seen = readJson<Record<string, number>>(SEEN_KEY, {});
     const next: Record<string, number> = {};
     const timed = derived.map((a) => {
@@ -134,7 +149,7 @@ export const AdminDataProvider = ({ children }: { children: React.ReactNode }) =
     // returning later counts as new — that's the behavior we want.
     writeJson(SEEN_KEY, next);
     return timed;
-  }, [overview, runtime, bm, consoles, readStamp]);
+  }, [overview, runtime, bm, consoles, readStamp, relayGate]);
 
   const markAllRead = useCallback(() => {
     const now = Date.now();
@@ -148,6 +163,7 @@ export const AdminDataProvider = ({ children }: { children: React.ReactNode }) =
       runtime,
       bm,
       health,
+      relayGate,
       consoles,
       lastRefresh,
       refresh,
@@ -155,7 +171,7 @@ export const AdminDataProvider = ({ children }: { children: React.ReactNode }) =
       unreadCount: alerts.filter((a) => a.unread).length,
       markAllRead,
     }),
-    [overview, runtime, bm, health, consoles, lastRefresh, refresh, alerts, markAllRead],
+    [overview, runtime, bm, health, relayGate, consoles, lastRefresh, refresh, alerts, markAllRead],
   );
 
   return <AdminDataContext.Provider value={value}>{children}</AdminDataContext.Provider>;

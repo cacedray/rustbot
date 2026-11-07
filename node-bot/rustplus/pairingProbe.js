@@ -14,6 +14,7 @@
 
 const { classifyInfoResponse, stepPairing, describePairing } = require("./pairingState.js");
 const { wipeStateFromInfo } = require("./wipeDetect.js");
+const { serverKeyOf } = require("./relayRoute.js");
 
 const SERVER_INFO_RETRY_MS = 15000;
 const SERVER_INFO_MAX_ATTEMPTS = 8;
@@ -134,6 +135,9 @@ module.exports = {
 		if (event === "recovered") {
 			this.guard("pairing recovery", () => this.exitPairingFailure());
 		}
+		// pairing_rejected is one of the connection states (connState.js); a
+		// latch or a recovery is a transition and gets its line there.
+		if (event && typeof this.refreshConnState === "function") this.refreshConnState();
 		return event;
 	},
 
@@ -149,7 +153,7 @@ module.exports = {
 		const detail = describePairing(this.pairing);
 		const mins = Math.round(PAIRING_REPROBE_MS / 60000);
 		this.log.error(
-			`rust+ pairing REJECTED by ${this.server}:${this.port} ` +
+			`rust+ pairing REJECTED by ${this.endpointLabel ? this.endpointLabel() : `${this.server}:${this.port}`} ` +
 				`(getInfo -> ${this.pairing.error}) - ${detail} ` +
 				`Stopping all polling for this bot; re-checking every ${mins} min. ` +
 				"Re-pair this server in the Rust+ mobile app to fix it.",
@@ -256,7 +260,7 @@ module.exports = {
 		// all, until a human restarted it. exitHibernation has re-acquired the
 		// feed since it was written; this path never did.
 		if (!this.feed && this.botManager && this.botManager.getMapFeed) {
-			this.feed = this.botManager.getMapFeed(`${this.server}:${this.port}`);
+			this.feed = this.botManager.getMapFeed(serverKeyOf(this));
 		}
 		if (this.playerTracker) this.playerTracker.resume();
 		if (this.groupTracker) this.groupTracker.resume();

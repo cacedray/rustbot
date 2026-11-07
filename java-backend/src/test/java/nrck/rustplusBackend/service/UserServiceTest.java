@@ -59,7 +59,7 @@ class UserServiceTest {
         mongoTemplate = mock(org.springframework.data.mongodb.core.MongoTemplate.class);
         return new UserService(BOT_CONFIG, restTemplate,
                 userRepository, credentialsRepository, cacheService, restoreExecutor,
-                mongoTemplate, fcmListenByDefault);
+                mongoTemplate, fcmListenByDefault, mock(RustPlusTokens.class));
     }
 
     private static Authentication caller(String userId) {
@@ -295,11 +295,15 @@ class UserServiceTest {
         UserService service = serviceWithDefault(false);
         User user = new User();
         user.setId("u1");
+        user.setSteamId("76561198000000001");      // a link must be of the account you sign in with
         when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+        RustPlusCredentials linked = credentials();
+        linked.setRustplus_auth_token(RustPlusAuthTokenTest.token("76561198000000001", 1, 2));
         when(restTemplate.postForObject(contains("fcmRegister"), any(), eq(RustPlusCredentials.class)))
-                .thenReturn(credentials());
+                .thenReturn(linked);
 
-        ResponseEntity<String> res = service.linkRustPlus(caller("u1"), "auth-token");
+        ResponseEntity<String> res = service.linkRustPlus(caller("u1"),
+                RustPlusAuthTokenTest.token("76561198000000001", 1, 2));
 
         assertEquals(HttpStatus.OK, res.getStatusCode());
         assertEquals(Boolean.FALSE, user.getFcmListening());

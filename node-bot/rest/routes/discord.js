@@ -32,7 +32,11 @@ function addDiscordRoute(botManager) {
 	router.post("/command", (req, res) => {
 		const { channelId, command, sender } = req.body || {};
 		if (!channelId || !command) return res.status(400).json({ error: "channelId and command required" });
-		botManager.handleDiscordCommand(channelId, command, sender);
+		// The bound bot has no live socket: the channel was told (throttled), and
+		// the bridge gets a clean 409 rather than a handler throwing into a 500.
+		if (botManager.handleDiscordCommand(channelId, command, sender) === "not_connected") {
+			return res.status(409).json({ ok: false, error: "bot not connected" });
+		}
 		res.json({ ok: true });
 	});
 
@@ -40,7 +44,9 @@ function addDiscordRoute(botManager) {
 	router.post("/chat", (req, res) => {
 		const { channelId, sender, text } = req.body || {};
 		if (!channelId || !text) return res.status(400).json({ error: "channelId and text required" });
-		botManager.relayDiscordChat(channelId, sender, text);
+		if (botManager.relayDiscordChat(channelId, sender, text) === "not_connected") {
+			return res.status(409).json({ ok: false, error: "bot not connected" });
+		}
 		res.json({ ok: true });
 	});
 

@@ -81,7 +81,8 @@ class PairingRaceTest {
                 mock(CacheService.class),
                 mock(ChatLogRepository.class),
                 mock(RestoreExecutor.class),
-                mock(MongoTemplate.class));
+                mock(MongoTemplate.class),
+                mock(RustPlusTokens.class));
     }
 
     private static Authentication serviceAccount() {

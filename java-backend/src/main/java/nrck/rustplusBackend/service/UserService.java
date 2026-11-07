@@ -5,7 +5,6 @@ import nrck.rustplusBackend.UsrDetails;
 import nrck.rustplusBackend.model.FCMCredentials;
 import nrck.rustplusBackend.model.RustPlusCredentials;
 import nrck.rustplusBackend.model.RustPlusCredentialsStatus;
-import nrck.rustplusBackend.model.RustPlusLinkRequest;
 import nrck.rustplusBackend.model.User;
 import nrck.rustplusBackend.repo.RustPlusCredentialsRepository;
 import nrck.rustplusBackend.repo.UserRepository;
@@ -21,7 +20,9 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
@@ -39,6 +40,7 @@ public class UserService {
     private final CacheService cacheService;
     private final org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
     private final RestoreExecutor restoreExecutor;
+    private final RustPlusTokens rustPlusTokens;
     /**
      * Whether this stack may open FCM connections <em>on its own initiative</em>
      * — true on prod (alerts are the product), false on dev, whose database is a
@@ -71,7 +73,9 @@ public class UserService {
 
     public UserService(BackendConfig.BotConfig botConfig, RestTemplate restTemplate, UserRepository userRepository, RustPlusCredentialsRepository rustPlusCredentialsRepository, CacheService cacheService, RestoreExecutor restoreExecutor,
                        org.springframework.data.mongodb.core.MongoTemplate mongoTemplate,
-                       @Value("${app.fcm-listen-by-default:true}") boolean fcmListenByDefault) {
+                       @Value("${app.fcm-listen-by-default:true}") boolean fcmListenByDefault,
+                       RustPlusTokens rustPlusTokens) {
+        this.rustPlusTokens = rustPlusTokens;
         this.mongoTemplate = mongoTemplate;
         this.fcmListenByDefault = fcmListenByDefault;
         this.restoreExecutor = restoreExecutor;
@@ -102,6 +106,16 @@ public class UserService {
         }
         String credId = new ObjectId().toString();
         credentials.setId(credId);
+        // Server-managed fields are never taken from a client body.
+        credentials.setAuthTokenRefreshedAt(null);
+        credentials.setAuthTokenRejectedAt(null);
+        // An upload is whatever the user typed: its token is unverified (nothing
+        // signed it that this backend can check, and Facepunch never saw it on
+        // this path), and its registration was made by some other tool under THAT
+        // tool's push DeviceId. Marked so that nothing ever uses it for the relay
+        // or a refresh (RustPlusTokens.usableOnStack). It still feeds the FCM
+        // listener, which is all an upload was ever for.
+        credentials.setDevice_id(RustPlusTokens.UPLOADED_DEVICE_ID);
         rustPlusCredentialsRepository.save(credentials);
         return userRepository.findById(usrDetails.usrId()).map(user -> {
             String previousCredId = user.getCredId();
@@ -120,8 +134,18 @@ public class UserService {
             if (fcmListenByDefault) {
                 restartFCMListenerOnNode(user.getId(), credentials);
             }
+            // Deliberately NOT handed to node-bot (POST /user/authToken): an
+            // uploaded token is unverified, and node would dial Facepunch with it.
             return ResponseEntity.ok("success");
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
+
+    /** See LinkAttemptLimiter. */
+    private final LinkAttemptLimiter linkAttempts = new LinkAttemptLimiter();
+
+    /** The clock, overridable so a test can walk the link limit's hour without sleeping. */
+    long now() {
+        return System.currentTimeMillis();
     }
 
     /**
@@ -167,17 +191,63 @@ public class UserService {
      * token captured by the dashboard's Steam-login popup, has the node-bot run the
      * full fcm-register (FCM device + Expo token + Rust Companion API), stores the
      * returned credentials for this user and (re)starts their FCM listener.
+     *
+     * <p>The linked Steam account must be the one the user signs in with (review
+     * 2026-11-07). The relay only ever uses a token whose claimed steamId is the
+     * owner's OpenID-verified Steam id, so a link from another Steam account would
+     * be a listener and a stored token that no bot can use, and a stored token for
+     * an account the user never proved they own.
      */
     public ResponseEntity<String> linkRustPlus(Authentication authentication, String authToken) {
         UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
         if (authToken == null || authToken.isBlank()) {
             return ResponseEntity.badRequest().body("authToken required");
         }
+        User user = userRepository.findById(usrDetails.usrId()).orElse(null);
+        if (user == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        String verifiedSteam = user.getSteamId() == null || user.getSteamId().isBlank()
+                ? null : user.getSteamId().trim();
+        if (verifiedSteam == null) {
+            // Checked BEFORE node-bot is asked to register anything: without a
+            // Steam login there is nothing the result could ever be matched to.
+            log.info("Rust+ link refused for {}: the account has no Steam login", usrDetails.getUsername());
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(LINK_NEEDS_STEAM_LOGIN);
+        }
+        // The token the browser captured names its Steam account in a readable
+        // claim, and Facepunch hands back a token for the same account. Checking it
+        // HERE, before node-bot runs push/register, matters: that call registers the
+        // account's pushes to a fresh Expo token under this stack's shared device id,
+        // which REPLACES the registration of whoever really owns that Steam account on
+        // this stack. A mismatch refused only afterwards would already have silently
+        // taken that owner's raid alarms and pairings away (review 2026-11-07). An
+        // unreadable token is refused here too, so junk never reaches Facepunch.
+        String claimedSteam = RustPlusAuthToken.steamIdOf(authToken);
+        if (!verifiedSteam.equals(claimedSteam)) {
+            log.warn("Rust+ link refused for {} before any registration: the captured token is for {} , "
+                            + "not the Steam account they sign in with ({})", usrDetails.getUsername(),
+                    claimedSteam == null ? "an unreadable token" : claimedSteam, verifiedSteam);
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(LINK_STEAM_MISMATCH);
+        }
+        long waitMs = linkAttempts.tryAcquire(usrDetails.usrId(), now());
+        if (waitMs > 0) {
+            long minutes = Math.max(1, (waitMs + 59_999) / 60_000);
+            log.warn("Rust+ link refused for {}: {} attempts in the last hour", usrDetails.getUsername(),
+                    LinkAttemptLimiter.MAX_ATTEMPTS);
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf((waitMs + 999) / 1000))
+                    .body("Too many attempts to link Rust+. Try again in " + minutes
+                            + (minutes == 1 ? " minute." : " minutes."));
+        }
 
         RustPlusCredentials credentials;
         try {
+            // userId rides along so node-bot can count Facepunch's 4xx/429 on this
+            // path toward its relay gate as pseudo-bot link:<userId>.
+            java.util.Map<String, Object> register = new java.util.HashMap<>();
+            register.put("authToken", authToken);
+            register.put("userId", usrDetails.usrId());
             credentials = restTemplate.postForObject(botConfig.REST_URL() + "/user" + "/fcmRegister",
-                    new RustPlusLinkRequest(authToken), RustPlusCredentials.class);
+                    register, RustPlusCredentials.class);
         } catch (RestClientException e) {
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body("registration with Rust+ failed");
         }
@@ -185,28 +255,113 @@ public class UserService {
                 || credentials.getFcm_credentials().getGcm() == null) {
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body("registration with Rust+ failed");
         }
+        String linkedSteam = RustPlusAuthToken.steamIdOf(credentials.getRustplus_auth_token());
+        if (!verifiedSteam.equals(linkedSteam)) {
+            // Nothing is saved and no listener starts. node-bot has already
+            // registered the device with Facepunch by now; a registration nobody
+            // listens on is inert, but it exists, so say so.
+            log.warn("Rust+ link refused for {}: the linked Steam account ({}) is not the one they sign in "
+                            + "with ({}). Not saved, no listener; node-bot's Facepunch registration for it "
+                            + "stays behind unused.", usrDetails.getUsername(),
+                    linkedSteam == null ? "unreadable token" : linkedSteam, verifiedSteam);
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(LINK_STEAM_MISMATCH);
+        }
 
         String credId = new ObjectId().toString();
         credentials.setId(credId);
-        return userRepository.findById(usrDetails.usrId()).map(user -> {
-            rustPlusCredentialsRepository.save(credentials);
-            String previousCredId = user.getCredId();
-            user.setCredId(credId);
-            // Linking (or re-linking) means the user wants alerts — on prod.
-            // On a stack that defaults to off (test/dev), linking must NOT start a
-            // listener either: its credentials are prod's, so an automatic
-            // listener here is exactly the contention the opt-in prevents.
-            // (The persisted flag alone used to be the only guard here, but
-            // restartFCMListenerOnNode below was called unconditionally — see
-            // the fcmListenByDefault field doc. Fixed 2026-07-30.)
-            user.setFcmListening(fcmListenByDefault);
-            setUserFields(user, "credId", credId, "fcmListening", fcmListenByDefault);
-            discardSupersededCredentials(previousCredId, credId);
-            if (fcmListenByDefault) {
-                restartFCMListenerOnNode(user.getId(), credentials);
-            }
-            return ResponseEntity.ok("success");
-        }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+        // node-bot's blob carries device_id (the FCM_DEVICE_ID it registered under)
+        // and the token Facepunch handed back from push/register. The refresh
+        // bookkeeping starts clean on a new link.
+        credentials.setAuthTokenRefreshedAt(null);
+        credentials.setAuthTokenRejectedAt(null);
+        rustPlusCredentialsRepository.save(credentials);
+        String previousCredId = user.getCredId();
+        user.setCredId(credId);
+        // Linking (or re-linking) means the user wants alerts — on prod.
+        // On a stack that defaults to off (test/dev), linking must NOT start a
+        // listener either: its credentials are prod's, so an automatic
+        // listener here is exactly the contention the opt-in prevents.
+        // (The persisted flag alone used to be the only guard here, but
+        // restartFCMListenerOnNode below was called unconditionally — see
+        // the fcmListenByDefault field doc. Fixed 2026-07-30.)
+        user.setFcmListening(fcmListenByDefault);
+        setUserFields(user, "credId", credId, "fcmListening", fcmListenByDefault);
+        discardSupersededCredentials(previousCredId, credId);
+        if (fcmListenByDefault) {
+            restartFCMListenerOnNode(user.getId(), credentials);
+        }
+        // Not gated on fcmListenByDefault: this is no listener and no
+        // registration, only the token node-bot's relay bots for this Steam
+        // account need to dial (contract section 7). Bots waiting in
+        // relink_needed resume on it. Safe to hand over: Facepunch accepted
+        // this token in push/register a moment ago (an upload never is).
+        rustPlusTokens.pushToNode(user, credentials.getRustplus_auth_token());
+        return ResponseEntity.ok("success");
+    }
+
+    static final String LINK_NEEDS_STEAM_LOGIN =
+            "Sign in with Steam first, then link Rust+ with the same Steam account.";
+    static final String LINK_STEAM_MISMATCH =
+            "Link Rust+ with the same Steam account you use to sign in to Rustbot.";
+
+    /**
+     * {@code GET /user/rustplusLink}: the state of this account's Rust+ link as
+     * the dashboard needs it to say "link again" before a bot goes quiet:
+     * {@code {linked, steamId, issuedAt, expiresAt, refreshedAt, rejected, reason}},
+     * epoch ms. {@code rejected} is true when Facepunch refused the stored token
+     * and nothing newer has been linked or refreshed since. {@code reason} says why
+     * the relay cannot use this account's link (see {@link #linkStatus}). Never
+     * the token itself (see RustPlusCredentialsStatus for why).
+     */
+    public ResponseEntity<Map<String, Object>> rustplusLink(Authentication authentication) {
+        UsrDetails usrDetails = (UsrDetails) authentication.getPrincipal();
+        User user = userRepository.findById(usrDetails.usrId()).orElse(null);
+        RustPlusCredentials credentials = user == null || user.getCredId() == null ? null
+                : rustPlusCredentialsRepository.findById(user.getCredId()).orElse(null);
+        return ResponseEntity.ok(linkStatus(user, credentials, now()));
+    }
+
+    /**
+     * Pure: the {@code /user/rustplusLink} body. {@code reason}, first match wins:
+     * <ul>
+     *   <li>{@code no_steam_login}: the account has no Steam login, so no token
+     *       can ever be matched to it (also when nothing is linked yet: it is
+     *       what a link attempt would answer);</li>
+     *   <li>{@code steam_mismatch}: the linked token belongs to another Steam
+     *       account than the one they sign in with (links from before that was
+     *       checked);</li>
+     *   <li>{@code rejected}: Facepunch refused the token;</li>
+     *   <li>{@code expired}: past its {@code exp}, or unreadable;</li>
+     *   <li>null: usable, or simply not linked yet.</li>
+     * </ul>
+     */
+    static Map<String, Object> linkStatus(User user, RustPlusCredentials credentials, long nowMs) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        RustPlusAuthToken claims = credentials == null ? null
+                : RustPlusAuthToken.decode(credentials.getRustplus_auth_token()).orElse(null);
+        Long refreshedAt = credentials == null ? null : credentials.getAuthTokenRefreshedAt();
+        Long rejectedAt = credentials == null ? null : credentials.getAuthTokenRejectedAt();
+        boolean rejected = rejectedAt != null
+                && (claims == null || claims.rejectedBy(rejectedAt))
+                && (refreshedAt == null || rejectedAt >= refreshedAt);
+        out.put("linked", credentials != null);
+        out.put("steamId", claims == null ? null : claims.steamId());
+        out.put("issuedAt", claims == null ? null : claims.issuedAtMs());
+        out.put("expiresAt", claims == null ? null : claims.expiresAtMs());
+        out.put("refreshedAt", refreshedAt);
+        out.put("rejected", rejected);
+        String verified = user == null || user.getSteamId() == null || user.getSteamId().isBlank()
+                ? null : user.getSteamId().trim();
+        String reason = null;
+        if (verified == null) {
+            reason = "no_steam_login";
+        } else if (credentials != null) {
+            if (claims != null && !verified.equals(claims.steamId())) reason = "steam_mismatch";
+            else if (rejected) reason = "rejected";
+            else if (claims == null || !claims.isValidAt(nowMs)) reason = "expired";
+        }
+        out.put("reason", reason);
+        return out;
     }
 
     /**

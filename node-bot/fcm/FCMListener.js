@@ -11,6 +11,18 @@ const { installRetryGuard } = require("./retryGuard.js");
 
 const log = makeLog("fcm");
 
+// Where a push says its server is, for the log: the relay id (`id`, a GUID)
+// and/or ip:port. Pushes from servers on the 2026-11-06 hotfix carry no ip/port
+// at all (keys id,name,desc,img,logo,url,playerId,playerToken,type); older
+// ones carried both. See docs/rustplus-relay.md section 1.
+function serverOfPush(body) {
+	const b = body || {};
+	const parts = [];
+	if (b.id) parts.push(`relay:${b.id}`);
+	if (b.ip) parts.push(b.port ? `${b.ip}:${b.port}` : String(b.ip));
+	return parts.length ? parts.join(" ") : "unknown";
+}
+
 // Answers Google's MCS heartbeat, which is what stops the socket dying every
 // ~28 minutes. Must run HERE, at module load: it patches
 // Client.prototype._onMessage, and the constructor binds that method as an own
@@ -151,7 +163,8 @@ class FCMListener {
 	}
 
 	// Two shapes arrive on the "pairing" channel and both carry the server's
-	// ip/port/playerId/playerToken, so the ONLY reliable discriminator is
+	// relay id (`id`) and playerId/playerToken (ip/port too, but only from
+	// servers that have not taken the 2026-11-06 hotfix), so the ONLY reliable discriminator is
 	// entityId: present = a smart entity (switch/alarm/storage monitor) was
 	// paired, absent = the server itself was paired. The old title-based switch
 	// dropped Smart Alarm pairings silently and — worse — fell through to
@@ -166,7 +179,7 @@ class FCMListener {
 		}
 
 		const stale = !!(age && age.pairingStale);
-		const where = `${body.ip}:${body.port}`;
+		const where = serverOfPush(body);
 		if (body.entityId) {
 			// A stale entity pairing is a replay of one the user did long ago —
 			// letting it through would re-arm !add and drop a "Save it" line in
@@ -204,12 +217,22 @@ class FCMListener {
 				`pairing -> SERVER (user ${userId}) server=${where} playerId=${body.playerId} ` +
 					`(no entityId; body keys: ${Object.keys(body).join(",")})`,
 			);
+			const pairing = serverPairingFromPush(body);
+			if (!pairing) {
+				// The backend needs at least a relay id or an ip+port to match or
+				// create anything; without either it would only answer 400.
+				log.warn(
+					`server pairing DROPPED (user ${userId}): the push has neither a relay id nor an ip/port`,
+				);
+				return;
+			}
 			this.botmanager.addBotFromFCM(
-				body.ip,
-				body.port,
-				body.playerId,
-				body.playerToken,
+				pairing.ip,
+				pairing.port,
+				pairing.playerId,
+				pairing.playerToken,
 				userId,
+				{ serverId: pairing.serverId, name: pairing.name },
 			);
 		}
 	}
@@ -223,7 +246,7 @@ class FCMListener {
 			return;
 		}
 		log.info(
-			`alarm (user ${userId}) server=${bodyJson.ip}:${bodyJson.port} ` +
+			`alarm (user ${userId}) server=${serverOfPush(bodyJson)} ` +
 				`title=${JSON.stringify(appDataMap["title"] || "")}`,
 		);
 		this.botmanager.sendAlarm(
@@ -235,4 +258,28 @@ class FCMListener {
 	}
 }
 
+/**
+ * A SERVER pairing push -> what the backend needs (POST /bots/newFromFCM):
+ * {serverId, name, ip, port, playerId, playerToken}, or null when the push
+ * has neither a relay id nor an ip+port. `serverId` is the push's `id`; ip and
+ * port are passed only when present (updated servers send none).
+ */
+function serverPairingFromPush(body) {
+	const b = body || {};
+	const serverId = b.id ? String(b.id) : null;
+	const ip = b.ip ? String(b.ip) : null;
+	const port = b.port != null && b.port !== "" ? String(b.port) : null;
+	if (!serverId && !(ip && port)) return null;
+	return {
+		serverId,
+		name: b.name ? String(b.name) : null,
+		ip: ip || undefined,
+		port: port || undefined,
+		playerId: b.playerId,
+		playerToken: b.playerToken,
+	};
+}
+
 module.exports = FCMListener;
+module.exports.serverPairingFromPush = serverPairingFromPush;
+module.exports.serverOfPush = serverOfPush;

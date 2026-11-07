@@ -8,6 +8,7 @@ import nrck.rustplusBackend.BackendConfig;
 import nrck.rustplusBackend.RustPlusAppWebsocketConnector;
 import nrck.rustplusBackend.repo.BotRepository;
 import nrck.rustplusBackend.repo.UserRepository;
+import nrck.rustplusBackend.service.RelayGateService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -71,6 +72,14 @@ public class HealthMonitor {
     static final Duration GRACE_MONGO = Duration.ofMinutes(1);
     /** A muted chat is a user-visible fault, but servers do it during restarts. */
     static final Duration GRACE_CHAT_MUTE = Duration.ofMinutes(30);
+    /**
+     * node-bot boots with its relay gate CLOSED until it has read the stored state
+     * from this backend, retrying every 30s; five minutes of that is no longer a
+     * boot sequence.
+     */
+    static final Duration GRACE_GATE_UNREAD = Duration.ofMinutes(5);
+
+    static final String GATE_UNREAD_KEY = "relay.gate-unread";
 
     /** Connect timeout for the offline-game-server probe; only down bots are probed. */
     static final int PROBE_TIMEOUT_MS = 3000;
@@ -81,6 +90,7 @@ public class HealthMonitor {
     private final BackendConfig.BotConfig botConfig;
     private final UserRepository userRepository;
     private final BotRepository botRepository;
+    private final RelayGateService relayGate;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Value("${bm-gateway.url:}")
@@ -147,7 +157,9 @@ public class HealthMonitor {
 
     public HealthMonitor(AlertRouter alerts, RustPlusAppWebsocketConnector connector,
                          RestTemplate restTemplate, BackendConfig.BotConfig botConfig,
-                         UserRepository userRepository, BotRepository botRepository) {
+                         UserRepository userRepository, BotRepository botRepository,
+                         RelayGateService relayGate) {
+        this.relayGate = relayGate;
         this.alerts = alerts;
         this.connector = connector;
         this.restTemplate = restTemplate;
@@ -196,6 +208,7 @@ public class HealthMonitor {
             fcm = checkFcm(stats);
             checkDiscord(stats);
         }
+        checkRelayGate(stats);
         boolean gatewayOk = checkGateway();
         snapshot = new Snapshot(now(), stats != null, bots.total(), bots.connected(),
                 fcm.live(), fcm.expected(), gatewayOk);
@@ -237,6 +250,79 @@ public class HealthMonitor {
         }
     }
 
+    /**
+     * What one running bot in /stats amounts to, for the alert math.
+     *
+     * <p>node-bot since the relay reports a per-bot {@code conn} object
+     * ({@code {state, route, since, detail, serverStatus}}, docs/rustplus-relay.md
+     * section 5) and has already done the judging, including asking BattleMetrics
+     * whether the game server is online. When it is there, {@code conn.state}
+     * decides. Older payloads without it keep the original reading of
+     * {@code wsConnected} and {@code pairingRejected}.
+     */
+    enum BotHealth {
+        /** socket up, getInfo answering */
+        CONNECTED,
+        /** not connected and not explained: the only bucket that can page */
+        DOWN,
+        /** not connected, direct route: the Rust+ port gets a TCP probe to tell DOWN from OFFLINE */
+        PROBE,
+        /** the game server itself is offline (BattleMetrics, or a refused TCP probe) */
+        OFFLINE,
+        /** the game server refuses the pairing; only the owner can fix it */
+        PAIRING_REJECTED,
+        /** the account token is missing, expired or refused: the owner must link Rust+ again */
+        RELINK_NEEDED,
+        /** no relay id (legacy bot on an updated server): the server must be paired again */
+        REPAIR_NEEDED,
+        /** the relay gate is tripped; relay.gate-tripped covers it */
+        RELAY_PAUSED,
+        /** the Steam account already has its relay sockets in use */
+        ACCOUNT_BUSY
+    }
+
+    /** Pure, so the classification is testable on a JSON fixture alone. */
+    static BotHealth classify(JsonNode bot) {
+        JsonNode conn = bot.path("conn");
+        String state = conn.isObject() ? conn.path("state").asText("") : "";
+        if (!state.isEmpty()) {
+            switch (state) {
+                case "connected":
+                    return BotHealth.CONNECTED;
+                case "server_offline":
+                    return BotHealth.OFFLINE;
+                case "relink_needed":
+                    return BotHealth.RELINK_NEEDED;
+                case "repair_needed":
+                    return BotHealth.REPAIR_NEEDED;
+                case "pairing_rejected":
+                    return BotHealth.PAIRING_REJECTED;
+                case "relay_paused":
+                    return BotHealth.RELAY_PAUSED;
+                case "account_busy":
+                    return BotHealth.ACCOUNT_BUSY;
+                default:
+                    // "down", "connecting", and anything a newer node-bot adds:
+                    // unexplained, so it stays able to page.
+                    return isRelay(bot) ? BotHealth.DOWN : BotHealth.PROBE;
+            }
+        }
+        if (bot.path("pairingRejected").asBoolean(false)) return BotHealth.PAIRING_REJECTED;
+        if (bot.path("wsConnected").asBoolean(false)) return BotHealth.CONNECTED;
+        return isRelay(bot) ? BotHealth.DOWN : BotHealth.PROBE;
+    }
+
+    /**
+     * A relay bot has no Rust+ port of its own to probe: its {@code server} field
+     * is {@code relay:<serverId>}, and the socket goes to Facepunch. node-bot asks
+     * BattleMetrics for those instead and reports {@code server_offline} itself.
+     */
+    static boolean isRelay(JsonNode bot) {
+        return "relay".equals(bot.path("conn").path("route").asText(""))
+                || "relay".equals(bot.path("route").asText(""))
+                || bot.path("server").asText("").startsWith("relay:");
+    }
+
     private BotCounts checkBots(JsonNode stats) {
         JsonNode bots = stats.path("bots");
         int total = bots.size();
@@ -245,6 +331,10 @@ public class HealthMonitor {
             resolve("bots.down");
             resolve("bots.chat-muted");
             resolve("bots.pairing-rejected");
+            resolve("bots.server-offline");
+            resolve("bots.relink-needed");
+            resolve("bots.repair-needed");
+            resolve("bots.account-busy");
             return BotCounts.NONE;
         }
 
@@ -252,17 +342,33 @@ public class HealthMonitor {
         List<BotRef> offline = new ArrayList<>();
         List<BotRef> muted = new ArrayList<>();
         List<BotRef> rejected = new ArrayList<>();
+        List<BotRef> relink = new ArrayList<>();
+        List<BotRef> repair = new ArrayList<>();
+        List<BotRef> busy = new ArrayList<>();
+        int paused = 0;
         // One probe per game server per pass, however many of its bots are down.
         Map<String, Boolean> reachable = new HashMap<>();
-        int disconnected = 0;
+        int connected = 0;
         for (JsonNode bot : bots) {
             BotRef ref = new BotRef(bot.path("botId").asText("?"),
                     bot.path("serverName").asText("?"));
-            boolean up = bot.path("wsConnected").asBoolean(false);
-            if (!up) {
-                disconnected++;
+            BotHealth health = classify(bot);
+            if (health == BotHealth.PROBE) {
+                // A game server that is shut down, mid-wipe or gone for good drops
+                // its bots too, and that was most of the bots.down WARNINGs on prod
+                // (54 in the 30 days to 2026-10-19, one dead server re-notifying
+                // every 6h). If its Rust+ port refuses a plain TCP connect, the
+                // server is offline and there is nothing for us to fix: log only.
+                // Only a server that answers while our bot still cannot connect
+                // is our fault. Direct-route bots only; see isRelay.
+                String server = bot.path("server").asText("");
+                health = !server.isEmpty() && !reachable.computeIfAbsent(server, this::gameServerReachable)
+                        ? BotHealth.OFFLINE : BotHealth.DOWN;
             }
-            if (bot.path("pairingRejected").asBoolean(false)) {
+            switch (health) {
+                case CONNECTED -> connected++;
+                case DOWN -> down.add(ref);
+                case OFFLINE -> offline.add(ref);
                 // The game server refuses this bot's PAIRING; the latch keeps it
                 // deliberately offline and reprobes on its own 30-min clock. To
                 // this check that read as an ordinary disconnected bot, and the
@@ -271,32 +377,25 @@ public class HealthMonitor {
                 // pair every 30 minutes, all night, measured 2026-08-15 on prod.
                 // It is not an ops fault: only the owner can fix it (re-pair),
                 // and the dashboard banner + admin runtime column already say so.
-                rejected.add(ref);
-            } else if (!up) {
-                // A game server that is shut down, mid-wipe or gone for good drops
-                // its bots too, and that was most of the bots.down WARNINGs on prod
-                // (54 in the 30 days to 2026-10-19, one dead server re-notifying
-                // every 6h). If its Rust+ port refuses a plain TCP connect, the
-                // server is offline and there is nothing for us to fix: log only.
-                // Only a server that answers while our bot still cannot connect
-                // is our fault.
-                String server = bot.path("server").asText("");
-                if (!server.isEmpty() && !reachable.computeIfAbsent(server, this::gameServerReachable)) {
-                    offline.add(ref);
-                } else {
-                    down.add(ref);
-                }
+                case PAIRING_REJECTED -> rejected.add(ref);
+                case RELINK_NEEDED -> relink.add(ref);
+                case REPAIR_NEEDED -> repair.add(ref);
+                case ACCOUNT_BUSY -> busy.add(ref);
+                // The gate's own CRITICAL already says this, once, for all of them.
+                case RELAY_PAUSED -> paused++;
+                default -> down.add(ref);
             }
             if (bot.path("chatMuted").asBoolean(false)) {
                 muted.add(ref);
             }
         }
 
-        // Latched bots and bots on an offline server are out of the down math
-        // entirely — including the denominator, so "every running bot is
-        // disconnected" still means US when the only survivors are bots that
-        // are down for reasons we cannot fix.
-        int considered = total - rejected.size() - offline.size();
+        // Every bot that is down for a reason we cannot fix (or one with its own
+        // alert) is out of the down math entirely, including the denominator, so
+        // "every running bot is disconnected" still means US when the only
+        // survivors are bots that are down for reasons we cannot fix.
+        int considered = total - rejected.size() - offline.size() - relink.size()
+                - repair.size() - busy.size() - paused;
         if (down.isEmpty()) {
             resolve("bots.down");
         } else {
@@ -310,28 +409,27 @@ public class HealthMonitor {
                     shortList(describe(down)));
         }
 
-        if (offline.isEmpty()) {
-            resolve("bots.server-offline");
-        } else {
-            // INFO: in the log and /admin/alerts, never in Discord (the webhook
-            // floor is WARNING). Owner's call 2026-10-19.
-            degraded("bots.server-offline", GRACE_BOTS, Alert.Severity.INFO,
-                    offline.size() + " bot(s) waiting on an offline game server",
-                    "the Rust+ port refuses connections, nothing to fix on our side - "
-                            + shortList(describe(offline)));
-        }
-
-        if (rejected.isEmpty()) {
-            resolve("bots.pairing-rejected");
-        } else {
-            // INFO like bots.chat-muted, for the same reason: visible in the log
-            // and /admin/alerts, never delivered to Discord (the webhook floor is
-            // WARNING). The latch flag holds steady through its own reprobes, so
-            // unlike wsConnected this raises once and stays until recovery.
-            degraded("bots.pairing-rejected", GRACE_BOTS, Alert.Severity.INFO,
-                    rejected.size() + " bot(s) refused by their game server (re-pair needed)",
-                    shortList(describe(rejected)));
-        }
+        // The rest are INFO: in the log and /admin/alerts, never in Discord (the
+        // webhook floor is WARNING). Each is a state only the bot's owner can
+        // change, or nobody can, and the dashboard tells the owner directly.
+        // server-offline: owner's call 2026-10-19.
+        infoCondition("bots.server-offline", offline,
+                offline.size() + " bot(s) waiting on an offline game server",
+                "the game server is offline (BattleMetrics, or its Rust+ port refuses connections), "
+                        + "nothing to fix on our side - ");
+        // The latch flag holds steady through its own reprobes, so unlike
+        // wsConnected this raises once and stays until recovery.
+        infoCondition("bots.pairing-rejected", rejected,
+                rejected.size() + " bot(s) refused by their game server (re-pair needed)", "");
+        infoCondition("bots.relink-needed", relink,
+                relink.size() + " bot(s) need their owner to link Rust+ again",
+                "the account token is missing, expired or refused by the relay - ");
+        infoCondition("bots.repair-needed", repair,
+                repair.size() + " bot(s) need their server paired again in game",
+                "no relay id: a legacy bot on a server that no longer accepts direct connections - ");
+        infoCondition("bots.account-busy", busy,
+                busy.size() + " bot(s) not dialing: their Steam account's relay sockets are in use",
+                "RELAY_MAX_SOCKETS_PER_ACCOUNT reached for the account - ");
 
         if (muted.isEmpty()) {
             resolve("bots.chat-muted");
@@ -359,7 +457,94 @@ public class HealthMonitor {
         // The snapshot counts sockets, not judgements: a latched bot is excluded
         // from the ALERT above but is still not serving anyone, so the status
         // presence must not count it as connected.
-        return new BotCounts(total, total - disconnected);
+        return new BotCounts(total, connected);
+    }
+
+    /** An INFO bot condition with the standard bot grace: raise while non-empty, resolve when empty. */
+    private void infoCondition(String key, List<BotRef> refs, String title, String detailPrefix) {
+        if (refs.isEmpty()) {
+            resolve(key);
+            return;
+        }
+        degraded(key, GRACE_BOTS, Alert.Severity.INFO, title, detailPrefix + shortList(describe(refs)));
+    }
+
+    /**
+     * The relay dead switch. Event-driven at the source (node-bot's trip report
+     * raises it at once, see RelayGateService); this pass is the belt to that
+     * braces: it re-raises (idempotently) for as long as either node-bot's live
+     * gate or the stored record says tripped, and resolves only once both say
+     * open, i.e. after a re-arm. No grace: a tripped gate is never a blip.
+     *
+     * <p>A trip node-bot holds but the record lacks (its report never arrived) is
+     * WRITTEN here, so a node-bot restart, which reads the record on boot, cannot
+     * quietly reopen the gate. Only after RelayGateService re-reads node's gate:
+     * a /stats snapshot from just before a re-arm must not write the old trip back.
+     */
+    private void checkRelayGate(JsonNode stats) {
+        JsonNode live = stats == null ? null : stats.path("relayGate");
+        checkGateLoaded(live);
+        boolean liveTripped = live != null && live.path("tripped").asBoolean(false);
+        Map<String, Object> stored;
+        try {
+            stored = relayGate.state();
+        } catch (Exception e) {
+            stored = null;      // mongo.unreachable says so; never resolve on a failed read
+        }
+        boolean storedTripped = stored != null && Boolean.TRUE.equals(stored.get("tripped"));
+        if (liveTripped && stored != null && !storedTripped) {
+            String nodeReason = live.hasNonNull("reason") ? live.path("reason").asText() : null;
+            Object events = live.hasNonNull("events") ? mapper.convertValue(live.get("events"), Object.class) : null;
+            RelayGateService.Recovery recovery;
+            try {
+                recovery = relayGate.recoverTrip(nodeReason, events);
+            } catch (Exception e) {
+                log.warn("relay gate: could not record node-bot's trip: {}", e.toString());
+                recovery = RelayGateService.Recovery.UNKNOWN;
+            }
+            if (recovery == null) recovery = RelayGateService.Recovery.UNKNOWN;
+            switch (recovery) {
+                case RECORDED -> {
+                    // recordTrip persisted it and raised the CRITICAL
+                    log.warn("relay gate: node-bot is tripped but the record was not; recorded it ({})", nodeReason);
+                    return;
+                }
+                // node-bot says open after all: the snapshot predates a re-arm.
+                case OPEN -> liveTripped = false;
+                // STILL_TRIPPED / UNKNOWN: nothing written, but the alert goes up.
+                default -> { }
+            }
+        }
+        if (liveTripped || storedTripped) {
+            String reason = liveTripped && live.hasNonNull("reason") ? live.path("reason").asText()
+                    : stored == null || stored.get("reason") == null ? null : String.valueOf(stored.get("reason"));
+            Object since = stored == null ? null : stored.get("since");
+            relayGate.raiseAlert(reason, since instanceof Number n ? n.longValue() : null);
+            return;
+        }
+        if (stored == null || stats == null) return;    // cannot see both sides: leave it as it is
+        pending.remove(RelayGateService.ALERT_KEY);
+        relayGate.resolveAlert();
+    }
+
+    /**
+     * node-bot reports {@code relayGate.loaded: false} while it has not been able
+     * to read the stored gate state. It keeps the gate closed meanwhile, which is
+     * the safe failure, but every relay bot is paused for as long as it lasts and
+     * nothing else would say so. A payload without {@code loaded} (older node-bot)
+     * is not a fault; no payload at all tells nothing, so it changes nothing.
+     */
+    private void checkGateLoaded(JsonNode live) {
+        if (live == null) return;
+        JsonNode loaded = live.get("loaded");
+        if (loaded != null && loaded.isBoolean() && !loaded.asBoolean()) {
+            degraded(GATE_UNREAD_KEY, GRACE_GATE_UNREAD, Alert.Severity.WARNING,
+                    "node-bot cannot read the relay gate state; relay bots are paused",
+                    "GET /system/relayGate keeps failing from node-bot, which holds the gate closed "
+                            + "until it can read it");
+        } else {
+            resolve(GATE_UNREAD_KEY);
+        }
     }
 
     /**

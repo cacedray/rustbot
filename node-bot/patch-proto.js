@@ -38,20 +38,60 @@ console.log('Patch applied successfully');
 // allocated to a proxy endpoint. Idempotent; hard-fails when the construction
 // line moved upstream, because silently dialling everything direct would blow
 // the 5-sockets-per-IP ceiling the feature exists to raise.
+//
+// Since the relay migration (docs/rustplus-relay.md) the same line also takes
+// `this.wsProtocols` (the relay's ["rustplus.auth.v1", <token>] subprotocols;
+// ws treats undefined as none), and the address line prefers
+// `this.addressOverride` (wss://companion-rust.facepunch.com/socket/{serverId})
+// over the library's own direct/proxy address. Both hard-fail the same way:
+// a relay bot that silently dialled the direct address would reach a closed
+// port on every updated server.
+//
+// And the construction is guarded by `if (this.cancelled) return;`: connect()
+// builds the socket inside protobuf.load().then(), so RustPlusBot's teardown
+// (cleanupRustplusInstance) can land BEFORE there is a socket to close. Without
+// the guard the promise then opened an untracked socket on the detached
+// instance, e.g. a relay socket while the relay gate was tripped.
 const libPath = path.resolve(__dirname, 'node_modules/@liamcottle/rustplus.js/rustplus.js');
 if (!fs.existsSync(libPath)) {
     console.error('Patch failed: rustplus.js does not exist');
     process.exit(1);
 }
-const target = 'this.websocket = new WebSocket(address);';
-const patched = 'this.websocket = new WebSocket(address, this.wsOptions || {});';
 let lib = fs.readFileSync(libPath, 'utf-8');
-if (lib.includes(patched)) {
-    console.log('ws-options patch already applied');
-} else if (lib.includes(target)) {
-    fs.writeFileSync(libPath, lib.replace(target, patched), 'utf-8');
-    console.log('ws-options patch applied successfully');
+
+// Every earlier state this line has been in, newest last. The final form
+// CONTAINS ctorV2, so it is checked first.
+const ctorOriginal = 'this.websocket = new WebSocket(address);';
+const ctorV1 = 'this.websocket = new WebSocket(address, this.wsOptions || {});';
+const ctorV2 = 'this.websocket = new WebSocket(address, this.wsProtocols, this.wsOptions || {});';
+const ctorPatched = 'if (this.cancelled) return; ' + ctorV2;
+if (lib.includes(ctorPatched)) {
+    console.log('ws-options/protocols/cancel patch already applied');
+} else if (lib.includes(ctorV2)) {
+    lib = lib.replace(ctorV2, ctorPatched);
+    console.log('ws patch upgraded with the cancel guard');
+} else if (lib.includes(ctorV1)) {
+    lib = lib.replace(ctorV1, ctorPatched);
+    console.log('ws-options patch upgraded to take subprotocols + cancel guard');
+} else if (lib.includes(ctorOriginal)) {
+    lib = lib.replace(ctorOriginal, ctorPatched);
+    console.log('ws-options/protocols/cancel patch applied successfully');
 } else {
     console.error('Patch failed: websocket construction line not found in rustplus.js');
     process.exit(1);
 }
+
+const addrExpr = 'this.useFacepunchProxy ? `wss://companion-rust.facepunch.com/game/${this.server}/${this.port}` : `ws://${this.server}:${this.port}`';
+const addrOriginal = 'var address = ' + addrExpr + ';';
+const addrPatched = 'var address = this.addressOverride || (' + addrExpr + ');';
+if (lib.includes(addrPatched)) {
+    console.log('relay address patch already applied');
+} else if (lib.includes(addrOriginal)) {
+    lib = lib.replace(addrOriginal, addrPatched);
+    console.log('relay address patch applied successfully');
+} else {
+    console.error('Patch failed: websocket address line not found in rustplus.js');
+    process.exit(1);
+}
+
+fs.writeFileSync(libPath, lib, 'utf-8');

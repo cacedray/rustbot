@@ -48,7 +48,7 @@ game server's bots share **one** map fetch and **one** cached BM roster read.
 | web → backend | REST `/api/**` + WS `/ws` (nginx-proxied, same-origin) | login/JWT, bot CRUD, live running-status pushes, admin panel data |
 | backend → node-bot | REST (`BOT_REST_URL`) | start/stop bot commands (bot docs incl. Rust+ token), server-name queries, `/stats` proxy |
 | node-bot → backend | REST + status WS | service-account login, device/tracked-player persistence, running-bot set |
-| node-bot → Rust server | Rust+ websocket (one per bot) | team chat in/out, map image + monuments, team info, entity toggles (map MARKERS are no longer sent by Rust+, see below) |
+| node-bot → Rust server | Rust+ websocket (one per bot), **through Facepunch's relay** `wss://companion-rust.facepunch.com/socket/{serverId}` since 2026-11-07; direct `ws://ip:port` only for legacy bots on servers that have not taken the 2026-11-06 hotfix | team chat in/out, map image + monuments, team info, entity toggles (map MARKERS are no longer sent by Rust+, see below). Protocol, guard rails and the relay dead switch: [docs/rustplus-relay.md](docs/rustplus-relay.md) |
 | node-bot → bm-gateway | REST `/v1/*` (`BM_GATEWAY_URL`) | server resolution, player search/profiles, the 1-per-minute roster read |
 | bm-gateway → BattleMetrics | HTTPS (the only egress) | budgeted upstream calls; everything counted in the `/stats` ledger |
 | node-bot ↔ Discord | discord.js gateway | channel↔team-chat mirror, `!`/slash commands, pinned status panel |
@@ -124,7 +124,8 @@ water-well / god-rock layers are off the live map. What remains is a link out:
 | Limit | Property (env) | Default | Enforced where |
 |---|---|---|---|
 | servers an account may pair | `app.max-bots-per-user` (`MAX_BOTS_PER_USER`) | 10 | both create paths, 409; re-pairing exempt |
-| bots it may RUN at once | `app.max-running-bots-per-user` (`MAX_RUNNING_BOTS_PER_USER`) | 4 | dashboard start (409) and pairing (evicts) |
+| bots it may RUN at once | `app.max-running-bots-per-user` (`MAX_RUNNING_BOTS_PER_USER`) | 2 (was 4 until 2026-11-07) | dashboard start (409) and pairing (evicts) |
+| relay sockets per Steam account | `RELAY_MAX_SOCKETS_PER_ACCOUNT` (node-bot) | 2 | node-bot, before dialing; state `account_busy` |
 
 Owning a bot is free. Running one is a Rust+ websocket, a 1.5s team poll and one of
 the game server's **five** connection slots per source IP — which is why the second

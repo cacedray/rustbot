@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import Switch from './Switch';
 import { BotData, TOKEN } from '../types';
 import { useAuth } from '../context/AuthContext';
+import type { BotConnections } from '../services/botservices';
+import { connView } from '../utils/rustplusStatus';
 
 interface BotTableProps {
     title: string;
@@ -20,7 +22,15 @@ interface BotTableProps {
      *  is theirs); left out for bots shared with them, which count against the
      *  owner instead. null until the backend has answered. */
     runningLimit?: number | null;
+    /** Rust+ connection state per running bot (GET /bots/connections). A bot
+     *  missing from it, or an older backend that sends nothing, keeps the plain
+     *  Running/Stopped indicator. */
+    connections?: BotConnections;
 }
+
+// Status cell tone -> indicator class. "need" is the accent: the user has to do
+// something. Everything else stays as quiet as the plain Running/Stopped pair.
+const TONE_CLASS = { ok: 'on', need: 'need', neutral: 'off', quiet: 'wait' } as const;
 
 const SettingsIcon: React.FC<{ onClick: () => void }> = ({ onClick }) => (
     <button type="button" className="bot-settings-btn" title="Bot settings" onClick={onClick}>
@@ -31,7 +41,7 @@ const SettingsIcon: React.FC<{ onClick: () => void }> = ({ onClick }) => (
     </button>
 );
 
-const BotTable: React.FC<BotTableProps> = ({ title, bots, loaded, toggleBot, botSystemOn, onOpenSettings, emptyMessage, showOwner = true, showSettings = true, runningLimit = null }) => {
+const BotTable: React.FC<BotTableProps> = ({ title, bots, loaded, toggleBot, botSystemOn, onOpenSettings, emptyMessage, showOwner = true, showSettings = true, runningLimit = null, connections }) => {
     const { token } = useAuth();
     const navigate = useNavigate();
 
@@ -69,8 +79,12 @@ const BotTable: React.FC<BotTableProps> = ({ title, bots, loaded, toggleBot, bot
                         <tbody>
                             {bots.map((bot) => {
                                 const isOn = bot.running && botSystemOn;
+                                // Only a running bot has a connection worth describing; a
+                                // stopped one is just Stopped, whatever was last reported.
+                                const conn = isOn ? connView(connections?.[bot.botId]?.state) : null;
+                                const needsUser = conn?.tone === 'need';
                                 return (
-                                    <tr key={bot.botId} className={`bot-row${isOn ? ' running' : ''}`}>
+                                    <tr key={bot.botId} className={`bot-row${isOn ? ' running' : ''}${needsUser ? ' needs-user' : ''}`}>
                                         <td className="bt-name">
                                             {/* The name is the way in — same destination as the Map button. */}
                                             <button
@@ -82,12 +96,18 @@ const BotTable: React.FC<BotTableProps> = ({ title, bots, loaded, toggleBot, bot
                                                 {bot.serverName}
                                             </button>
                                             {bot.serverIp && (<span className="bot-info-icon" title={`IP: ${bot.serverIp}`}>?</span>)}
+                                            {/* A state the user has to fix says what to do, right
+                                                under the name, not only on hover. */}
+                                            {needsUser && conn && <span className="bt-conn-note">{conn.text}</span>}
                                         </td>
                                         {showOwner && <td className="bt-owner">{bot.ownerName || 'Unknown'}</td>}
                                         <td className="bt-status">
-                                            <span className={`status-ind ${isOn ? 'on' : 'off'}`}>
+                                            <span
+                                                className={`status-ind ${conn ? TONE_CLASS[conn.tone] : isOn ? 'on' : 'off'}`}
+                                                title={conn?.text || undefined}
+                                            >
                                                 <span className="status-dot" />
-                                                {isOn ? 'Running' : 'Stopped'}
+                                                {conn ? conn.label : isOn ? 'Running' : 'Stopped'}
                                             </span>
                                         </td>
                                         <td className="bt-toggle">

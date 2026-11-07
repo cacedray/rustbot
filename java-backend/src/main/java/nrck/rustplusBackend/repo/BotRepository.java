@@ -29,6 +29,11 @@ public interface BotRepository extends MongoRepository<RustPlusBot, String> {
     // above serves this too (ip is its prefix).
     List<RustPlusBot> findByIp(String ip);
 
+    // The relay-era form of the two lookups above: bots whose server is addressed
+    // by its Facepunch relay id (pairing pushes from updated servers carry no
+    // ip/port). Covered by the sparse index on RustPlusBot.serverId.
+    List<RustPlusBot> findByServerId(String serverId);
+
     // Which bot owns a Discord channel. A List, not an Optional, on purpose:
     // binding was not exclusive until 2026-07-29, so live databases still hold
     // channels claimed by two bots and an Optional would throw on exactly the

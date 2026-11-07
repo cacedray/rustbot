@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import RateChip from "../../components/RateChip";
 import { fmtDuration, fmtSince, useAdminData } from "./AdminData";
 import { CONSOLE_SOURCES } from "./alerts";
+import RelayGateCard from "./RelayGateCard";
 
 // Health-first landing screen: status banner → 6 service health cards → 4 stat
 // cards → needs-attention + the BM 24h chart → hot bots + merged recent errors.
@@ -206,6 +207,10 @@ const Overview = () => {
           </button>
         ))}
       </div>
+
+      {/* The dead switch for every Rust+ relay connection. Up here, not at the
+          bottom: when it is tripped, every relay bot is idle. */}
+      <RelayGateCard />
 
       <div className="admin-2col">
         <section className="panel">

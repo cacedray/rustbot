@@ -63,6 +63,13 @@ public class UserController {
         return userService.getFcmCred(authentication);
     }
 
+    // Rust+ link health for the dashboard: {linked, steamId, issuedAt, expiresAt,
+    // refreshedAt, rejected}, epoch ms. Never the token.
+    @GetMapping("/rustplusLink")
+    public ResponseEntity<java.util.Map<String, Object>> rustplusLink(Authentication authentication) {
+        return userService.rustplusLink(authentication);
+    }
+
     @GetMapping("/fcmListen")
     public ResponseEntity<String> startFCMListener(Authentication authentication) {
         return userService.startFCMListener(authentication);

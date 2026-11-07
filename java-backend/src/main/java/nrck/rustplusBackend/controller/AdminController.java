@@ -8,6 +8,7 @@ import nrck.rustplusBackend.service.AdminService;
 import nrck.rustplusBackend.service.AuthorityService;
 import nrck.rustplusBackend.service.ChatLogService;
 import nrck.rustplusBackend.service.ConsoleService;
+import nrck.rustplusBackend.service.RelayGateService;
 import nrck.rustplusBackend.service.RustPlusService;
 import nrck.rustplusBackend.service.SessionService;
 import org.springframework.http.ResponseEntity;
@@ -34,11 +35,13 @@ public class AdminController {
     private final AuthorityService authorityService;
     private final EventLog events;
     private final AlertRouter alertRouter;
+    private final RelayGateService relayGate;
 
     public AdminController(AdminService adminService, RustPlusService rustPlusService, ChatLogService chatLogService,
                            SessionService sessionService, AccountDeletionService accountDeletionService,
                            ConsoleService consoleService, AuthorityService authorityService,
-                           EventLog events, AlertRouter alertRouter) {
+                           EventLog events, AlertRouter alertRouter, RelayGateService relayGate) {
+        this.relayGate = relayGate;
         this.events = events;
         this.alertRouter = alertRouter;
         this.authorityService = authorityService;
@@ -224,5 +227,34 @@ public class AdminController {
                 "status", alertRouter.status(),
                 "active", alertRouter.active(),
                 "recent", alertRouter.history()));
+    }
+
+    /**
+     * The Rust+ relay gate (dead switch, docs/rustplus-relay.md section 4): the
+     * stored record {@code {tripped, reason, since, events}} plus node-bot's live
+     * snapshot under {@code node} (null when node-bot does not answer).
+     */
+    @GetMapping("/relayGate")
+    public ResponseEntity<Map<String, Object>> relayGate() {
+        return ResponseEntity.ok(relayGate.adminView());
+    }
+
+    // Manual only, by design: nothing re-arms the gate on a timer. Clears the
+    // record, then node-bot's gate; resolves relay.gate-tripped on success.
+    @PostMapping("/relayGate/rearm")
+    public ResponseEntity<Map<String, Object>> relayGateRearm(Authentication authentication) {
+        events.event("admin.relayGate.rearm")
+                .with("actor", authentication.getName()).warn();
+        return relayGate.rearm(authentication.getName());
+    }
+
+    // Trip it by hand, to test the switch end to end. Body {reason} optional.
+    @PostMapping("/relayGate/trip")
+    public ResponseEntity<Map<String, Object>> relayGateTrip(Authentication authentication,
+                                                            @RequestBody(required = false) Map<String, Object> body) {
+        Object reason = body == null ? null : body.get("reason");
+        events.event("admin.relayGate.trip")
+                .with("actor", authentication.getName()).warn();
+        return relayGate.adminTrip(reason == null ? null : String.valueOf(reason), authentication.getName());
     }
 }

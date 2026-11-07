@@ -100,6 +100,7 @@ public class AdminService {
             b.put("name", bot.getName());
             b.put("ip", bot.getIp());
             b.put("port", bot.getPort());
+            b.put("serverId", bot.getServerId());
             b.put("ownerName", bot.getOwnerName());
             b.put("running", running.contains(bot.getId()));
             b.put("discordBound", bot.getDiscordChannelId() != null && !bot.getDiscordChannelId().isBlank());

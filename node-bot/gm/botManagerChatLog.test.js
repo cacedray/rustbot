@@ -34,6 +34,7 @@ test("relayDiscordChat logs a discord row only for bound channels", () => {
 	manager.runningServers["bot-1"] = {
 		botId: "bot-1",
 		discordChannel: "chan-1",
+		rustplus: { websocket: {}, isConnected: () => true }, // connected
 		relayChatToGame: (user, text) => relayed.push([user, text]),
 	};
 
@@ -57,6 +58,7 @@ test("handleDiscordCommand logs the typed command as a discord row", () => {
 	manager.runningServers["bot-1"] = {
 		botId: "bot-1",
 		discordChannel: "chan-1",
+		rustplus: { websocket: {}, isConnected: () => true }, // connected
 		RustCommandHandler: {
 			dispatch: (msg, sender) => dispatched.push([msg, sender]),
 		},

@@ -20,6 +20,9 @@ function manager() {
 	bm.discordSent = [];
 	const bot = {
 		botId: "b1",
+		// A connected bot: commands against one without a live socket answer
+		// "not_connected" before any budget is spent (relayManager.test.js).
+		rustplus: { websocket: {}, isConnected: () => true },
 		relayChatToGame: (user, text) => bm.relayed.push([user, text]),
 		RustCommandHandler: { dispatch: (cmd, sender) => bm.dispatched.push([cmd, sender]) },
 	};

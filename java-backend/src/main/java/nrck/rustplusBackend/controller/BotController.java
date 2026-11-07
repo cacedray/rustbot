@@ -243,11 +243,24 @@ public class BotController {
         return chatLogService.append(authentication, botId, entry);
     }
 
+    // FCM routing (node-bot service account). serverId is the relay id that
+    // updated servers' pushes carry instead of ip/port; at least one of serverId
+    // and serverIp is required (400 otherwise). Match order: serverId, then ip(+port).
     @GetMapping("/getIdByServerAndUserId")
-    public ResponseEntity<?> getIdByServerIpAndUserId(Authentication authentication, @RequestParam String serverIp,
+    public ResponseEntity<?> getIdByServerIpAndUserId(Authentication authentication,
+                                                      @RequestParam(required = false) String serverId,
+                                                      @RequestParam(required = false) String serverIp,
                                                       @RequestParam(required = false) String serverPort,
                                                       @RequestParam String userId) {
-        return rustplusService.getIdByServerIpAndUserId(authentication, serverIp, serverPort, userId);
+        return rustplusService.getIdByServerIpAndUserId(authentication, serverId, serverIp, serverPort, userId);
+    }
+
+    // Per-bot connection state from node-bot (connected / relink_needed /
+    // repair_needed / ...), narrowed to the bots the caller can see. The
+    // dashboard maps `state` to its own copy; see docs/rustplus-relay.md section 5.
+    @GetMapping("/connections")
+    public ResponseEntity<?> connections(Authentication authentication) {
+        return rustplusService.connections(authentication);
     }
 
     @PostMapping("/addDiscordChannel")

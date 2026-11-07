@@ -25,6 +25,8 @@ import TcUpkeep from "../components/dashboard/TcUpkeep";
 import TrackedTeams from "../components/dashboard/TrackedTeams";
 import CommandLog from "../components/dashboard/CommandLog";
 import GroupPanel from "../components/dashboard/GroupPanel";
+import LinkRustPlusButton from "../components/LinkRustPlusButton";
+import { connBlocksMap, connView } from "../utils/rustplusStatus";
 import {
   isHiddenMonument,
   isUnderwaterLab,
@@ -158,6 +160,11 @@ const ServerDashboard = () => {
 
   // The game server refuses this bot's Rust+ pairing (see the banner below).
   const pairing = snapshot?.pairing ?? null;
+  // The bot's Rust+ connection state (docs/rustplus-relay.md section 5). When a
+  // node-bot sends it, it is the banner's source of truth and `pairing` is
+  // only the fallback for one that does not.
+  const connection = snapshot?.connection ?? null;
+  const connState = connection?.state ?? null;
 
   // Is it worth asking for the map at all right now?
   //
@@ -174,11 +181,16 @@ const ServerDashboard = () => {
   // something (a start, a re-pair, the node coming back) arrives as a NEW push,
   // which re-runs these effects on its own. So stopping is safe: nothing is
   // waiting on the timer to notice.
+  //
+  // The latched connection states (link expired, pair again, account busy,
+  // relay paused) are the same kind of wait and stop the loop too; the
+  // transient ones (connecting, down, server offline) keep retrying as before.
   const mapFetchable =
     !!push &&
     push.error !== "bot-offline" &&
     push.error !== "node-unreachable" &&
-    !pairing;
+    !pairing &&
+    !connBlocksMap(connState);
 
   // Wipe mid-view: the pushes now describe a different map than the one we
   // rendered — drop meta+image and let the retry loop below refetch.
@@ -390,28 +402,55 @@ const ServerDashboard = () => {
   // getInfo, so no map size, so no map and no overlays. Distinct from the case
   // above: here the server is silent rather than refusing, which is usually
   // rate limiting or a restart stampede and usually clears on its own.
+  // With a connection state on hand, "silent" only means something while that
+  // state claims a live connection; every other state is already its own,
+  // better-worded banner.
   const serverSilent =
     !!push &&
     !push.error &&
     !stale &&
     !pairing &&
+    (!connection || connState === "connected") &&
     !snapshot?.server &&
     firstPushAt.current !== null &&
     Date.now() - firstPushAt.current > SERVER_SILENT_AFTER_MS;
 
-  const banner = !push
-    ? "connecting…"
+  // tone: "need" = the user has to act (accent, may carry a button); "quiet" =
+  // transient, no alarm; "plain" = the banner as it always looked.
+  type Banner = { text: string; tone: "plain" | "need" | "quiet"; relink?: boolean };
+  const silentBanner: Banner = {
+    text: "the game server is not answering this bot, so there is no map yet. It may be rate limiting us after a restart; this usually clears on its own.",
+    tone: "plain",
+  };
+  const conn = connView(connState);
+  const banner: Banner | null = !push
+    ? { text: "connecting…", tone: "plain" }
     : stale
-      ? "reconnecting…"
+      ? { text: "reconnecting…", tone: "plain" }
       : push.error === "node-unreachable"
-        ? "bot service unreachable"
+        ? { text: "bot service unreachable", tone: "plain" }
         : push.error === "bot-offline"
-          ? "bot is not running, hit Start bot on the left"
-          : pairing
-            ? `${pairing.detail} Pair this server again in the Rust+ mobile app and the bot picks it up on its own. Until then it stays idle, so there is no map, team or events.`
-            : serverSilent
-              ? "the game server is not answering this bot, so there is no map yet. It may be rate limiting us after a restart; this usually clears on its own."
-              : null;
+          ? { text: "bot is not running, hit Start bot on the left", tone: "plain" }
+          : connection
+            ? // `detail` is operator English and is never shown here; the copy
+              // comes from the state alone. An unknown state says nothing.
+              conn && conn.tone !== "ok"
+              ? {
+                  text: conn.text,
+                  tone: conn.tone === "need" ? "need" : conn.tone === "quiet" ? "quiet" : "plain",
+                  relink: conn.action === "relink",
+                }
+              : serverSilent
+                ? silentBanner
+                : null
+            : pairing
+              ? {
+                  text: `${pairing.detail} Pair this server again in the Rust+ mobile app and the bot picks it up on its own. Until then it stays idle, so there is no map, team or events.`,
+                  tone: "plain",
+                }
+              : serverSilent
+                ? silentBanner
+                : null;
 
   const team = snapshot?.team ?? null;
   const teamMeta = team
@@ -569,7 +608,17 @@ const ServerDashboard = () => {
                   onClose={() => setMapPanel(null)}
                 />
               )}
-              {banner && <div className="live-banner">{banner}</div>}
+              {banner && (
+                <div
+                  className={`live-banner${banner.tone !== "plain" ? ` ${banner.tone}` : ""}`}
+                  role={banner.tone === "need" ? "status" : undefined}
+                >
+                  <span className="live-banner-text">{banner.text}</span>
+                  {/* Same flow as User Settings; the node redials on its own
+                      once the new token lands, and the next push clears this. */}
+                  {banner.relink && <LinkRustPlusButton className="primary-btn accent" />}
+                </div>
+              )}
               <div className="live-layer-toggles">
                 {chip("grid", "Grid")}
                 {chip("monuments", "Monuments")}

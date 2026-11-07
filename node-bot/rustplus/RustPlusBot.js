@@ -12,6 +12,8 @@
 //   trackGroupCommands.js  !tgnew / !tgadd / !tgremove / !tgdelete / !tgroups
 //   chatSend.js            every byte that leaves for team chat, and the echoes
 //   pairingProbe.js        getInfo, and the "server refuses this pairing" latch
+//   connectionRoute.js     relay vs direct route, may-we-dial, failure table,
+//                          the one connection state (docs/rustplus-relay.md)
 //
 // They are mixins rather than helpers because each one reads and writes THIS
 // bot's state and answers in ITS team chat, so `this` has to stay the bot.
@@ -28,7 +30,8 @@ const {
 } = require("./wipeDetect.js");
 const { RecentMessages } = require("./recentMessages.js");
 const { initPairing } = require("./pairingState.js");
-const { reconnectDelay, formatDuration } = require("./reconnectPolicy.js");
+const { formatDuration } = require("./reconnectPolicy.js");
+const { serverKeyOf } = require("./relayRoute.js");
 const { ApiLedger, classifyAppRequest } = require("./apiLedger.js");
 const { markerPosition } = require("./mapCoords.js");
 const { diffTeamPresence } = require("./teamPresence.js");
@@ -136,6 +139,45 @@ class RustPlusBot {
 	// server can leave the TCP link established but mute for its entire ~20-min
 	// reboot (2026-07-19, Rustopia) — see the stall guard in keepConAlive().
 	lastAliveAt = 0;
+	// --- route + connection state (connectionRoute.js, docs/rustplus-relay.md) ---
+	// The relay id (GUID from the pairing push's `id`). Set = relay route;
+	// unset = the legacy direct route through server/port.
+	serverId = null;
+	// The server's name as the backend stores it. Only a fallback for the
+	// BattleMetrics lookup of a bot that never answered getInfo; serverName
+	// below stays null until the game server itself names itself.
+	storedName = null;
+	// {state, route, since, detail, serverStatus} — the one connection state.
+	conn = null;
+	// The newest classified dial failure of the current outage, or null.
+	lastFailure = null;
+	// Consecutive direct-route upgrade hang-ups (3 = the server took the hotfix).
+	directHangups = 0;
+	// Did the CURRENT socket ever open? Tells a dial failure from a drop.
+	dialOpened = false;
+	// The current socket's two milestones on the relay route: ANSWERED (a first
+	// Rust+ response: it counts as connected, the back-online row and the
+	// greeting go) and PROVEN (answered AND open 60s: only then does the backoff
+	// ladder reset). A relay that answers once and drops, or never answers,
+	// therefore keeps climbing the ladder instead of redialling at its floor.
+	socketAnswered = false;
+	socketProven = false;
+	socketOpenedAt = 0;
+	// Last Rust+ response on the CURRENT socket. Proof needs a recent one: a
+	// hibernating bot's socket that answered once and then went silent would
+	// otherwise be "proven" at 60s (its 150s stall had not fired yet), reset
+	// the ladder, stall at 150s and redial at the floor, forever.
+	lastResponseAt = 0;
+	// THIS bot's Rust+ account token (per bot, never per account: the backend
+	// picks it — the owner's own — see connectionRoute.setAuthToken). Never logged.
+	authToken = null;
+	// The account token the current relay dial used (to mark it on a 403).
+	// Never logged.
+	dialToken = null;
+	// BattleMetrics' answer for a bot that cannot connect ("online" /
+	// "offline" / "unknown"), refreshed at most every 5 min while down.
+	serverStatus = null;
+	bmStatus = null;
 	// Rust+ API call tracking against the game server's token buckets — survives
 	// reconnects (each new socket gets re-wrapped in initConnection). See
 	// apiLedger.js for the limits; throttled low-bucket warning below.
@@ -211,10 +253,14 @@ class RustPlusBot {
 		teamTimesEnabled,
 		lastTeamOnlineAt,
 		teamLastOnline,
+		opts = {},
 	) {
 		this.botId = botId;
-		this.server = server;
-		this.port = port;
+		this.server = server || null;
+		this.port = port || null;
+		// Relay id + stored name ride the /bots/start payload (see BotManager.startServer).
+		this.serverId = (opts && opts.serverId) || null;
+		this.storedName = (opts && opts.name) || null;
 		this.playerId = playerId;
 		this.playerToken = playerToken;
 		this.botManager = botManager;
@@ -225,6 +271,11 @@ class RustPlusBot {
 		// payload) — the first team poll prunes/refreshes them.
 		this.teamLastOnline = deserializeTeamLastOnline(teamLastOnline);
 		this.log = makeLog("bot").child(botId);
+		// Before the first dial below. A token for another Steam account than this
+		// pairing's is not held (the bot reads relink_needed).
+		if (opts && opts.authToken) {
+			this.setAuthToken(opts.authToken, { wake: false, onUnusable: "clear" });
+		}
 		// Persisted last-teammate-online stamp (also on the /bots/start payload).
 		// Stale by >24h -> boot straight into hibernation: no marker feed, no BM
 		// polling, until the 1/min team poll sees someone online again.
@@ -238,9 +289,10 @@ class RustPlusBot {
 		// a feed shared by every bot on this game server rather than one fetch per
 		// bot. A hibernating bot doesn't take a feed at all (exitHibernation
 		// re-acquires one), so it can never be the reason the shared feed ticks.
+		// Keyed `relay:<serverId>` for relay bots, `ip:port` for legacy ones.
 		this.feed =
 			!this.hibernation.hibernating && botManager && botManager.getMapFeed
-				? botManager.getMapFeed(`${server}:${port}`)
+				? botManager.getMapFeed(serverKeyOf(this))
 				: null;
 		// The tracker survives reconnects (only the socket is rebuilt below).
 		this.playerTracker = new PlayerTracker(this);
@@ -257,6 +309,7 @@ class RustPlusBot {
 		// never armed the checker and sat dead forever: no retry, no recovery, no log line.
 		this.startConnectionChecker();
 		this.initConnection();
+		this.refreshConnState();
 	}
 
 	// Run fn, and never let it escape as a process-level exception.
@@ -337,31 +390,41 @@ class RustPlusBot {
 	// The ONE place a Rust+ socket + its handlers get built — the constructor and
 	// the reconnect path used to carry separate copies of this block, and they had
 	// already drifted once (only one of them guarded connect()).
+	//
+	// Returns false (and builds nothing) when the bot may not dial right now:
+	// no address at all, or on the relay route a closed gate, an unusable
+	// account token, a full account socket cap or a spent stack-wide dial
+	// budget (connectionRoute.planDial). The connection checker retries on its
+	// next tick; the connection state says why in the meantime.
 	initConnection() {
-		if (this.stopped) return;
+		if (this.stopped) return false;
+		const plan = this.planDial();
+		if (!plan.ok) {
+			this.refreshConnState();
+			return false;
+		}
 		this.lastConnectAttempt = Date.now();
+		this.dialOpened = false;
+		this.socketAnswered = false;
+		this.socketProven = false;
+		this.socketOpenedAt = 0;
+		this.lastResponseAt = 0;
+		this.dialToken = plan.token || null;
 		this.rustplus = new RustPlus(
 			this.server,
 			this.port,
 			this.playerId,
 			this.playerToken,
 		);
-		// Egress selection: which source IP this socket leaves through, sticky
-		// per bot (a reconnect keeps its IP — see rustplus/egressPool.js). The
-		// agent rides `wsOptions`, which the patch-proto.js edit makes the
-		// library pass into its websocket constructor. Guarded because test
-		// stubs hand in a bare botManager; no pool = direct, the old behavior.
-		if (this.botManager && typeof this.botManager.egressFor === "function") {
-			const egress = this.botManager.egressFor(
-				this.botId,
-				`${this.server}:${this.port}`,
-			);
-			this.egressId = egress.id;
-			if (egress.agent) {
-				this.rustplus.wsOptions = { agent: egress.agent };
-				this.log.info(`egress via ${egress.id}`);
-			}
-		}
+		// This socket, for the handlers below: an event or response from an older
+		// instance must never be read as news about the current one.
+		const rp = this.rustplus;
+		// Route: the relay URL + auth subprotocols, or (direct) the egress
+		// selection — which source IP this socket leaves through, sticky per bot
+		// (a reconnect keeps its IP, see rustplus/egressPool.js). The agent rides
+		// `wsOptions`, which the patch-proto.js edit makes the library pass into
+		// its websocket constructor. Relay sockets never take a proxy agent.
+		this.applyRoute(plan);
 		// Count every outgoing request against the game server's token buckets.
 		// Assigning on the INSTANCE shadows the prototype method, so the library's
 		// internal this.sendRequest() calls (sendTeamMessage, getInfo, …) hit the
@@ -392,9 +455,17 @@ class RustPlusBot {
 			// uncaughtException for the whole process. Wrapping here covers every
 			// call site in the repo at once — including the shared MapFeed's
 			// fetches while this bot is the delegate.
+			//
+			// The first response on a socket is also what PROVES it (relay route:
+			// an open socket alone is not proof, see onSocketOpen).
 			return origSendRequest(
 				data,
-				callback ? this.guardResponse(callback, kind) : callback,
+				callback
+					? this.guardResponse((message) => {
+							this.noteSocketResponse(rp);
+							return callback(message);
+						}, kind)
+					: callback,
 			);
 		};
 		// The handler is rebuilt per connection because it closes over the socket,
@@ -424,58 +495,143 @@ class RustPlusBot {
 		// uncaughtException worthless as a crash signal, since real bugs looked identical
 		// to a server rebooting. Handling it here is what lets index.js treat a surviving
 		// uncaughtException as fatal.
+		//
+		// noteSocketError classifies a failed DIAL (relay 401/403/404/429/5xx,
+		// direct hang-up vs refused) and treats an error on an OPEN socket as an
+		// ordinary drop. It is still the listener that keeps the emit from throwing.
 		this.rustplus.on("error", (err) =>
-			this.noteDown((err && (err.code || err.message)) || "socket error"),
+			this.guard("socket error handler", () => this.noteSocketError(err)),
 		);
-		this.rustplus.on("disconnected", () => this.noteDown("socket closed"));
-		this.rustplus.on("connected", () => {
-			if (this.stopped) return;
-			const first = !this.everConnected;
-			const downMs = this.downSince ? Date.now() - this.downSince : 0;
-			const attempts = this.reconnectAttempts;
-			this.everConnected = true;
-			this.downSince = null;
-			this.reconnectAttempts = 0;
-			// Clear the backoff deadline too, or a later drop would be held off by
-			// the schedule of the outage that just ended.
-			this.nextDialAt = 0;
-			// Fresh link, fresh liveness clock — a stale stamp from the previous
-			// socket must not trip the stall guard on a connection that just came up.
-			this.lastAliveAt = Date.now();
-
-			this.log.info(
-				first
-					? `connected to ${this.server}:${this.port}`
-					: `reconnected after ${formatDuration(downMs)} down (${attempts} attempt${attempts === 1 ? "" : "s"})`,
-			);
-			// No "back online" row while the pairing latch holds — those
-			// reconnects are the reprobe's own dials, not server recoveries.
-			if (!first && !this.pairingBroken) {
-				this.botManager.logChat(this.botId, {
-					kind: "system",
-					sender: null,
-					steamId: null,
-					message: `Server back online - was down ${formatDuration(downMs)}`,
+		this.rustplus.on("disconnected", () => {
+			if (this.stopped || rp !== this.rustplus) return;
+			// A relay socket that closes before a single Rust+ response was never a
+			// connection: it is a failed dial, with the normal backoff (the ladder
+			// was not reset at open). Treating it as up-then-down was a redial
+			// storm, bounded only by the stack-wide dial budget, plus a back-online/
+			// offline chat-log row pair per cycle.
+			if (this.dialOpened && !this.socketAnswered && this.routeOf() === "relay") {
+				this.noteDialFailure({
+					code: "RELAY_CLOSED_EARLY",
+					message: "relay closed the socket before any Rust+ response",
 				});
+			} else {
+				this.noteDown("socket closed");
 			}
-
-			// startUp() first so the team-chat listener is attached before the greeting
-			// is sent — otherwise the greeting's echo races the listener and the
-			// "Rustbot started!" status line is sometimes dropped from the Discord mirror.
-			this.startUp();
-
-			// ONLY a genuine cold start greets the team. Re-announcing on every reconnect
-			// meant the game server's nightly restart read in team chat exactly like the
-			// bot had crashed and come back — it hadn't; the SERVER had. The reconnect is
-			// in the log above, where that belongs.
-			if (first) this.sendTeamMessage("Rustbot started!");
+			this.refreshConnState();
 		});
+		this.rustplus.on("connected", () => this.onSocketOpen(rp));
 
 		try {
 			this.rustplus.connect();
 		} catch (err) {
 			this.noteDown(err.message);
 		}
+		return true;
+	}
+
+	// The websocket opened.
+	//
+	// Direct route: unchanged — an open socket has always counted as up, so the
+	// whole outage bookkeeping (back-online row, greeting, backoff reset) runs
+	// here. Relay route: an OPEN proves nothing (the relay can accept an upgrade
+	// and then close it or never answer). The row and the greeting wait for the
+	// first Rust+ response on this socket (noteSocketResponse); the backoff
+	// reset waits until it has answered AND stayed open 60s (markSocketProven).
+	// startUp() runs on open either way: it sends the requests that answer.
+	onSocketOpen(rp) {
+		if (this.stopped || rp !== this.rustplus) return;
+		this.dialOpened = true;
+		this.socketOpenedAt = Date.now();
+		// Fresh link, fresh liveness clock — a stale stamp from the previous
+		// socket must not trip the stall guard on a connection that just came up.
+		this.lastAliveAt = Date.now();
+		const relay = this.routeOf() === "relay";
+		let answered = null;
+		if (relay) {
+			this.log.debug(
+				`relay socket open (${this.endpointLabel()}) - waiting for the first Rust+ response`,
+			);
+			this.refreshConnState();
+		} else {
+			answered = this.markSocketAnswered(rp);
+			this.markSocketProven(rp);
+		}
+
+		// startUp() first so the team-chat listener is attached before the greeting
+		// is sent — otherwise the greeting's echo races the listener and the
+		// "Rustbot started!" status line is sometimes dropped from the Discord mirror.
+		this.startUp();
+
+		// ONLY a genuine cold start greets the team. Re-announcing on every reconnect
+		// meant the game server's nightly restart read in team chat exactly like the
+		// bot had crashed and come back — it hadn't; the SERVER had. The reconnect is
+		// in the log, where that belongs. (Relay: greeted on the first answer.)
+		if (answered && answered.first) this.sendTeamMessage("Rustbot started!");
+	}
+
+	// A Rust+ response arrived on socket `rp`. The first one on a relay socket
+	// makes it a connection; one that lands after 60s open also proves it.
+	noteSocketResponse(rp) {
+		if (this.stopped || rp !== this.rustplus) return;
+		this.lastResponseAt = Date.now();
+		if (!this.socketAnswered) {
+			const answered = this.markSocketAnswered(rp);
+			if (answered && answered.first) this.sendTeamMessage("Rustbot started!");
+		}
+		this.maybeProveSocket(rp);
+	}
+
+	// Answered AND open 60s -> the backoff ladder resets. There is no
+	// time-only proof: a socket that never answers never resets anything.
+	maybeProveSocket(rp, now = Date.now()) {
+		if (this.socketProven || !this.socketAnswered || !this.socketOpenedAt) return;
+		if (now - this.socketOpenedAt < RustPlusBot.RELAY_PROVEN_AFTER_MS) return;
+		// The answer must be RECENT, not just "some answer, once": see lastResponseAt.
+		if (!this.lastResponseAt || now - this.lastResponseAt > RustPlusBot.STALL_MS) return;
+		this.markSocketProven(rp);
+	}
+
+	// The outage is over for the user: log the recovery, write the back-online
+	// row, count as connected. Does NOT reset the backoff ladder (see
+	// markSocketProven). Once per socket. Returns {first} or null.
+	markSocketAnswered(rp) {
+		if (this.stopped || rp !== this.rustplus || this.socketAnswered) return null;
+		this.socketAnswered = true;
+		const first = !this.everConnected;
+		const downMs = this.downSince ? Date.now() - this.downSince : 0;
+		const attempts = this.reconnectAttempts;
+		this.everConnected = true;
+		this.downSince = null;
+		this.lastAliveAt = Date.now();
+		this.noteConnected();
+
+		this.log.info(
+			first
+				? `connected to ${this.endpointLabel()} (route=${this.routeOf()})`
+				: `reconnected to ${this.endpointLabel()} after ${formatDuration(downMs)} down (${attempts} attempt${attempts === 1 ? "" : "s"})`,
+		);
+		// No "back online" row while the pairing latch holds — those
+		// reconnects are the reprobe's own dials, not server recoveries.
+		if (!first && !this.pairingBroken) {
+			this.botManager.logChat(this.botId, {
+				kind: "system",
+				sender: null,
+				steamId: null,
+				message: `Server back online - was down ${formatDuration(downMs)}`,
+			});
+		}
+		return { first };
+	}
+
+	// The socket has earned a fresh backoff ladder. Once per socket.
+	markSocketProven(rp) {
+		if (this.stopped || rp !== this.rustplus || this.socketProven) return false;
+		this.socketProven = true;
+		this.reconnectAttempts = 0;
+		// Clear the backoff deadline too, or a later drop would be held off by
+		// the schedule of the outage that just ended.
+		this.nextDialAt = 0;
+		return true;
 	}
 
 	// Any Rust+ response proves the link is genuinely alive. Stamped by the
@@ -495,7 +651,7 @@ class RustPlusBot {
 		this.log.warn(
 			this.everConnected
 				? `connection lost (${reason}) - reconnecting`
-				: `cannot reach ${this.server}:${this.port} (${reason}) - retrying`,
+				: `cannot reach ${this.endpointLabel()} (${reason}) - retrying`,
 		);
 		// While the pairing latch holds, socket drops are routine (the server may
 		// kill an unpaired client's connection on a short clock, and the reprobe
@@ -566,6 +722,12 @@ class RustPlusBot {
 		// terminate() below can still emit ECONNRESET — with no listener that emit
 		// throws, which is the uncaughtException bug all over again, during teardown.
 		old.on("error", () => {});
+		// rustplus.js builds its websocket inside protobuf.load().then(), so a
+		// teardown in that window finds no socket to close, and the promise
+		// later opened an untracked one on this detached instance (a relay
+		// socket while the gate was tripped, among others). patch-proto.js makes
+		// connect() return before building it when this is set.
+		old.cancelled = true;
 		try {
 			old.disconnect();
 		} catch (err) {
@@ -613,6 +775,9 @@ class RustPlusBot {
 	// player bucket drops below this many tokens — the forensic breadcrumb for a
 	// rate-limit disconnect, which otherwise reads as a plain connection failure.
 	static API_BUCKET_WARN_FLOOR = 5;
+	// A relay socket that has ANSWERED and stayed open this long resets the
+	// backoff ladder (markSocketProven). There is no time-only proof.
+	static RELAY_PROVEN_AFTER_MS = 60000;
 
 	/**
 	 * How many Rust+ websockets ONE source IP may hold open to ONE game server.
@@ -648,8 +813,8 @@ class RustPlusBot {
 		// latched, the half-hour reprobe owns the socket; nothing here checks
 		// or dials.
 		if (this.pairingBroken) return;
-		const rp = this.rustplus;
-		const ws = rp && rp.websocket;
+		let rp = this.rustplus;
+		let ws = rp && rp.websocket;
 
 		if (rp && ws && rp.isConnected()) {
 			// Half-open guard: "connected" is only trusted while responses flow.
@@ -658,25 +823,58 @@ class RustPlusBot {
 			const stallMs = this.hibernating
 				? RustPlusBot.HIBERNATE_STALL_MS
 				: RustPlusBot.STALL_MS;
-			if (Date.now() - this.lastAliveAt > stallMs) {
+			if (Date.now() - this.lastAliveAt <= stallMs) {
+				// Answered and now 60s open: the ladder resets (a hibernating bot
+				// answers only once a minute, so this tick is its proof point).
+				this.maybeProveSocket(rp);
+				return; // healthy
+			}
+			// Stalled. Torn down here; the redial below goes through the backoff
+			// like any other drop. It used to redial IMMEDIATELY, which against a
+			// relay that opens sockets and never answers was a storm bounded only
+			// by the stack-wide dial budget. A relay socket that never answered at
+			// all is a failed dial, not a lost connection.
+			if (this.routeOf() === "relay" && !this.socketAnswered) {
+				this.noteDialFailure({
+					code: "RELAY_SILENT",
+					message: `no Rust+ response for ${Math.round(stallMs / 1000)}s on a fresh relay socket`,
+				});
+			} else {
 				this.noteDown(
 					`no responses for ${Math.round(stallMs / 1000)}s (half-open socket)`,
 				);
-				this.cleanupRustplusInstance();
-				this.initConnection();
 			}
-			return; // healthy (or redialing)
-		}
-
-		if (
+			this.cleanupRustplusInstance();
+			rp = null;
+			ws = null;
+		} else if (
 			ws &&
 			ws.readyState === 0 && // CONNECTING
 			Date.now() - (this.lastConnectAttempt || 0) < RustPlusBot.CONNECT_GRACE_MS
 		) {
 			return; // handshake still in flight — let it finish
 		}
+		// A handshake that never answered within the grace is a dial failure
+		// too (a timeout), and the only place one surfaces: ws has no handshake
+		// timeout of its own and the teardown below removes its listeners.
+		// Recorded once per socket: it can linger here for several ticks while
+		// the backoff (or the relay dial budget) holds the next dial, and a late
+		// handshake may still land and connect as it always could.
+		if (ws && ws.readyState === 0 && !this.dialOpened && !rp.dialTimeoutNoted) {
+			rp.dialTimeoutNoted = true;
+			this.noteDialTimeout();
+		}
 
-		this.noteDown("socket down");
+		// No socket was ever built and no outage is open: the constructor's dial
+		// was HELD (relay gate not read yet at boot, no account token, account
+		// cap) rather than failed. That is not "the server is down" and gets no
+		// outage clock or admin-log row; the connection state says why instead.
+		const deferredFirstDial = !rp && this.downSince == null;
+		if (!deferredFirstDial) this.noteDown("socket down");
+		// 60s into an outage with a non-auth cause, ask BattleMetrics (through
+		// the gateway) whether the game server is up at all.
+		this.maybeCheckServerStatus();
+		this.refreshConnState();
 
 		// Back off between dials. A restarting game server is gone for ~5 minutes; the
 		// old fixed-5s loop spent that budget on ~60 pointless dials.
@@ -688,14 +886,24 @@ class RustPlusBot {
 		const now = Date.now();
 		if (now < (this.nextDialAt || 0)) return;
 
+		// May we dial at all? A blocked relay dial (gate, token, account cap,
+		// dial budget) is not an attempt: it spends no backoff step and tears
+		// nothing down, it just waits for the next tick.
+		if (!this.planDial({ consume: false }).ok) return;
+
 		this.reconnectAttempts++;
-		this.nextDialAt = now + reconnectDelay(this.reconnectAttempts);
-		if (now - this.lastDownLog >= RustPlusBot.DOWN_LOG_THROTTLE_MS) {
+		const delay = this.redialDelay(this.reconnectAttempts);
+		this.nextDialAt = now + delay;
+		if (
+			this.downSince != null &&
+			now - this.lastDownLog >= RustPlusBot.DOWN_LOG_THROTTLE_MS
+		) {
 			this.lastDownLog = now;
-			const next = Math.round(reconnectDelay(this.reconnectAttempts) / 1000);
+			const why = this.lastFailure ? ` - last failure: ${this.lastFailure.detail}` : "";
 			this.log.warn(
 				`still down after ${formatDuration(now - this.downSince)} ` +
-					`(${this.reconnectAttempts} attempts, next retry in ${next}s)`,
+					`(${this.reconnectAttempts} attempts, next retry in ${Math.round(delay / 1000)}s` +
+					`, route=${this.routeOf()})${why}`,
 			);
 		}
 
@@ -733,6 +941,10 @@ class RustPlusBot {
 		// path, so every stop route frees it exactly once).
 		if (this.botManager && typeof this.botManager.egressRelease === "function") {
 			this.botManager.egressRelease(this.botId);
+		}
+		// ...and its account's relay socket slot (relayGate.js), same reason.
+		if (this.botManager && typeof this.botManager.relayRelease === "function") {
+			this.botManager.relayRelease(this.botId);
 		}
 
 		// The tracker's 60s poll was NEVER stopped — playerTracker.stop() existed but had
@@ -1113,7 +1325,7 @@ class RustPlusBot {
 	// a hibernation the team never heard about would only confuse.
 	exitHibernation() {
 		if (!this.feed && this.botManager && this.botManager.getMapFeed) {
-			this.feed = this.botManager.getMapFeed(`${this.server}:${this.port}`);
+			this.feed = this.botManager.getMapFeed(serverKeyOf(this));
 		}
 		if (this.feed) this.feed.subscribe(this);
 		if (this.playerTracker) this.playerTracker.resumeFromHibernation();
@@ -1525,6 +1737,7 @@ for (const mixin of [
 	require("./dashboardState.js"),
 	require("./chatSend.js"),
 	require("./pairingProbe.js"),
+	require("./connectionRoute.js"),
 ]) {
 	Object.defineProperties(
 		RustPlusBot.prototype,

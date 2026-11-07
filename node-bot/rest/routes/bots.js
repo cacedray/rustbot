@@ -69,6 +69,55 @@ function failNoStore(res, status, error, botManager, botId) {
 	return res.status(status).json(reason ? { error, reason: reason.detail } : { error });
 }
 
+// POST /bots/start's body -> startServer's arguments, or the 400 reason.
+//
+// The body is the backend's bot document plus, since the relay migration
+// (docs/rustplus-relay.md section 7), `serverId`, `name` and a transient
+// `authToken`. A bot needs a way to reach its server: a relay `serverId`, or
+// (legacy) `ip` + `port`. ip/port may be null when serverId is set.
+const MAX_SERVER_ID_LEN = 128;
+
+function parseStartBody(body) {
+	const b = body || {};
+	const { id, ip, port, steam, token } = b;
+	if (!id || !steam || !token) {
+		return { ok: false, error: "Incomplete Json/Bot data" };
+	}
+	const serverId =
+		typeof b.serverId === "string" && b.serverId.trim() ? b.serverId.trim() : null;
+	if (serverId && serverId.length > MAX_SERVER_ID_LEN) {
+		return { ok: false, error: "serverId too long" };
+	}
+	if (!serverId && (!ip || !port)) {
+		return { ok: false, error: "Incomplete Json/Bot data: serverId or ip+port required" };
+	}
+	return {
+		ok: true,
+		start: {
+			id,
+			ip: ip || null,
+			port: port || null,
+			steam,
+			token,
+			discordChannelId: b.discordChannelId,
+			teamTimesEnabled: b.teamTimesEnabled,
+			lastTeamOnlineAt: b.lastTeamOnlineAt,
+			teamLastOnline: b.teamLastOnline,
+			serverId,
+			name: typeof b.name === "string" && b.name ? b.name : null,
+			// Three cases, kept apart: a token; an explicit null (or "") = the
+			// backend has no usable token for this account, which DROPS the one
+			// node holds; absent (an older backend) = say nothing, keep what is held.
+			authToken:
+				typeof b.authToken === "string" && b.authToken
+					? b.authToken
+					: Object.prototype.hasOwnProperty.call(b, "authToken")
+						? null
+						: undefined,
+		},
+	};
+}
+
 module.exports = function (botManager) {
 	const router = express.Router();
 
@@ -94,34 +143,26 @@ module.exports = function (botManager) {
 	});
 
 	router.post("/start", (req, res) => {
-		const {
-			id,
-			ip,
-			port,
-			steam,
-			token,
-			discordChannelId,
-			teamTimesEnabled,
-			lastTeamOnlineAt,
-			teamLastOnline,
-		} = req.body;
-		if (!id || !ip || !port || !steam || !token) {
-			return res.status(400).json({ error: "Incomplete Json/Bot data" });
+		const parsed = parseStartBody(req.body);
+		if (!parsed.ok) {
+			return res.status(400).json({ error: parsed.error });
 		}
+		const s = parsed.start;
 		try {
 			botManager.startServer(
-				id,
-				ip,
-				port,
-				steam,
-				token,
-				discordChannelId,
-				teamTimesEnabled,
-				lastTeamOnlineAt,
-				teamLastOnline,
+				s.id,
+				s.ip,
+				s.port,
+				s.steam,
+				s.token,
+				s.discordChannelId,
+				s.teamTimesEnabled,
+				s.lastTeamOnlineAt,
+				s.teamLastOnline,
 				// Why the backend is starting this bot: ?origin=ui|fcm|restore.
 				// Absent (older backend) logs as "unknown" rather than guessing.
 				req.query.origin,
+				{ serverId: s.serverId, name: s.name, authToken: s.authToken },
 			);
 			//TODO: MAKE THIS PROPER: IF A RUSTBOT STARTED AND IS CONNECT RETURN SUCCESS OTHERWISE CALL ERR
 			res.json({ success: true });
@@ -266,6 +307,9 @@ module.exports = function (botManager) {
 		if (!botId || !entityId) {
 			return res.status(400).json({ error: "botId and entityId required" });
 		}
+		if (botManager.isBotConnected && botManager.isBotConnected(botId) === false) {
+			return res.status(409).json({ error: "bot not connected" });
+		}
 		try {
 			const ok = await botManager.setDeviceValueFromWeb(botId, entityId, !!value);
 			res.json({ success: ok });
@@ -280,6 +324,9 @@ module.exports = function (botManager) {
 		const { botId, groupName, value } = req.body || {};
 		if (!botId || !groupName) {
 			return res.status(400).json({ error: "botId and groupName required" });
+		}
+		if (botManager.isBotConnected && botManager.isBotConnected(botId) === false) {
+			return res.status(409).json({ error: "bot not connected" });
 		}
 		try {
 			const ok = await botManager.setGroupValueFromWeb(botId, groupName, !!value);
@@ -373,9 +420,23 @@ module.exports = function (botManager) {
 		}
 		try {
 			const ok = botManager.webChat(botId, sender || "web", message);
+			// Running, but no live socket to carry it (relay_paused, relink_needed…).
+			if (ok === "not_connected") {
+				return res.status(409).json({ error: "bot not connected" });
+			}
 			res.json({ success: ok });
 		} catch (err) {
 			res.status(500).json({ error: "couldnt send chat" });
+		}
+	});
+
+	// {botId: {state, route, since, detail, serverStatus}} for every running bot
+	// (docs/rustplus-relay.md section 5). The backend filters it per caller.
+	router.get("/connections", (req, res) => {
+		try {
+			res.json(botManager.getConnections());
+		} catch (err) {
+			res.status(500).json({ error: "couldnt read connection states" });
 		}
 	});
 
@@ -400,3 +461,5 @@ module.exports = function (botManager) {
 
 	return router;
 };
+
+module.exports.parseStartBody = parseStartBody;

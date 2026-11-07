@@ -41,6 +41,21 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth -> auth
+                        // The ERROR dispatch, i.e. Spring Boot rendering a failed
+                        // request on /error. Without this, EVERY unhandled exception
+                        // and every MVC-level 400/404 reached callers as 403: the
+                        // JWT filter does not run on error dispatches and the
+                        // stateless context is not carried over, so /error was
+                        // judged anonymous and refused. That is how the
+                        // relay-only pairing push (2026-11-06: no ip/port, node
+                        // answered the start with 400, the exception escaped)
+                        // read as "403" in node-bot, which takes 401/403 to mean
+                        // its token was rejected and logs in again for nothing.
+                        // Permitting the dispatch TYPE (not the /error path)
+                        // opens nothing a request can reach directly; the body is
+                        // Boot's default {timestamp,status,error,path}, no message
+                        // or trace (server.error.include-* default to never).
+                        .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                         .requestMatchers("/auth/**").permitAll()
                         .requestMatchers("/ws**").permitAll()
                         // Liveness only (no details without auth) — for the compose
@@ -73,6 +88,15 @@ public class SecurityConfig {
                         // and /actuator/health is still the anonymous probe.
                         .requestMatchers("/system/health").hasAnyAuthority(
                                 StartupBootstrap.SERVICE_AUTHORITY, StartupBootstrap.ADMIN_AUTHORITY)
+                        // node-bot's relay-gate record (read on boot, written on a
+                        // trip). Machine-to-machine only: a trip silences every
+                        // relay bot in the system. Admins use /admin/relayGate.
+                        .requestMatchers("/system/relayGate", "/system/relayGate/**")
+                                .hasAuthority(StartupBootstrap.SERVICE_AUTHORITY)
+                        // node-bot's "the relay refused this account token" report:
+                        // it marks credentials refused, which stops their bots.
+                        .requestMatchers("/system/authTokenRejected")
+                                .hasAuthority(StartupBootstrap.SERVICE_AUTHORITY)
                         .requestMatchers("/bots/**").authenticated()
                         .anyRequest().authenticated()
                 )

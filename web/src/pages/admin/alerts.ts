@@ -3,6 +3,7 @@ import {
   BmStats,
   ConsoleSnapshot,
   ConsoleSource,
+  RelayGateState,
   RuntimeStats,
 } from "../../services/adminService";
 
@@ -56,8 +57,23 @@ export const deriveAlerts = (
   /** breaker.trips at page load — a rise since then is a "recent trip". */
   bmTripsBaseline: number | null,
   now: number,
+  /** The Rust+ relay gate; null when the backend does not report it. */
+  relayGate: RelayGateState | null = null,
 ): DerivedAlert[] => {
   const alerts: DerivedAlert[] = [];
+
+  // Tripped = zero requests to companion-rust.facepunch.com from this stack,
+  // so every relay bot is idle until someone re-arms it by hand. The id carries
+  // `since`, so a second trip after a re-arm rings again.
+  if (relayGate?.tripped) {
+    alerts.push({
+      id: `relay:gate:${relayGate.since ?? "?"}`,
+      severity: "error",
+      title: "Rust+ relay gate tripped",
+      detail: relayGate.reason || "relay bots paused until re-armed",
+      to: "/admin",
+    });
+  }
   const botName = (botId: string) =>
     overview?.bots.find((b) => b.id === botId)?.name || "(unnamed)";
 

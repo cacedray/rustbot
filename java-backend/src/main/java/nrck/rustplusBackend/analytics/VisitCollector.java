@@ -95,10 +95,11 @@ public class VisitCollector {
         }
     }
 
-    // An explicit executor, NOT @Scheduled: this application never calls
-    // @EnableScheduling, so a @Scheduled annotation here would be a retention
-    // policy that silently never runs — and nobody would notice until the disk
-    // filled with a year of visitor IPs.
+    // An explicit executor, NOT @Scheduled. When this was written the application
+    // never called @EnableScheduling, so a @Scheduled annotation here would have
+    // been a retention policy that silently never ran. Scheduling is on since
+    // 2026-11-07 (SchedulingConfig), but the executor stays: it does not depend
+    // on that switch, or on Spring's single scheduler thread being free.
     private ScheduledExecutorService housekeeper;
 
     @PostConstruct

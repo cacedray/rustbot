@@ -10,6 +10,7 @@ const {
 const addServerRoute = require("./routes/bots");
 const addUserRoute = require("./routes/user");
 const addDiscordRoute = require("./routes/discord");
+const addRelayRoute = require("./routes/relay");
 
 const username = process.env.BACKEND_USERNAME;
 const password = process.env.BACKEND_PASSWORD;
@@ -52,10 +53,14 @@ class RestHandler {
 		this.app.use(express.json());
 		this.createRoutes();
 		this.startListen(port);
+		this.botManager.setRest(this);
 		this.connectBackend().then(() => {
 			this.startTokenRefreshTimer();
+			// The relay gate starts CLOSED and stays closed until its persisted
+			// state has been read (docs/rustplus-relay.md section 4). First read
+			// right after login; BotManager retries every 30s on failure.
+			this.botManager.loadRelayGate();
 		});
-		this.botManager.setRest(this);
 	}
 
 	createRoutes() {
@@ -97,6 +102,8 @@ class RestHandler {
 		// The Discord bridge container's side of the split — behind the same
 		// control-key gate as everything else on this port.
 		this.app.use("/discord", addDiscordRoute(this.botManager));
+		// The relay dead switch: GET /relay/gate, POST /relay/rearm, POST /relay/trip.
+		this.app.use("/relay", addRelayRoute(this.botManager));
 		// Runtime snapshot for the admin panel (proxied by the backend's /admin/runtime).
 		this.app.get("/stats", (req, res) => {
 			try {
@@ -416,32 +423,66 @@ class RestHandler {
 		);
 	}
 
-	addBotFromFCM(ip, port, steam, token, userId) {
+	// Body {ip?, port?, steam, token, serverId?, name?} — at least serverId or
+	// ip+port (docs/rustplus-relay.md section 7). Absent fields are left out
+	// of the JSON rather than sent as empty strings.
+	addBotFromFCM(ip, port, steam, token, userId, relay = {}) {
+		const body = { steam, token };
+		if (ip) body.ip = ip;
+		if (port) body.port = port;
+		if (relay && relay.serverId) body.serverId = relay.serverId;
+		if (relay && relay.name) body.name = relay.name;
 		return this.tryBool(
 			"POST",
-			"/bots/newFromFCM?userId=" + userId,
-			{ ip, port, steam, token },
+			"/bots/newFromFCM?userId=" + encodeURIComponent(userId),
+			body,
 			"addBotFromFCM",
 		);
 	}
 
 	getBotIdbyServerIpAndUserId(bodyJson, userId) {
-		// Send the port when the FCM payload has one: two game servers on the
-		// same host used to route every alarm to whichever bot matched the ip
-		// first — the wrong team's chat. The backend keeps ip-only matching
-		// when the port is absent.
-		const portParam = bodyJson.port
-			? "&serverPort=" + encodeURIComponent(bodyJson.port)
-			: "";
+		const query = fcmRouteQuery(bodyJson, userId);
+		if (!query) {
+			return Promise.reject(new Error("push carries neither a relay id nor an ip"));
+		}
 		return this.mustData(
 			"GET",
-			"/bots/getIdByServerAndUserId?serverIp=" +
-				encodeURIComponent(bodyJson.ip) +
-				portParam +
-				"&userId=" +
-				userId,
+			"/bots/getIdByServerAndUserId?" + query,
 			undefined,
 			"getBotIdbyServerIpAndUserId",
+		);
+	}
+
+	// POST /system/authTokenRejected {steamId, iss, status}: the relay refused
+	// an account token node believed valid (403). The backend marks that token
+	// (identified by its iss claim, epoch SECONDS) rejected and stops handing
+	// it out on /bots/start. Carries claims only, never the token. true only
+	// when it persisted.
+	reportAuthTokenRejected(steamId, iss, status) {
+		return this.tryBool(
+			"POST",
+			"/system/authTokenRejected",
+			{ steamId: String(steamId), iss: iss == null ? null : Number(iss), status: Number(status) },
+			"reportAuthTokenRejected",
+		);
+	}
+
+	// --- relay gate (docs/rustplus-relay.md section 4) ---
+
+	// GET /system/relayGate -> {tripped, reason, since, events}. mustData:
+	// the caller treats a rejection as "unreadable" and keeps the gate closed.
+	getRelayGate() {
+		return this.mustData("GET", "/system/relayGate", undefined, "getRelayGate");
+	}
+
+	// POST /system/relayGate/trip {reason, events}; the backend raises
+	// CRITICAL relay.gate-tripped. true only when it persisted.
+	relayGateTrip(reason, events) {
+		return this.tryBool(
+			"POST",
+			"/system/relayGate/trip",
+			{ reason, events: Array.isArray(events) ? events : [] },
+			"relayGateTrip",
 		);
 	}
 
@@ -486,4 +527,22 @@ class RestHandler {
 	}
 }
 
+// The query for GET /bots/getIdByServerAndUserId from an FCM push body:
+// serverId (the push's `id`) when present, then serverIp (+ serverPort) when
+// present; the backend matches serverId first, then ip(+port). Sending the port
+// matters: two game servers on the same host used to route every alarm to
+// whichever bot matched the ip first, the wrong team's chat. null when the push
+// has neither an id nor an ip.
+function fcmRouteQuery(bodyJson, userId) {
+	const b = bodyJson || {};
+	const params = new URLSearchParams();
+	if (b.id) params.set("serverId", String(b.id));
+	if (b.ip) params.set("serverIp", String(b.ip));
+	if (b.ip && b.port) params.set("serverPort", String(b.port));
+	if (!params.has("serverId") && !params.has("serverIp")) return null;
+	params.set("userId", String(userId));
+	return params.toString();
+}
+
 module.exports = RestHandler;
+module.exports.fcmRouteQuery = fcmRouteQuery;
