@@ -9,7 +9,7 @@ import {
 } from "../services/botservices";
 import Switch from "./Switch";
 import { copyText } from "../utils/clipboard";
-import { EXT_STORE_URL, useRustPlusLink } from "../hooks/useRustPlusLink";
+import { EXT_STORE_URL, LINK_OTHER_EXTENSION_HINT, useRustPlusLink } from "../hooks/useRustPlusLink";
 import { fmtLinkDate, linkHealth, linkUnusableText } from "../utils/rustplusStatus";
 
 type SavedConfig = { deviceTail: string | null };
@@ -105,6 +105,7 @@ const UserSettings: React.FC = () => {
         linkState,
         linkError,
         extPresence,
+        linkStuck,
         probeExtension,
         startLink: handleLinkRustPlus,
     } = useRustPlusLink(loadSaved);
@@ -261,6 +262,7 @@ const UserSettings: React.FC = () => {
                                     then try again.
                                 </p>
                             )}
+                            {linkStuck && <div className="cred-sub">{LINK_OTHER_EXTENSION_HINT}</div>}
                             {linkState === "success" && (
                                 <div className="cred-sub">✔ Linked, credentials saved and listener started.</div>
                             )}

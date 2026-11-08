@@ -1,5 +1,5 @@
 import React from "react";
-import { EXT_STORE_URL, useRustPlusLink } from "../hooks/useRustPlusLink";
+import { EXT_STORE_URL, LINK_OTHER_EXTENSION_HINT, useRustPlusLink } from "../hooks/useRustPlusLink";
 
 // The link flow as one button plus the one line it may need under it, for the
 // places that are not User Settings: the setup checklist and the per-server
@@ -18,7 +18,7 @@ const LinkRustPlusButton: React.FC<LinkRustPlusButtonProps> = ({
   onLinked,
   className = "primary-btn accent",
 }) => {
-  const { linkState, linkError, extPresence, startLink, busy } = useRustPlusLink(onLinked);
+  const { linkState, linkError, extPresence, linkStuck, startLink, busy } = useRustPlusLink(onLinked);
 
   return (
     <div className="rp-link">
@@ -41,6 +41,7 @@ const LinkRustPlusButton: React.FC<LinkRustPlusButtonProps> = ({
           , then try again.
         </span>
       )}
+      {linkStuck && <span className="rp-link-note">{LINK_OTHER_EXTENSION_HINT}</span>}
       {linkState === "error" && linkError && <span className="rp-link-note error">{linkError}</span>}
       {linkState === "success" && <span className="rp-link-note">Linked.</span>}
     </div>

@@ -28,6 +28,15 @@ export const EXT_STORE_URL =
   (import.meta.env.VITE_EXT_STORE_URL as string | undefined) ||
   `https://chromewebstore.google.com/detail/rust+-link-rustplus-mono/${EXT_ID}`;
 
+// Shown once a link attempt stalls or ends with no token. Another bot's extension
+// on the same Facepunch login page competes for the same callback: shim.js stands
+// aside if window.ReactNativeWebView is already set, so the other one takes the
+// token, shows its own page in our popup, and the dashboard never hears a thing
+// (no POST /user/linkRustPlus at all). Nothing server-side can see that happen.
+// User-visible copy never names the other bot.
+export const LINK_OTHER_EXTENSION_HINT =
+  "Not linking? Turn off any other Rust+ extensions in your browser and keep Rust+ Link (rustplus-mono) on, then try again.";
+
 // Several surfaces can each start a link, and they all open the SAME named
 // popup ("rustplus-login"), so a second click reuses the first window. Only the
 // attempt that opened it most recently may consume the token, or one sign-in
@@ -39,6 +48,10 @@ export const useRustPlusLink = (onLinked?: () => void | Promise<void>) => {
   const [linkState, setLinkState] = useState<LinkState>("idle");
   const [linkError, setLinkError] = useState<string | null>(null);
   const [extPresence, setExtPresence] = useState<ExtPresence>("unknown");
+  // An attempt went quiet or ended with no token. Deliberately survives the popup
+  // closing and the next click: that retry is when the hint is being followed.
+  // Only a token arriving clears it, because that proves the handoff works.
+  const [linkStuck, setLinkStuck] = useState(false);
   const loginPopup = useRef<Window | null>(null);
   const attempt = useRef<symbol | null>(null);
   // Held in a ref so a caller passing an inline callback does not re-arm the
@@ -81,9 +94,12 @@ export const useRustPlusLink = (onLinked?: () => void | Promise<void>) => {
     async (authToken: string) => {
       setLinkState("registering");
       setLinkError(null);
+      setLinkStuck(false);
       const result = await linkRustPlus(authToken, token);
       if (result.ok) {
         setLinkState("success");
+        // Again here: closing the popup above can race the closed-poll below.
+        setLinkStuck(false);
         await onLinkedRef.current?.();
       } else {
         setLinkState("error");
@@ -128,11 +144,19 @@ export const useRustPlusLink = (onLinked?: () => void | Promise<void>) => {
     // Recording that (rather than only ever recording "seen") is what lets the panel
     // correct itself the moment someone uninstalls.
     const hintTimer = window.setTimeout(() => {
-      if (!answered) setExtPresence("absent");
+      if (!answered) {
+        setExtPresence("absent");
+        setLinkStuck(true);
+      }
     }, 6000);
-    // popup closed without logging in -> back to idle
+    // popup closed without a token -> back to idle. Our extension may well have said
+    // "ready" here: which of two extensions ends up holding the callback depends on
+    // the order they were injected in, so this is the other half of the clash.
     const closedPoll = window.setInterval(() => {
-      if (loginPopup.current?.closed) setLinkState("idle");
+      if (loginPopup.current?.closed) {
+        setLinkState("idle");
+        setLinkStuck(true);
+      }
     }, 1000);
     return () => {
       window.removeEventListener("message", onMessage);
@@ -161,6 +185,7 @@ export const useRustPlusLink = (onLinked?: () => void | Promise<void>) => {
     linkState,
     linkError,
     extPresence,
+    linkStuck,
     probeExtension,
     startLink,
     busy: linkState === "waiting" || linkState === "registering",
