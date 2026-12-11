@@ -313,6 +313,7 @@ class CameraStore {
 			fresh.index.wipe = wipe || fresh.index.wipe;
 			fresh.index.world = {
 				levelUrl: (world && world.levelUrl) || null,
+				mapImageUrl: (world && world.mapImageUrl) || null,
 				size: Number(world && world.size) || 0,
 				buildDate: Number(world && world.buildDate) || 0,
 				branch: (world && world.branch) || "",

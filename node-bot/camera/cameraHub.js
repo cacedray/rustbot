@@ -227,7 +227,7 @@ class CameraHub {
 		// live: the page shows "loading" until it has one.
 		this._sendIndex(viewer).then(() => {
 			const session = this.sessions.get(viewer.botId);
-			this.send(viewer, { t: "state", ...(session ? session.stateBody() : { status: "idle", controlFlags: 0, version: 0, viewers: [], log: [] }) });
+			this.send(viewer, { t: "state", ...(session ? bystanderState(session.stateBody()) : { status: "idle", controlFlags: 0, version: 0, viewers: [], log: [] }) });
 		});
 		return viewer;
 	}
@@ -271,7 +271,9 @@ class CameraHub {
 			case "disconnect": {
 				viewer.joined = false;
 				const session = this.sessions.get(botId);
-				if (session) session.leave(viewer);
+				if (session) session.leave(viewer, { pressed: true });
+				// Others may still be watching: this viewer's own page must stop saying LIVE.
+				if (session) this._sendRaw(viewer, JSON.stringify({ t: "state", ...bystanderState(session.stateBody()) }));
 				return;
 			}
 			case "input": {
@@ -327,6 +329,17 @@ class CameraHub {
 	_emit(botId, type, body, scope) {
 		if (type === "index") {
 			for (const v of this._viewersOf(botId)) this._sendIndex(v);
+			return;
+		}
+		if (type === "state" && scope === "all") {
+			// Someone on the page who has not joined the live session is not live:
+			// they get "idle" plus who is watching what, so the page can offer to join.
+			const session = this.sessions.get(botId);
+			const live = session ? session.viewers : new Set();
+			const joined = JSON.stringify({ t: "state", ...body });
+			const other = JSON.stringify({ t: "state", ...bystanderState(body) });
+			for (const v of this._viewersOf(botId)) this._sendRaw(v, live.has(v) ? joined : other);
+			if (body.status !== "subscribed" && body.status !== "connecting") this.timers.setTimeout(() => this._maybeDropSession(botId), 0);
 			return;
 		}
 		const frame = JSON.stringify(type === "state" ? { t: "state", ...body } : { t: type, ...wrap(body) });
@@ -480,6 +493,14 @@ function scanMessage(code) {
 	return "the camera is not live";
 }
 
+// What a viewer outside the live session is told about it: a session that is
+// live for others reads "idle" for them, with `watching` naming the camera and
+// the people on it. Errors and idle pass through unchanged.
+function bystanderState(body) {
+	if (body.status !== "subscribed" && body.status !== "connecting") return body;
+	return { status: "idle", controlFlags: 0, version: 0, viewers: [], log: body.log, watching: { cameraId: body.cameraId || null, viewers: body.viewers } };
+}
+
 // An HTTP answer on a raw upgrade socket, then hang up.
 function refuseUpgrade(socket, status, body) {
 	const text = JSON.stringify(body);
@@ -502,6 +523,7 @@ module.exports = {
 	CameraHub,
 	parseClientMessage,
 	refuseUpgrade,
+	bystanderState,
 	TICKET_TTL_MS,
 	MAX_FRAME_BYTES,
 	MAX_BUFFERED_BYTES,

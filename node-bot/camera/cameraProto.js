@@ -170,11 +170,12 @@ function cameraInput({ buttons = 0, x = 0, y = 0 }) {
 // ---------------- responses ----------------
 
 function decodeInfo(b) {
-	const info = { name: "", mapSize: 0, levelUrl: "", changeset: "", branch: "", buildDate: 0 };
+	const info = { name: "", mapSize: 0, levelUrl: "", mapImageUrl: "", changeset: "", branch: "", buildDate: 0 };
 	for (const e of fields(b)) {
 		if (e.f === 1 && e.wt === 2) info.name = e.b.toString("utf8");
 		else if (e.f === 5 && e.wt === 0) info.mapSize = Number(e.n);
 		else if (e.f === 17 && e.wt === 2) info.levelUrl = e.b.toString("utf8");
+		else if (e.f === 18 && e.wt === 2) info.mapImageUrl = e.b.toString("utf8"); // the same picture getMap returns, as a public file
 		else if (e.f === 19 && e.wt === 2) info.changeset = e.b.toString("utf8");
 		else if (e.f === 20 && e.wt === 2) info.branch = e.b.toString("utf8");
 		else if (e.f === 21 && e.wt === 0) info.buildDate = Number(e.n);

@@ -12,10 +12,40 @@ import { MapMeta, fetchMapImage, getMapMeta } from "../services/dashboardService
 
 const BACKOFF_MS = [3000, 6000, 12000, 30000, 60000];
 
-export const useServerMap = (botId: string, token: TOKEN, running: boolean) => {
+// A bot that is not running has no dashboard map to borrow. The game also
+// publishes the same picture as a file (AppInfo.mapImageUrl, which a live camera
+// session reads and the store remembers), so the overview uses that instead.
+// Only from Facepunch's file server: the URL comes out of stored data.
+const PUBLIC_MAP_HOST = "https://files.facepunch.com/";
+
+export const useServerMap = (botId: string, token: TOKEN, running: boolean, world?: { mapImageUrl?: string | null; size: number } | null) => {
   const [meta, setMeta] = useState<MapMeta | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const done = !!meta && !!imageUrl;
+  const publicUrl = world?.mapImageUrl && world.mapImageUrl.startsWith(PUBLIC_MAP_HOST) ? world.mapImageUrl : null;
+  const worldSize = world?.size ?? 0;
+
+  useEffect(() => {
+    if (running || done || !publicUrl || !worldSize) return;
+    let live = true;
+    (async () => {
+      try {
+        const blob = await (await fetch(publicUrl)).blob();
+        const bitmap = await createImageBitmap(blob);
+        const { width, height } = bitmap;
+        bitmap.close();
+        if (!live) return;
+        // The picture is the world at 2 m per pixel plus an ocean border on every side.
+        setMeta({ mapVersion: "public", mapSize: worldSize, imageWidth: width, imageHeight: height, oceanMargin: Math.max(0, (width - worldSize / 2) / 2), background: null, monuments: [] });
+        setImageUrl(URL.createObjectURL(blob));
+      } catch {
+        // no picture: the overview draws its squares on a blank ground
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [running, done, publicUrl, worldSize]);
 
   useEffect(() => {
     if (!running || !token || done) return;

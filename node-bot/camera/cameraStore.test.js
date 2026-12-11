@@ -76,7 +76,7 @@ test("views merge by key, ids are dropped, players never stored, the index track
 	assert.equal(c.ents.find((e) => e.prefab === 100).health, 0.5, "the re-seen copy replaced the old one");
 	const idx = await store.index("b1");
 	assert.equal(idx.wipe, "proceduralmap.4500.111.map");
-	assert.deepEqual(idx.world, { levelUrl: MAP_A, size: 4500, buildDate: 1, branch: "release" });
+	assert.deepEqual(idx.world, { levelUrl: MAP_A, mapImageUrl: null, size: 4500, buildDate: 1, branch: "release" });
 	assert.equal(idx.cells[c.id].n, 2);
 	assert.equal(idx.cells[c.id].seenAt, 1_001_000);
 	assert.equal(idx.cells[c.id].b, undefined, "byte counts stay inside the store");

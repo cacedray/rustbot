@@ -62,7 +62,7 @@ const CameraPage = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
   const bot = bots.find((b) => b.botId === botId);
-  const { meta, imageUrl } = useServerMap(botId, token, !!bot?.running);
+  const { meta, imageUrl } = useServerMap(botId, token, !!bot?.running, ui.index?.world);
 
   const session = ui.session;
   const status = session?.status ?? "idle";
@@ -193,7 +193,7 @@ const CameraPage = () => {
             <p className="cam-overview-note">
               Shaded squares hold stored data: brighter means seen more recently. Click the map to fly
               there.
-              {!imageUrl && " The map picture shows while the bot is running."}
+              {!imageUrl && " The map picture appears once the bot is running or a camera has been watched live."}
             </p>
           </section>
         </div>

@@ -176,6 +176,7 @@ test("happy path: dial with the account token, getInfo, subscribe v2, view fed t
 	assert.deepEqual(last(s.events, "info").body, { width: 320, height: 180, nearPlane: 0, farPlane: 250, controlFlags: 2, version: 2 });
 	assert.deepEqual(last(s.events, "world").body, {
 		levelUrl: MAP,
+		mapImageUrl: null,
 		size: 4500,
 		buildDate: 1796754260,
 		branch: "release",

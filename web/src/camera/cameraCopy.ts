@@ -90,6 +90,11 @@ export const stageStatus = (
     case "error":
       return { pill: "ERROR", tone: "err", hint: errorText(session.error) };
     default:
+      if (session.watching && session.watching.viewers.length) {
+        const who = session.watching.viewers.join(", ");
+        const what = session.watching.cameraId ? ` ${session.watching.cameraId}` : " a camera";
+        return { pill: "NOT CONNECTED", tone: "off", hint: `${who} ${session.watching.viewers.length > 1 ? "are" : "is"} watching${what} live. Press Connect with that ID to join.` };
+      }
       return {
         pill: "NOT CONNECTED",
         tone: "off",

@@ -172,7 +172,7 @@ export const useCamera = (
           case "world": {
             // A live session read the map. On a bot's very first use the index had
             // no world yet, and without one the overview has nothing to draw on.
-            const world = { levelUrl: msg.levelUrl, size: msg.size, buildDate: msg.buildDate, branch: msg.branch };
+            const world = { levelUrl: msg.levelUrl, mapImageUrl: msg.mapImageUrl, size: msg.size, buildDate: msg.buildDate, branch: msg.branch };
             setWorld(world);
             index = { wipe: msg.wipe ?? index?.wipe, world, cells: index?.cells ?? {}, cameras: index?.cameras ?? [] };
             pager.setIndex(index);

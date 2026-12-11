@@ -107,9 +107,9 @@ protocol error (close 1009). A client that falls 4 MB behind is dropped.
 |---|---|---|
 | `hello` | `{botId, user, canControl: true}` | once, first |
 | `index` | the store index (4.4) or `{world: null}` when nothing was ever seen | after hello, and after a forget |
-| `state` | `{status, error?, cameraId?, controlFlags, version, viewers: [names in the live session], scan?: {step, total}, log: [last 20 lines]}` | on every change, to everyone on the page |
+| `state` | `{status, error?, cameraId?, controlFlags, version, viewers: [names in the live session], scan?: {step, total}, log: [last 20 lines], watching?}` | on every change, to everyone on the page. Someone who has not joined a session that is live for others gets `status: "idle"` with `watching: {cameraId, viewers}` instead; a viewer always gets one right after `index` |
 | `info` | `{width, height, nearPlane, farPlane, controlFlags, version}` | after each subscribe |
-| `world` | `{levelUrl, size, buildDate, branch, wipe}` | when a live session has read it |
+| `world` | `{levelUrl, mapImageUrl, size, buildDate, branch, wipe}` | when a live session has read it |
 | `view` | `{fov, pos:[x,y,z], rot:[x,y,z] radians, hour, time, all, ents:[…], removed:[ids]}` | each camera view. `time` is the game's clock in seconds (movement between updates is timed with it), `hour` the hour of day, `all` true when `ents` is everything in view (the catch-up a joining viewer gets) |
 | `trees` | `{meta:{cellSize, gridSize, radius}, cells:[{index, version, prefabIds, trees(base64, 9 bytes each)}], dropped:[…]}` | as the game sends them |
 | `rays` | `{n, o, d(base64)}` | each ray packet, only if the viewer asked (`rays: true` in `connect`) |
@@ -143,7 +143,7 @@ Coordinates are the game's (x east, y up, z north).
 | `t` | Body | Effect |
 |---|---|---|
 | `connect` | `{cameraId, rays?: bool}` | start or join the live session on that camera. A session on another camera is switched. |
-| `disconnect` | | this viewer leaves the live session; it ends when the last one leaves |
+| `disconnect` | | this viewer leaves the live session. The last one pressing it ends the camera at once (that is how the owner frees it before logging in); a page that just went away gets a 15s grace |
 | `input` | `{b, x, y}` | buttons + mouse delta, forwarded as `cameraInput`. Ignored while not subscribed or scanning. Values are clamped to ±100; at most 25 a second, and a release (all zero) always goes through. |
 | `scan` | | sweep a turning camera once (never a drone) |
 | `cells` | `{ids:[…]}` (max 64 per frame) | read stored cells |
@@ -204,7 +204,7 @@ large for a document store.
   `prefab@x,y,z` rounded to 0.1 m (ids change between sessions; the same object
   seen again replaces itself).
 - **Never stored:** players (`player: true`). The page shows them live only.
-- **Index:** `{wipe, world:{levelUrl, size, buildDate, branch}, cells:{id:{n,
+- **Index:** `{wipe, world:{levelUrl, mapImageUrl, size, buildDate, branch}, cells:{id:{n,
   seenAt}}, cameras:[{id, pos:[x,y,z], kind:"turn"|"drone"|"fixed", lastUsed}],
   bytes}`.
 - **Wipe:** `wipe` = the map file name from `levelUrl`. A live session that reads
@@ -226,7 +226,10 @@ and found empty... (not solved: there is no "this cell is now empty" signal).
 - `web/src/camera/engine/` is plain JavaScript (ported from the working spike);
   the page talks to it through `createViewer(host)`.
 - The overview map (the same map image and transform as the dashboard) marks the
-  cells that hold data and the known cameras. Clicking a marked area puts the free
+  cells that hold data and the known cameras. While the bot is not running there
+  is no dashboard map to borrow, so the overview falls back to `mapImageUrl`
+  (`AppInfo` field 18): the same 3250 px picture for a 4500 map, measured
+  2026-12-11, so the ocean margin is `(imageWidth - size/2) / 2`. Clicking a marked area puts the free
   camera above it and loads the cells around it.
 - Cells are loaded within 250 m of the view and dropped beyond 400 m.
 

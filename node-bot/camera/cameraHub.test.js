@@ -214,3 +214,39 @@ test("a relay gate trip pauses every live session; changed deltas reach the page
 	assert.equal(h.stats().viewers, 0);
 	await h.shutdown();
 });
+
+test("someone on the page who has not joined is not live: idle + who is watching; Disconnect tells the leaver at once", async () => {
+	const { bystanderState } = require("./cameraHub.js");
+	const live = { status: "subscribed", cameraId: "cam1", controlFlags: 10, version: 2, viewers: ["a"], log: ["x"] };
+	assert.deepEqual(bystanderState(live), { status: "idle", controlFlags: 0, version: 0, viewers: [], log: ["x"], watching: { cameraId: "cam1", viewers: ["a"] } });
+	const failed = { status: "error", error: "player_online", controlFlags: 0, version: 0, viewers: [], log: [] };
+	assert.equal(bystanderState(failed), failed, "errors and idle pass through");
+
+	const { h, sessions } = hub({ now: Date.now });
+	const { server, port } = await serve(h);
+	let a, b;
+	try {
+		a = await open(port, h.issueTicket({ botId: "b1", user: "a", identity }).ticket);
+		b = await open(port, h.issueTicket({ botId: "b1", user: "b", identity }).ticket);
+		await until(() => a.frames.some((f) => f.t === "state") && b.frames.some((f) => f.t === "state"));
+		a.ws.send(JSON.stringify({ t: "connect", cameraId: "cam1" }));
+		await until(() => sessions.length === 1 && sessions[0].viewers.size === 1);
+		a.frames.length = 0;
+		b.frames.length = 0;
+		sessions[0].emit("state", live, "all");
+		await until(() => a.frames.length && b.frames.length);
+		assert.equal(a.frames[0].status, "subscribed");
+		assert.equal(b.frames[0].status, "idle");
+		assert.deepEqual(b.frames[0].watching, { cameraId: "cam1", viewers: ["a"] });
+		a.frames.length = 0;
+		sessions[0].stateBody = () => live;
+		a.ws.send(JSON.stringify({ t: "disconnect" }));
+		const told = await until(() => a.frames.find((f) => f.t === "state"));
+		assert.equal(told.status, "idle", "the leaver's page stops saying LIVE without waiting for the session");
+		assert.deepEqual(sessions[0].calls.at(-1), ["leave"]);
+	} finally {
+		for (const c of [a, b]) if (c && c.ws) c.ws.terminate();
+		h.shutdown();
+		server.close();
+	}
+});

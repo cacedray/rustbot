@@ -32,6 +32,8 @@ export type StoredEntity = Omit<CameraEntity, "id">;
 
 export interface CameraWorld {
   levelUrl: string;
+  /** The server map as a public picture on Facepunch's file server (the same one Rust+ getMap returns). */
+  mapImageUrl?: string | null;
   size: number;
   buildDate?: number | string | null;
   branch?: string | null;
@@ -72,6 +74,8 @@ export interface SessionState {
   viewers?: string[];
   scan?: { step: number; total: number } | null;
   log?: string[];
+  /** Set for someone on the page who has not joined: the camera others are watching live. */
+  watching?: { cameraId: string | null; viewers: string[] } | null;
 }
 
 export interface CameraInfo {

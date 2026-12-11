@@ -161,9 +161,20 @@ class CameraSession {
 		this.emitState();
 	}
 
-	/** A viewer pressed Disconnect or left the page. */
-	leave(viewer) {
+	/**
+	 * A viewer pressed Disconnect (`pressed`) or left the page. The last one
+	 * pressing Disconnect ends the camera at once: that button is how the owner
+	 * frees the camera before logging back into the game. A page that merely went
+	 * away (reload, lost socket) gets the 15s grace instead.
+	 */
+	leave(viewer, { pressed = false } = {}) {
 		if (!this.viewers.delete(viewer)) return;
+		if (this.viewers.size === 0 && pressed && (this.ws || this.retryTimer || this.budgetTimer)) {
+			this._clearTimer("idleTimer");
+			this._line("Disconnect pressed - closing the camera");
+			this.close();
+			return;
+		}
 		if (this.viewers.size === 0 && (this.ws || this.retryTimer || this.budgetTimer)) {
 			this._clearTimer("idleTimer");
 			this.idleTimer = this.timers.setTimeout(() => {
@@ -385,6 +396,7 @@ class CameraSession {
 			const info = r.info || {};
 			this.world = {
 				levelUrl: info.levelUrl || null,
+				mapImageUrl: info.mapImageUrl || null,
 				size: info.mapSize || 0,
 				buildDate: info.buildDate || 0,
 				branch: info.branch || "",
