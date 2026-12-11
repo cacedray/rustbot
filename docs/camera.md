@@ -251,6 +251,17 @@ and found empty... (not solved: there is no "this cell is now empty" signal).
   sea is not in it; it reaches a hair past each bank): `waterMesh.js` builds
   their surface per ground ring in the map worker. Until 2026-12-11 the layer
   was read and never drawn, so every river was a dry bed.
+- Layered surfaces: Facepunch's models carry their own glTF material
+  extensions. For `RUST_blend_layers` (monument ground, ice lakes, roofs) the
+  mesh's vertex colours are the WEIGHTS of several texture layers, not a
+  colour; drawn plainly they show as red, green and blue blotches.
+  `engine/layers.js` ports the blend, the snow `RUST_particle_layer` and the
+  vertex and mask modes of `RUST_terrain_layer` (fading a model into the
+  ground; `engine/ground.js` supplies the ground's colour and copies
+  `terrain.js`'s palette and tiling, so the two must change together) from
+  Facepunch's own viewer. Not ported: terrain layer `auto` mode, `RUST_cliff`,
+  detail, biome and pattern layers, `RUST_premultiplied` (clear glass panes
+  draw dark).
 - A browser drawing without the graphics card (software WebGL) gets a warning
   above the picture with where to switch hardware acceleration on.
 

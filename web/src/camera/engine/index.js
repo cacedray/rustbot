@@ -9,6 +9,8 @@
 //   viewer.dispose();
 import { createScene } from "./scene.js";
 import { createAssets, freeObject } from "./assets.js";
+import { createLayers } from "./layers.js";
+import { createGround } from "./ground.js";
 import { createPrefabs } from "./prefabs.js";
 import { createBatches } from "./batches.js";
 import { createPlayers, indexRig } from "./players.js";
@@ -51,6 +53,8 @@ export function createViewer(opts = {}) {
 	const gfx = ctx.gfx = createScene(ctx);
 	Object.assign(ctx, { renderer: gfx.renderer, scene: gfx.scene, camera: gfx.camera, Q: gfx.Q, SOFTWARE: gfx.SOFTWARE, gpuName: gfx.gpuName });
 	ctx.assets = createAssets(ctx);
+	ctx.layers = createLayers(ctx);
+	ctx.ground = createGround(ctx);
 	ctx.prefabTools = createPrefabs(ctx);
 	ctx.batches = createBatches(ctx);
 	ctx.players = createPlayers(ctx);
@@ -117,7 +121,7 @@ export function createViewer(opts = {}) {
 		if (ctx.disposed || !w) return;
 		ctx.buildDate = w.buildDate || 0;
 		ctx.world = { size: w.size || (ctx.world && ctx.world.size) || 0, buildDate: ctx.buildDate, branch: w.branch || null, levelUrl: w.levelUrl };
-		if (w.levelUrl && ctx.worldClient.load(w.levelUrl)) { ctx.mapLoad = { state: "downloading", loaded: 0, total: 0 }; ctx.terrain.reset(); }
+		if (w.levelUrl && ctx.worldClient.load(w.levelUrl)) { ctx.mapLoad = { state: "downloading", loaded: 0, total: 0 }; ctx.terrain.reset(); ctx.ground.refresh(); }
 	}
 	function applyInfo(info) {
 		if (ctx.disposed || !info) return;
@@ -152,7 +156,7 @@ export function createViewer(opts = {}) {
 		ctx.batches.dispose();
 		const seen = new Set();
 		freeObject(scene, seen);
-		for (const part of [entities, ctx.terrain, ctx.water, ctx.range, rays, ctx.assets]) part.dispose();
+		for (const part of [entities, ctx.terrain, ctx.ground, ctx.water, ctx.range, rays, ctx.assets]) part.dispose();
 		scene.clear();
 		gfx.dispose();
 	}
@@ -163,7 +167,7 @@ export function createViewer(opts = {}) {
 		flight: () => ({ controlFlags: ctx.controlFlags, status: ctx.status, flightSpeed: pose.flightSpeed(), groundY: hud.groundY(), freeCam: ctx.freeCam, locked: controls.locked() }),
 		indexRig, loadGlb: ctx.assets.loadGlb, clock: pose.clock, wake: ctx.wake, manifestRef: ctx.assets.manifestRef,
 		renderer, scene, camera, items: entities.items, mapItems: entities.mapItems, stats, prefabs: ctx.assets.prefabs, Q, gpuName: ctx.gpuName, invalidate: ctx.invalidate,
-		mapLoad: () => ctx.mapLoad, stillWater: false, batches: ctx.batches.counts,
+		mapLoad: () => ctx.mapLoad, stillWater: false, batches: ctx.batches.counts, layers: ctx.layers.counts,
 	};
 
 	raf = requestAnimationFrame(frame);

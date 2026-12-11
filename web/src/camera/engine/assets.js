@@ -102,6 +102,7 @@ export function createAssets(ctx) {
 		stats.glbPending++;
 		job.promise = new Promise((start) => { waiting.push({ job, start }); pump(); })
 			.then(() => (ctx.disposed ? Promise.reject(new Error("viewer disposed")) : loader.loadAsync(url(rel))))
+			.then((g) => (ctx.disposed ? g : ctx.layers.apply(g).then(() => g))) // the materials the game mixes from several textures (layers.js)
 			.then((g) => {
 				if (ctx.disposed) { freeObject(g.scene); return null; } // arrived after the viewer was closed
 				stats.glbOk++; prepare(g.scene); g.scene.updateMatrixWorld(true); sources.push(g.scene); return g.scene;

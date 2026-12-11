@@ -23,7 +23,7 @@ export function createBatches(ctx) {
 		const lay = Object.keys(g.attributes).sort().map((k) => { const a = g.attributes[k]; return `${k}:${a.itemSize}${a.normalized ? "n" : ""}${(a.isInterleavedBufferAttribute ? a.data.array : a.array).constructor.name}`; }).join(",");
 		return [m.type, tex, m.color ? m.color.getHex() : "", m.emissive ? m.emissive.getHex() : "", m.emissiveIntensity, m.roughness, m.metalness, m.opacity, m.transparent, m.alphaTest, m.alphaToCoverage,
 			m.side, m.colorWrite, m.depthWrite, m.depthTest, m.blending, m.vertexColors, m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits, m.flatShading, m.envMapIntensity,
-			m.normalScale ? m.normalScale.x + "/" + m.normalScale.y : "", m.aoMapIntensity, m.fog, m.toneMapped, lay, g.index ? "i" : "", o.castShadow, o.receiveShadow].join("|");
+			m.normalScale ? m.normalScale.x + "/" + m.normalScale.y : "", m.aoMapIntensity, m.fog, m.toneMapped, lay, g.index ? "i" : "", o.castShadow, o.receiveShadow, ctx.layers.keyOf(m)].join("|");
 	}
 	// What a model is made of, worked out once per model. Anything with a skeleton, morphs or several materials on
 	// one mesh is left to the old way (a clone).
@@ -47,7 +47,8 @@ export function createBatches(ctx) {
 		const v = Math.max(4096, part.geometry.attributes.position.count * 2), n = Math.max(2048, (part.geometry.index ? part.geometry.index.count : 0) * 2);
 		// A material of its own (sharing the textures): three keeps one compiled program per material and object kind,
 		// so a material shared with a clone, a tree or another batch would be switched back and forth every frame.
-		const bm = new THREE.BatchedMesh(64, v, n, part.material.clone());
+		// (layers.clone: a plain clone() would drop a layered material's shader and uniforms)
+		const bm = new THREE.BatchedMesh(64, v, n, ctx.layers.clone(part.material));
 		bm.castShadow = part.castShadow; bm.receiveShadow = part.receiveShadow; ctx.gfx.ownDepth(bm); // its own shadow-pass material (see scene.js)
 		// three 0.170 asks for bm.colorTexture where BatchedMesh keeps _colorsTexture; while it is undefined, every draw
 		// of every batch looks like a program change and costs a full program lookup (getParameters), main and shadow
