@@ -26,7 +26,7 @@
   position: relative;
   aspect-ratio: 16 / 9;
   /* never taller than the window, so the controls under it stay in view */
-  max-height: calc(100vh - 230px);
+  max-height: calc(100vh - 275px);
   width: 100%;
   background: #000;
   overflow: hidden;
@@ -65,6 +65,7 @@
 
 .cam-pill.live { color: var(--ok); border-color: var(--border-ok); }
 .cam-pill.live .status-pill-dot { animation: blink 2.4s infinite; }
+.cam-pill.free { color: var(--text-primary); }
 .cam-pill.wait { color: var(--warn); border-color: var(--border-warn); }
 .cam-pill.err { color: var(--danger-bright); border-color: var(--border-danger); }
 
@@ -120,25 +121,22 @@
 
 .cam-empty p { margin: 0; max-width: 560px; }
 
-/* What is being flown and its keys, bottom-left. */
+/* What is being flown and its keys: a bar under the picture, not on it. */
 .cam-hud {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  max-width: min(560px, calc(100% - 24px));
-  box-sizing: border-box;
-  padding: 8px 12px;
-  background: rgba(18, 17, 16, 0.85);
-  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 18px;
+  min-height: 22px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
   font-size: var(--fs-sm);
   line-height: 1.7;
   color: var(--text-secondary);
-  z-index: 3;
-  pointer-events: none;
 }
 
 .cam-hud-stat { color: var(--text-primary); font-weight: 600; }
-.cam-hud.warn { border-color: var(--accent); background: rgba(60, 24, 18, 0.92); }
+.cam-hud.warn { background: rgba(60, 24, 18, 0.92); box-shadow: inset 3px 0 0 var(--accent); }
 
 .cam-hud kbd {
   display: inline-block;
@@ -214,6 +212,21 @@
   font-size: var(--fs-sm);
   color: var(--warn);
 }
+
+/* The browser draws without the graphics card: said first, above the picture,
+   because nothing else on the page will feel right until it is fixed. */
+.cam-warn {
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-warn);
+  background: rgba(205, 140, 50, 0.1);
+  box-shadow: inset 3px 0 0 var(--warn);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.cam-warn strong { color: var(--warn); font-weight: 600; }
 
 .cam-note.err { color: var(--text-danger); }
 

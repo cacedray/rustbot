@@ -37,7 +37,7 @@ const ERRORS: Record<string, string> = {
 export const errorText = (code: string | null | undefined): string =>
   (code && ERRORS[code]) || `Could not connect (${code || "unknown error"}).`;
 
-export type PillTone = "live" | "wait" | "off" | "err";
+export type PillTone = "live" | "wait" | "off" | "free" | "err";
 
 export interface StageStatus {
   pill: string;
@@ -53,6 +53,8 @@ export const stageStatus = (
   session: SessionState | null,
   hasStored: boolean,
   engineError: string | null,
+  /** The view is flown by hand: it is not what the camera sees right now. */
+  freeCam = false,
 ): StageStatus => {
   if (engineError) {
     return {
@@ -82,9 +84,11 @@ export const stageStatus = (
   }
   switch (session.status) {
     case "subscribed":
-      return { pill: "LIVE", tone: "live", hint: null };
     case "simulated":
-      return { pill: "PRACTICE", tone: "live", hint: null };
+      // LIVE would claim the picture is the camera's own view. In free cam it
+      // is whatever has been seen so far, looked at from wherever you fly.
+      if (freeCam) return { pill: "FREE CAM · CAMERA CONNECTED", tone: "free", hint: null };
+      return { pill: session.status === "simulated" ? "PRACTICE" : "LIVE", tone: "live", hint: null };
     case "connecting":
       return { pill: "CONNECTING", tone: "wait", hint: "Connecting to the camera." };
     case "error":
@@ -95,6 +99,8 @@ export const stageStatus = (
         const what = session.watching.cameraId ? ` ${session.watching.cameraId}` : " a camera";
         return { pill: "NOT CONNECTED", tone: "off", hint: `${who} ${session.watching.viewers.length > 1 ? "are" : "is"} watching${what} live. Press Connect with that ID to join.` };
       }
+      // Flying through what was seen before needs no sentence over the picture.
+      if (freeCam && hasStored) return { pill: "FREE CAM · STORED VIEW", tone: "free", hint: null };
       return {
         pill: "NOT CONNECTED",
         tone: "off",

@@ -27,7 +27,7 @@ interface AppHeaderProps {
     identName?: string;
     /** Mono subline under it — counts, address, wipe/seed, the pop meter. */
     identSub?: React.ReactNode;
-    /** One link that belongs to the thing named here, centred between the name and the status
+    /** One link that belongs to the thing named here, right beside the name
      *  (a server's Camera view). The only page control inside the bar. */
     identAction?: React.ReactNode;
     /** Small uppercase tag next to the wordmark (e.g. "Admin"). */

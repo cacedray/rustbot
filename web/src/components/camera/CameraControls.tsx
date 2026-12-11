@@ -25,6 +25,7 @@ interface CameraControlsProps {
   freeCam: boolean;
   speed: number;
   canForget: boolean;
+  forgetRadius: number;
   onConnect: () => void;
   onDisconnect: () => void;
   onScan: () => void;
@@ -112,9 +113,9 @@ const CameraControls: React.FC<CameraControlsProps> = (p) => {
           className="ghost-btn danger"
           disabled={!p.canForget}
           onClick={p.onForget}
-          title="Delete what is stored within 150 m of the view"
+          title={`Delete what is stored within ${p.forgetRadius} m of the view. The rest of the map stays.`}
         >
-          Forget this area
+          Forget within {p.forgetRadius} m
         </button>
       </div>
     </div>

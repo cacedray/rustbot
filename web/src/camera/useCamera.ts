@@ -186,7 +186,7 @@ export const useCamera = (
             break;
           }
           case "view": {
-            if (msg.ents?.length) pager.noteLive(msg.ents);
+            pager.noteView(msg);
             viewer.applyView(msg);
             if (free) break;
             // rot[1] is the yaw: 0 faces north (+z), positive turns east.
@@ -251,7 +251,8 @@ export const useCamera = (
   }, []);
   const setSpeed = useCallback((mps: number) => viewerRef.current?.setSpeed(mps), []);
   const forget = useCallback((ids: number[]) => {
-    if (ids.length) socketRef.current?.send({ t: "forget", ids });
+    // The server takes at most 64 cell ids in one message.
+    for (let i = 0; i < ids.length; i += 64) socketRef.current?.send({ t: "forget", ids: ids.slice(i, i + 64) });
   }, []);
 
   return [ui, { connect, disconnect, scan, setFreeCam, flyTo, setSpeed, forget }];

@@ -3,7 +3,7 @@ import type { CameraHud } from "../../camera/cameraTypes";
 import type { StageStatus } from "../../camera/cameraCopy";
 
 // The 3D picture: the engine's two canvases (scene + text labels) and the
-// readouts laid over them. Everything here is display; the engine owns the
+// few readouts laid over them (status pill, viewers, messages). Everything here is display; the engine owns the
 // canvases' pixels and the pointer lock, the page owns what the overlays say.
 
 interface CameraStageProps {
@@ -43,15 +43,25 @@ const CameraStage: React.FC<CameraStageProps> = ({ canvasRef, labelsRef, status,
     ) : (
       status.hint && <div className={`cam-hint${status.tone === "err" ? " err" : ""}`}>{status.hint}</div>
     )}
-    {hud?.mode && (
-      <div className={`cam-hud${hud.warn ? " warn" : ""}`}>
-        <div className="cam-hud-stat">{hud.stat}</div>
+    {hud?.mode && hud.mode !== "free" && hud.pointerLocked && <div className="cam-aim" />}
+  </div>
+);
+
+// What is being flown, its numbers and its keys. A bar UNDER the picture: the
+// picture itself stays free of instructions (owner, 2026-12-11). It keeps its
+// height while nothing is flown, so the controls below do not jump.
+export const CameraHudBar: React.FC<{ hud: CameraHud | null }> = ({ hud }) => (
+  <div className={`cam-hud${hud?.mode && hud.warn ? " warn" : ""}`}>
+    {hud?.mode ? (
+      <>
+        <span className="cam-hud-stat">{hud.stat}</span>
         {/* keysHtml is the engine's own markup (<kbd> key caps built from
             constant strings in engine code), never anything from the wire. */}
-        <div className="cam-hud-keys" dangerouslySetInnerHTML={{ __html: hud.keysHtml }} />
-      </div>
+        <span className="cam-hud-keys" dangerouslySetInnerHTML={{ __html: hud.keysHtml }} />
+      </>
+    ) : (
+      <span className="cam-hud-keys">Connect a camera or switch on Free cam to move the view.</span>
     )}
-    {hud?.mode && hud.mode !== "free" && hud.pointerLocked && <div className="cam-aim" />}
   </div>
 );
 

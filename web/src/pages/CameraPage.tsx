@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useParams } from "react-router-dom";
 import AppHeader from "../components/AppHeader";
 import AppFooter from "../components/AppFooter";
 import ConfirmDialog from "../components/ConfirmDialog";
-import CameraStage from "../components/camera/CameraStage";
+import CameraStage, { CameraHudBar } from "../components/camera/CameraStage";
 import CameraControls, { SPEED_MAX, SPEED_MIN } from "../components/camera/CameraControls";
 import CameraOverview from "../components/camera/CameraOverview";
 import { useAuth } from "../context/AuthContext";
@@ -20,7 +20,10 @@ import "../camera/camera.css";
 // who can open the bot's dashboard has full control here (owner decision
 // 2026-12-11); the backend's ticket endpoint is what enforces that.
 
-const FORGET_RADIUS_M = 150;
+// Forget always means "everything stored within this far of the view", never
+// the whole map: one camera's surroundings can be thrown away and scanned
+// again while the rest stays (owner, 2026-12-11).
+const FORGET_RADIUS_M = 400;
 const RECENT_IDS_MAX = 8;
 const DEFAULT_SPEED = 40;
 
@@ -69,7 +72,7 @@ const CameraPage = () => {
   const live =
     ui.link === "open" && (status === "subscribed" || status === "simulated" || status === "connecting");
   const cellCount = Object.keys(ui.index?.cells ?? {}).length;
-  const stage = stageStatus(ui.link, session, cellCount > 0, ui.engineError);
+  const stage = stageStatus(ui.link, session, cellCount > 0, ui.engineError, ui.hud?.mode === "free");
   const empty =
     ui.link === "open" && !!ui.index && !ui.index.world && status !== "subscribed" && status !== "simulated";
 
@@ -131,6 +134,15 @@ const CameraPage = () => {
               <span className="panel-title">Camera</span>
               <span className="panel-meta">{stageMeta}</span>
             </div>
+            {ui.health.software && (
+              <p className="cam-warn">
+                <strong>Hardware acceleration is off in this browser.</strong> The 3D view is being
+                drawn without the graphics card, so it will be slow and choppy. In Chrome or Edge:
+                open Settings, then System, switch on "Use graphics acceleration when available" and
+                restart the browser. In Firefox: Settings, General, Performance, "Use hardware
+                acceleration when available".
+              </p>
+            )}
             <CameraStage
               canvasRef={canvasRef}
               labelsRef={labelsRef}
@@ -139,6 +151,7 @@ const CameraPage = () => {
               viewers={session?.viewers ?? []}
               empty={empty}
             />
+            <CameraHudBar hud={ui.hud} />
             <CameraControls
               cameraId={cameraId}
               onCameraId={setCameraId}
@@ -155,6 +168,7 @@ const CameraPage = () => {
               freeCam={ui.hud?.mode === "free"}
               speed={speed}
               canForget={ui.link === "open" && forgetIds.length > 0}
+              forgetRadius={FORGET_RADIUS_M}
               onConnect={connect}
               onDisconnect={act.disconnect}
               onScan={act.scan}
@@ -162,13 +176,6 @@ const CameraPage = () => {
               onSpeed={setSpeed}
               onForget={() => setConfirmForget(true)}
             />
-            {ui.health.software && (
-              <p className="cam-note">
-                This browser draws the 3D view without the graphics card, which is slow. In Chrome:
-                Settings, System, turn on "Use graphics acceleration when available", then restart the
-                browser.
-              </p>
-            )}
             {ui.refused && <p className="cam-note err">The bot refused that: {ui.refused}</p>}
           </section>
 
@@ -200,10 +207,10 @@ const CameraPage = () => {
       </main>
       {confirmForget && (
         <ConfirmDialog
-          title="Forget this area?"
-          detail={`Everything stored within ${FORGET_RADIUS_M} m of the view is deleted (${forgetIds.length} ${
+          title={`Forget everything within ${FORGET_RADIUS_M} m?`}
+          detail={`Everything stored within ${FORGET_RADIUS_M} m of where the view is now is deleted (${forgetIds.length} ${
             forgetIds.length === 1 ? "square" : "squares"
-          }). Looking at it again stores it again.`}
+          }). The rest of the map stays. Looking at the area again stores it again.`}
           confirmLabel="Forget"
           onCancel={() => setConfirmForget(false)}
           onConfirm={() => {

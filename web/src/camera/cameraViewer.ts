@@ -96,6 +96,8 @@ export const createCameraViewer = (host: CameraViewerHost): CameraViewer => {
       host.onHealth(health);
     },
   });
+  // The test harness reads the engine's own counts through this; dev server only.
+  if (import.meta.env.DEV) (window as unknown as { __cameraDebug?: unknown }).__cameraDebug = (v as { debug?: unknown }).debug;
   return {
     setWorld: (world) => v.setWorld(world),
     applyInfo: (info) => v.applyInfo(info),

@@ -221,8 +221,8 @@ and found empty... (not solved: there is no "this cell is now empty" signal).
 ## 5. web
 
 - Route `/servers/:botId/camera`, protected like the dashboard, lazy-loaded so
-  three.js is not in the main bundle. A "Camera" button on the server dashboard
-  leads to it.
+  three.js is not in the main bundle. A "Camera" link in the top bar of the server
+  dashboard, beside the server name, leads to it.
 - `web/src/camera/engine/` is plain JavaScript (ported from the working spike);
   the page talks to it through `createViewer(host)`.
 - The overview map (the same map image and transform as the dashboard) marks the
@@ -232,6 +232,22 @@ and found empty... (not solved: there is no "this cell is now empty" signal).
   2026-12-11, so the ocean margin is `(imageWidth - size/2) / 2`. Clicking a marked area puts the free
   camera above it and loads the cells around it.
 - Cells are loaded within 250 m of the view and dropped beyond 400 m.
+- **Nothing the camera has seen leaves the picture because it looked away.** The
+  game takes an object off its list about 2.5 s after it leaves sight, and the
+  engine drops what the game drops. `cellPager.ts` therefore puts every such
+  object straight back as a kept copy (drawn like a stored one, owned by its
+  100 m cell), and does the same for everything still listed when a session
+  ends. A copy is removed while the camera lists the object again, matched by
+  the store's own key, and a stored cell arriving later skips what is live or
+  kept. Before 2026-12-11 the page relied on the stored cell alone and then
+  refused it as "already seen live": a turned camera forgot what was behind it.
+- "Forget" deletes the stored cells within a fixed 400 m of the view, never the
+  whole map (the wire still accepts `all`, no button sends it).
+- The picture carries only the status pill, who is watching, and messages. The
+  key help and the flight numbers are a bar under it. In free cam the pill says
+  FREE CAM, not LIVE: the view is then not what the camera sees.
+- A browser drawing without the graphics card (software WebGL) gets a warning
+  above the picture with where to switch hardware acceleration on.
 
 ### CSP
 

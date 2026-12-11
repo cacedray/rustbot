@@ -291,13 +291,20 @@
   min-width: 0;
 }
 
-/* Centred in the room between the name and the status caption. */
+/* Right beside the name, split from it by the bar's slim divider, and on the
+   same line as everything else in the bar (centred on its height). */
 .hdr-ident-action {
   display: flex;
   align-items: center;
-  justify-content: center;
-  flex: 1 1 auto;
-  min-width: 0;
+  gap: 14px;
+  flex: none;
+}
+
+.hdr-ident-action::before {
+  content: "";
+  width: 1px;
+  height: 26px;
+  background: var(--border);
 }
 
 /* The Camera link: bare text like the nav, but a size up and bold, with the
@@ -2608,8 +2615,8 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
     gap: 10px;
   }
   .hdr-nav { gap: 12px; }
-  /* No room to centre anything on a phone: the link follows the name. */
-  .hdr-ident-action { flex: none; }
+  /* The server name needs the room more than the divider does. */
+  .hdr-ident-action::before { display: none; }
   .hdr-ident { gap: 12px; }
   .page-main { padding: 12px 14px 20px; }
   /* Rails can't afford side columns on a phone: both share one row above the
