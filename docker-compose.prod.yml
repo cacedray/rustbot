@@ -297,7 +297,7 @@ services:
       start_period: 10s
     environment:
       BACKEND_HOST: rustplusbackend
-      # /camws (the camera page's websocket) goes straight to node-bot.
+      # /camws (the camera page's websocket) goes straight to node-bot, port 2267.
       BOT_HOST: rustplusapp
     volumes:
       - web_logs:/var/log/rustweb

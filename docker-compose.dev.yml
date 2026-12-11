@@ -337,7 +337,7 @@ services:
     environment:
       # nginx.conf.template renders /api and /ws proxies against this host.
       BACKEND_HOST: dev-rustplusbackend
-      # /camws (the camera page's websocket) goes straight to node-bot.
+      # /camws (the camera page's websocket) goes straight to node-bot, port 2267.
       BOT_HOST: dev-rustplusapp
     volumes:
       # nginx mirrors access/error logs here for the admin console viewer;

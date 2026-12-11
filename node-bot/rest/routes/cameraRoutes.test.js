@@ -1,6 +1,7 @@
-// POST /camera/ticket, GET /camera/stats, and RestHandler's upgrade handling:
-// /camera/stream goes to the hub, every other upgrade is refused as before
-// (401 without the control key, 404 with it). Loopback only.
+// POST /camera/ticket and GET /camera/stats on the REST server, and the camera
+// stream's own server: /camera/stream goes to the hub, everything else is 404.
+// The REST server must keep NO upgrade listener (see cameraStreamServer.js):
+// the last test pins what an "Upgrade: h2c" request does to it. Loopback only.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -8,7 +9,7 @@ const http = require("http");
 const express = require("express");
 const WebSocket = require("ws");
 const addCameraRoute = require("./camera.js");
-const RestHandler = require("../RestHandler.js");
+const { startCameraStream, cameraStreamPort } = require("../../camera/cameraStreamServer.js");
 const { parseTicketBody } = addCameraRoute;
 
 const KEY = "k".repeat(32);
@@ -18,9 +19,6 @@ function serve(botManager) {
 	app.use(express.json());
 	app.use("/camera", addCameraRoute(botManager));
 	const server = http.createServer(app);
-	// RestHandler's upgrade handler, on a stand-in `this`.
-	const self = { botManager, controlKey: KEY };
-	server.on("upgrade", (req, socket, head) => RestHandler.prototype.handleUpgrade.call(self, req, socket, head));
 	return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, port: server.address().port })));
 }
 
@@ -44,7 +42,7 @@ test("parseTicketBody: botId and user required; serverId and authToken may be nu
 	);
 });
 
-test("routes and upgrades", async () => {
+test("routes, and the stream server's upgrades", async () => {
 	const issued = [];
 	const upgrades = [];
 	const botManager = {
@@ -77,13 +75,42 @@ test("routes and upgrades", async () => {
 		res = await fetch(`http://127.0.0.1:${port}/camera/stats`);
 		assert.equal((await res.json()).tickets, 1);
 
-		assert.equal(await upgrade(port, "/camera/stream?ticket=x"), 401);
-		assert.deepEqual(upgrades, ["/camera/stream?ticket=x"], "the camera path reaches the hub");
-		assert.equal(await upgrade(port, "/bots/status"), 401, "no key: refused as before");
-		assert.equal(await upgrade(port, "/stats", { "x-bot-key": KEY }), 404, "with the key: still no upgrade");
-		assert.equal(await upgrade(port, "/camera/streamX"), 401);
-		assert.equal(upgrades.length, 1);
+		// The backend's HTTP client offers "Upgrade: h2c" on plain requests. With no
+		// upgrade listener on the REST server that is an ordinary request; with one
+		// (the first camera build) it never reached express and answered 404.
+		res = await new Promise((resolve, reject) => {
+			const req = http.request(
+				{ host: "127.0.0.1", port, path: "/camera/stats", headers: { Connection: "Upgrade, HTTP2-Settings", Upgrade: "h2c", "HTTP2-Settings": "AAEAAEAAAAIAAAABAAMAAABkAAQBAAAAAAUAAEAA" } },
+				(r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => resolve({ status: r.statusCode, body: b })); },
+			);
+			req.on("upgrade", (r) => resolve({ status: r.statusCode, body: "" }));
+			req.on("error", reject);
+			req.end();
+		});
+		assert.equal(res.status, 200, "an h2c offer is still a plain REST call");
+		assert.equal(JSON.parse(res.body).tickets, 1);
+
+		const stream = startCameraStream(botManager.camera, { port: 0, host: "127.0.0.1" });
+		await new Promise((resolve) => stream.on("listening", resolve));
+		const sport = stream.address().port;
+		try {
+			assert.equal(await upgrade(sport, "/camera/stream?ticket=x"), 401);
+			assert.deepEqual(upgrades, ["/camera/stream?ticket=x"], "the camera path reaches the hub");
+			assert.equal(await upgrade(sport, "/bots/status"), 404);
+			assert.equal(await upgrade(sport, "/stats", { "x-bot-key": KEY }), 404, "the control key opens nothing here");
+			assert.equal(await upgrade(sport, "/camera/streamX"), 404);
+			assert.equal(upgrades.length, 1);
+			assert.equal((await fetch(`http://127.0.0.1:${sport}/camera/stats`)).status, 404, "no REST on the stream port");
+		} finally {
+			stream.close();
+		}
 	} finally {
 		server.close();
 	}
+});
+
+test("cameraStreamPort: CAMERA_STREAM_PORT, else 2267", () => {
+	assert.equal(cameraStreamPort({}), 2267);
+	assert.equal(cameraStreamPort({ CAMERA_STREAM_PORT: "3000" }), 3000);
+	assert.equal(cameraStreamPort({ CAMERA_STREAM_PORT: "junk" }), 2267);
 });

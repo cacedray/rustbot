@@ -43,7 +43,7 @@ ticket.
 ```
 browser --POST /api/bots/camera/ticket?botId--> backend --POST /camera/ticket (X-Bot-Key)--> node-bot
 browser <------------------------ {ticket} ---------------------------------------------------
-browser ==== wss /camws?ticket=... (nginx -> node-bot:2266/camera/stream) ====> node-bot
+browser ==== wss /camws?ticket=... (nginx -> node-bot:2267/camera/stream) ====> node-bot
 ```
 
 ## 2. Access
@@ -92,8 +92,12 @@ keeps the identity server-side; the browser never sees a token.
 
 ### 4.2 Websocket `GET /camera/stream?ticket=`
 
-Upgrade handled on the REST HTTP server, path exactly `/camera/stream`; any other
-upgrade is refused. Bad, used or expired ticket: HTTP 401, no upgrade. Text frames,
+Its own port (`CAMERA_STREAM_PORT`, default 2267), path exactly `/camera/stream`;
+anything else on that port is 404. It is NOT on the REST port: an `upgrade`
+listener there receives every request that carries an `Upgrade` header, and the
+backend's HTTP client offers `Upgrade: h2c` on plain calls, so the first build
+answered 404 to every backend request (found on dev 2026-12-11, pinned by
+`cameraRoutes.test.js`). Bad, used or expired ticket: HTTP 401, no upgrade. Text frames,
 JSON, one object per frame, discriminated by `t`. Incoming frames over 16 KB are a
 protocol error (close 1009). A client that falls 4 MB behind is dropped.
 
@@ -236,7 +240,7 @@ The page needs three additions to the site's policy (`web/nginx.conf.template`):
 - `worker-src 'self' blob:` (three's texture transcoder starts its worker from a
   blob)
 
-nginx gains `location = /camws` → `http://${BOT_HOST}:2266/camera/stream`
+nginx gains `location = /camws` → `http://${BOT_HOST}:2267/camera/stream`
 (websocket upgrade, 1h timeouts), and the web container gets `BOT_HOST`.
 
 ## 6. Environment
@@ -245,6 +249,7 @@ nginx gains `location = /camws` → `http://${BOT_HOST}:2266/camera/stream`
 |---|---|---|---|
 | `CAMERA_DATA_DIR` | node-bot | unset | store directory; unset = memory only |
 | `CAMERA_MAX_MB_PER_BOT` | node-bot | 64 | store cap per bot |
+| `CAMERA_STREAM_PORT` | node-bot | 2267 | the websocket's own port (nginx's `/camws` points at it) |
 | `RELAY_MAX_CAMERA_SOCKETS_PER_ACCOUNT` | node-bot | 1 | camera sockets beside the bot cap (junk or 0 reads as 1) |
 | `BOT_HOST` | web (nginx) | — | node-bot's container name, for `/camws` |
 

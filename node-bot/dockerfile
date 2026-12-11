@@ -17,6 +17,8 @@ COPY . .
 # 2266 = control REST API, 7090 = status websocket (compose-internal only)
 EXPOSE 2266
 EXPOSE 7090
+# the camera page's websocket (docs/camera.md), reached by nginx only
+EXPOSE 2267
 
 # patch-proto must run before the app (see package.json "start"), then exec so
 # node becomes PID 1 and docker stop's SIGTERM reaches the graceful shutdown
