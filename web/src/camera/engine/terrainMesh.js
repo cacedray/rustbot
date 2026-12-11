@@ -4,6 +4,8 @@
 // p: one patch of the map (World.patch). cutHoles: quads touching a hole in the map's alpha layer (cave mouths and
 // such) are left out. hole = [x0, x1, z0, z1] in world metres: quads fully inside are left out (a finer ring covers
 // them). Positions are in three.js coordinates (z is the negated Rust z).
+import { buildWater } from "./waterMesh.js";
+
 export function buildRing(p, cutHoles, hole) {
 	const head = p.header, x0 = head[0], z0 = head[1], step = head[2], n = head[3];
 	const heights = p.heights, splat = p.splat, holes = p.holes;
@@ -26,5 +28,6 @@ export function buildRing(p, cutHoles, hole) {
 		if (hole) { const qx = x0 + i * step, qz = z0 + j * step; if (qx >= hole[0] && qx + step <= hole[1] && qz >= hole[2] && qz + step <= hole[3]) continue; }
 		idx[k++] = a; idx[k++] = b; idx[k++] = c; idx[k++] = b; idx[k++] = d; idx[k++] = c;
 	}
-	return { pos, normal, sa, sb, index: idx.slice(0, k), heights, at: [x0, z0, step, n], bounds: [x0, x0 + (n - 1) * step, z0, z0 + (n - 1) * step], tris: k / 3 };
+	const water = buildWater(p, hole);
+	return { water, pos, normal, sa, sb, index: idx.slice(0, k), heights, at: [x0, z0, step, n], bounds: [x0, x0 + (n - 1) * step, z0, z0 + (n - 1) * step], tris: k / 3 };
 }

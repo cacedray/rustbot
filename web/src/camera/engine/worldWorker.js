@@ -62,9 +62,11 @@ self.onmessage = async (e) => {
 		if (m.op === "patch") {
 			result = w.patch(+m.x, +m.z, +m.half, Math.max(1, +m.stride || 1));
 			transfer = [result.header.buffer, result.heights.buffer, result.splat.buffer, result.holes.buffer];
+			if (result.water) transfer.push(result.water.buffer);
 		} else if (m.op === "ring") { // the triangles of one ground ring, ready to draw (terrainMesh.js)
 			result = buildRing(w.patch(+m.x, +m.z, +m.half, Math.max(1, +m.stride || 1)), !!m.cut, m.hole || null);
 			transfer = [result.pos.buffer, result.normal.buffer, result.sa.buffer, result.sb.buffer, result.index.buffer, result.heights.buffer];
+			if (result.water) transfer.push(result.water.pos.buffer, result.water.index.buffer);
 		} else if (m.op === "prefabsNear") result = w.prefabsNear(+m.x, +m.z, +m.r || 300, +m.limit || 0);
 		else if (m.op === "biomeAt") result = { biome: w.biomeAt(+m.x, +m.z), ground: w.heightAt(+m.x, +m.z) };
 		else if (m.op === "heightAt") result = w.heightAt(+m.x, +m.z);

@@ -246,6 +246,11 @@ and found empty... (not solved: there is no "this cell is now empty" signal).
 - The picture carries only the status pill, who is watching, and messages. The
   key help and the flight numbers are a bar under it. In free cam the pill says
   FREE CAM, not LIVE: the view is then not what the camera sees.
+- Water: the sea is one plane at zero. Rivers and lakes come from the map
+  file's `water` layer (same grid and encoding as the heights, 0 = none, the
+  sea is not in it; it reaches a hair past each bank): `waterMesh.js` builds
+  their surface per ground ring in the map worker. Until 2026-12-11 the layer
+  was read and never drawn, so every river was a dry bed.
 - A browser drawing without the graphics card (software WebGL) gets a warning
   above the picture with where to switch hardware acceleration on.
 

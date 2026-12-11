@@ -1,4 +1,4 @@
-// The sea: the game's own colour and its two ripple textures drifting over each other, reflecting the sky. Over the
+// The sea, and the rivers and lakes: the game's own colour and its two ripple textures drifting over each other, reflecting the sky. Over the
 // detailed ground it clears up towards the shore (setGround), so the waterline is a soft fade like in the game instead
 // of the hard, stepped edge where a flat plane cuts through a beach whose heights come in 3 cm steps.
 import * as THREE from "three";
@@ -57,6 +57,18 @@ if (uGroundOn > 0.5) {
 			waterUniforms.uN1.value = n1; waterUniforms.uN2.value = n2; waterUniforms.uOn.value = 1; ctx.invalidate();
 		} catch (e) { stats.err = "water textures: " + String(e.message || e).slice(0, 90); }
 	}
+	// A river or lake surface (waterMesh.js): the sea's own look on triangles at the water's level. The fade towards the
+	// shore above works from the surface's height over the ground, so the banks get the same soft waterline.
+	function inland(pos, index) {
+		const g = new THREE.BufferGeometry();
+		g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+		const up = new Float32Array(pos.length); for (let i = 1; i < up.length; i += 3) up[i] = 1;
+		g.setAttribute("normal", new THREE.BufferAttribute(up, 3));
+		g.setIndex(new THREE.BufferAttribute(index, 1));
+		g.computeBoundingSphere();
+		const m = new THREE.Mesh(g, waterMat); m.renderOrder = 2;
+		return m;
+	}
 	const setTime = (seconds) => { waterUniforms.uTime.value = seconds; };
 	// The detailed ground's heights (Float32Array n*n, row by row from Rust (x0, z0), step metres apart), each time it
 	// re-centres.
@@ -77,5 +89,5 @@ if (uGroundOn > 0.5) {
 		water.geometry.dispose(); waterMat.dispose();
 		for (const t of [waterUniforms.uN1.value, waterUniforms.uN2.value, waterUniforms.uGround.value]) if (t) t.dispose();
 	}
-	return { loadTextures, setTime, setGround, dispose };
+	return { loadTextures, setTime, setGround, inland, dispose };
 }

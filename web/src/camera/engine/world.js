@@ -108,6 +108,8 @@ function parse(file) {
 // Copy to an aligned buffer first: a subarray of the inflated file can start on an odd byte.
 function u16(buf, n) { return new Uint16Array(buf.slice(0, n * 2).buffer); }
 
+export const NO_WATER = -500;
+
 export class World {
 	constructor(file) { // file: Uint8Array of the whole .map file
 		const w = parse(file);
@@ -137,13 +139,26 @@ export class World {
 		const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz;
 		return (this.h(ix, iz) * (1 - tx) + this.h(ix + 1, iz) * tx) * (1 - tz) + (this.h(ix, iz + 1) * (1 - tx) + this.h(ix + 1, iz + 1) * tx) * tz;
 	}
-	// A square grid of heights + 8 splat weights per vertex.
-	// stride = heightmap cells per vertex. Returns { header Float32Array(8), heights Float32Array, splat Uint8Array, holes Uint8Array }.
+	// Level of the inland water (rivers, lakes) at heightmap cell (ix, iz) in metres, or NO_WATER. The map's water layer
+	// is stored like the heights; 0 means there is none (the sea is not in it). It reaches a hair past each bank.
+	waterLevel(ix, iz) {
+		if (!this.water) return NO_WATER;
+		const r = this.waterRes, s = (r - 1) / (this.res - 1);
+		const wx = Math.max(0, Math.min(r - 1, Math.round(ix * s))), wz = Math.max(0, Math.min(r - 1, Math.round(iz * s)));
+		const v = this.water[wz * r + wx];
+		return v ? v / 32766 * 1000 - 500 : NO_WATER;
+	}
+	// A square grid of heights + 8 splat weights per vertex, and the inland water level at each (NO_WATER where dry).
+	// stride = heightmap cells per vertex. Returns { header Float32Array(8), heights Float32Array, splat Uint8Array, holes Uint8Array, water Float32Array | null }.
 	patch(cx, cz, half, stride) {
 		const c0x = Math.floor(((cx - half) + this.size / 2) / this.step / stride) * stride;
 		const c0z = Math.floor(((cz - half) + this.size / 2) / this.step / stride) * stride;
 		const n = Math.ceil((2 * half) / (this.step * stride)) + 1;
 		const heights = new Float32Array(n * n), splat = new Uint8Array(n * n * 8), holes = new Uint8Array(n * n);
+		const water = this.water ? new Float32Array(n * n).fill(NO_WATER) : null;
+		// A coarse ring looks at every cell its vertex stands for (a quarter of the stride apart), or a river narrower
+		// than the spacing would show as a row of dashes.
+		const reach = stride >> 1, hop = Math.max(1, stride >> 2);
 		const sr = this.splatRes, sScale = (sr - 1) / (this.res - 1);
 		for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
 			const ix = c0x + i * stride, iz = c0z + j * stride, o = j * n + i;
@@ -151,9 +166,14 @@ export class World {
 			const sx = Math.max(0, Math.min(sr - 1, Math.round(ix * sScale))), sz = Math.max(0, Math.min(sr - 1, Math.round(iz * sScale)));
 			for (let c = 0; c < 8; c++) splat[o * 8 + c] = this.splat[(c * sr + sz) * sr + sx];
 			if (this.alpha) { const ar = this.alphaRes, as = (ar - 1) / (this.res - 1); holes[o] = this.alpha[Math.max(0, Math.min(ar - 1, Math.round(iz * as))) * ar + Math.max(0, Math.min(ar - 1, Math.round(ix * as)))]; } else holes[o] = 255;
+			if (water) {
+				let lv = this.waterLevel(ix, iz);
+				for (let dz = -reach; dz <= reach && reach; dz += hop) for (let dx = -reach; dx <= reach; dx += hop) { const v = this.waterLevel(ix + dx, iz + dz); if (v > lv) lv = v; }
+				water[o] = lv;
+			}
 		}
 		const header = new Float32Array([c0x * this.step - this.size / 2, c0z * this.step - this.size / 2, this.step * stride, n, this.size, 0, 0, 0]);
-		return { header, heights, splat, holes };
+		return { header, heights, splat, holes, water };
 	}
 	biomeAt(x, z) {
 		if (!this.biome) return "temperate";

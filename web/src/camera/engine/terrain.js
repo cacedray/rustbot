@@ -49,8 +49,11 @@ export function createTerrain(ctx) {
 		g.setIndex(new THREE.BufferAttribute(r.index, 1));
 		g.computeBoundingSphere();
 		const mesh = new THREE.Mesh(g, terrainMat); mesh.receiveShadow = true;
+		// Rivers and lakes of this ring ride along as a child of its ground, so they are added, lowered and removed with it.
+		if (r.water) mesh.add(ctx.water.inland(r.water.pos, r.water.index));
 		return { mesh, bounds: r.bounds, tris: r.tris, heights: r.heights, at: r.at };
 	}
+	const freeRing = (r) => { r.mesh.geometry.dispose(); for (const c of r.mesh.children) c.geometry.dispose(); };
 	let rings = [], terrainAt = null, terrainBusy = false, texturesAsked = false, wanted = null;
 	// x, z in Rust coordinates. Rebuilt only once the view has left the middle of the detailed ring. A request that
 	// comes in while a build runs (the first one waits for the whole map file) is kept, and built right after.
@@ -68,8 +71,8 @@ export function createTerrain(ctx) {
 			const far = await fetchPatch(0, 0, size / 2, Q.farStride, false, inset((mid || near).bounds, 25));
 			if (mid) mid.mesh.position.y = -0.35; far.mesh.position.y = -1.2; // tucks the coarser ring under the finer one at the seam
 			const fresh = [near, mid, far].filter(Boolean);
-			if (ctx.disposed || url !== ctx.worldClient.url) { for (const r of fresh) r.mesh.geometry.dispose(); throw new Error("superseded"); }
-			for (const r of rings) { scene.remove(r.mesh); r.mesh.geometry.dispose(); }
+			if (ctx.disposed || url !== ctx.worldClient.url) { for (const r of fresh) freeRing(r); throw new Error("superseded"); }
+			for (const r of rings) { scene.remove(r.mesh); freeRing(r); }
 			rings = fresh; for (const r of rings) scene.add(r.mesh);
 			stats.counts.terrain++;
 			ctx.water.setGround(near.heights, ...near.at); // the sea fades out over the shallows of the detailed ground
@@ -83,7 +86,7 @@ export function createTerrain(ctx) {
 	}
 	function reset() { terrainAt = null; } // a different map: the next view builds the ground afresh
 	function dispose() {
-		for (const r of rings) r.mesh.geometry.dispose();
+		for (const r of rings) freeRing(r);
 		for (const t of terrainUniforms.uLayers.value) if (t) t.dispose();
 		terrainMat.dispose();
 	}
