@@ -259,9 +259,30 @@ and found empty... (not solved: there is no "this cell is now empty" signal).
   vertex and mask modes of `RUST_terrain_layer` (fading a model into the
   ground; `engine/ground.js` supplies the ground's colour and copies
   `terrain.js`'s palette and tiling, so the two must change together) from
-  Facepunch's own viewer. Not ported: terrain layer `auto` mode, `RUST_cliff`,
-  detail, biome and pattern layers, `RUST_premultiplied` (clear glass panes
-  draw dark).
+  Facepunch's own viewer. Also ported: terrain layer `auto` mode (ground on top of
+  boulders), `RUST_cliff` (rock formations have no base map: a tiling rock
+  texture plus a per-model data texture) and the `RUST_biome_layer` tint.
+  Not ported: `RUST_detail_layers` (rocks seen close are flatter than in the
+  game), pattern layers, `RUST_premultiplied` (clear glass panes draw dark).
+- Frame cost over monuments (measured 2026-12-11, `engine/batches.js`,
+  `engine/scene.js`). Two things cost more than drawing the models, and both
+  are now done only when needed instead of every frame:
+  - three's `BatchedMesh` picks the copies in view on every draw (a pass over
+    every copy plus a texture upload, per batch; a monument has about 360
+    batches in view). The pick is now made against a view 50 degrees taller
+    than the real one and kept until the view has turned 15 degrees, moved
+    30 m, or 100 ms have passed while it moves.
+  - The sun's shadow pass drew every model in the shadow box again each frame.
+    It now runs only when the box steps (128 texels) or `ctx.invalidate()`
+    says the scene changed; a view that only moves calls `ctx.redraw()`.
+    Kept shadows were compared with fresh ones after flights: identical.
+  With both, a steady view over the trainyard or the outpost costs what an
+  empty stretch of coast costs. Still open: a first pass over a monument
+  uploads about 1 GB of vertex data because a batch that outgrows its buffers
+  is copied into bigger ones (`setGeometrySize`), and at speed about 1,500
+  level-of-detail swaps a second each touch a batch.
+- The bar under the picture ends in a readout: frames a second, the longest
+  frame of the last second, models still being fetched.
 - A browser drawing without the graphics card (software WebGL) gets a warning
   above the picture with where to switch hardware acceleration on.
 
