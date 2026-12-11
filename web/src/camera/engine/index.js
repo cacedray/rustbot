@@ -10,6 +10,7 @@
 import { createScene } from "./scene.js";
 import { createAssets, freeObject } from "./assets.js";
 import { createPrefabs } from "./prefabs.js";
+import { createBatches } from "./batches.js";
 import { createPlayers, indexRig } from "./players.js";
 import { createCreatures } from "./creatures.js";
 import { createHeld } from "./held.js";
@@ -29,7 +30,10 @@ const MOVED_METRES = 50; // onMoved fires once the view is this far from where i
 
 export function createViewer(opts = {}) {
 	if (!opts.canvas) throw new Error("createViewer: a canvas is required");
-	const stats = { figures: 0, ghosts: 0, glows: 0, glbOk: 0, glbFail: 0, glbPending: 0, noPrefab: 0, entities: 0, mapPrefabs: 0, trees: 0, terrain: "none", err: "", renders: 0 };
+	const stats = { figures: 0, ghosts: 0, glows: 0, glbOk: 0, glbFail: 0, glbPending: 0, noPrefab: 0, entities: 0, mapPrefabs: 0, trees: 0, terrain: "none", err: "", renders: 0,
+		// what changed in the scene, counted for the test harness: ground re-centred, map items added and dropped, tree
+		// rebuilds, level-of-detail swaps, shadow box steps
+		counts: { terrain: 0, mapAdds: 0, mapDrops: 0, treeBuilds: 0, lodSwaps: 0, shadowSteps: 0 } };
 	const removers = [];
 	// Shared state of one viewer. Each part is made by its own create*() and hung on here; parts reach each other
 	// through it at call time, so the order below only matters for what a part needs while it is being made.
@@ -48,6 +52,7 @@ export function createViewer(opts = {}) {
 	Object.assign(ctx, { renderer: gfx.renderer, scene: gfx.scene, camera: gfx.camera, Q: gfx.Q, SOFTWARE: gfx.SOFTWARE, gpuName: gfx.gpuName });
 	ctx.assets = createAssets(ctx);
 	ctx.prefabTools = createPrefabs(ctx);
+	ctx.batches = createBatches(ctx);
 	ctx.players = createPlayers(ctx);
 	ctx.creatures = createCreatures(ctx);
 	ctx.held = createHeld(ctx);
@@ -144,6 +149,7 @@ export function createViewer(opts = {}) {
 		for (const r of removers) r();
 		removers.length = 0;
 		controls.dispose(); ctx.trees.dispose(); ctx.worldClient.dispose(); hud.clearLabels();
+		ctx.batches.dispose();
 		const seen = new Set();
 		freeObject(scene, seen);
 		for (const part of [entities, ctx.terrain, ctx.water, ctx.range, rays, ctx.assets]) part.dispose();
@@ -157,7 +163,7 @@ export function createViewer(opts = {}) {
 		flight: () => ({ controlFlags: ctx.controlFlags, status: ctx.status, flightSpeed: pose.flightSpeed(), groundY: hud.groundY(), freeCam: ctx.freeCam, locked: controls.locked() }),
 		indexRig, loadGlb: ctx.assets.loadGlb, clock: pose.clock, wake: ctx.wake, manifestRef: ctx.assets.manifestRef,
 		renderer, scene, camera, items: entities.items, mapItems: entities.mapItems, stats, prefabs: ctx.assets.prefabs, Q, gpuName: ctx.gpuName, invalidate: ctx.invalidate,
-		mapLoad: () => ctx.mapLoad, stillWater: false,
+		mapLoad: () => ctx.mapLoad, stillWater: false, batches: ctx.batches.counts,
 	};
 
 	raf = requestAnimationFrame(frame);
@@ -165,7 +171,14 @@ export function createViewer(opts = {}) {
 		setWorld, applyInfo, applyView, setStatus, addEntities, removeEntities,
 		applyTrees: (msg) => { if (!ctx.disposed && msg) ctx.trees.applyTrees(msg); },
 		applyRays: (msg) => { if (!ctx.disposed && msg) rays.applyRays(msg); },
-		setBody: (body) => { ctx.body = body || null; },
+		// The bot process knows where the character is on the map but not how high (it has no
+		// terrain), so the height comes from the map here. Until it arrives the last one is kept.
+		setBody: (body) => {
+			if (!body) { ctx.body = null; return; }
+			const known = ctx.body && typeof ctx.body.y === "number" ? ctx.body.y : 0;
+			ctx.body = { ...body, y: typeof body.y === "number" ? body.y : known };
+			if (typeof body.y !== "number" && ctx.world) ctx.worldClient.heightAt(body.x, body.z).then((g) => { if (ctx.body && ctx.body.x === body.x && ctx.body.z === body.z) ctx.body.y = Math.max(g, 0); }, () => {});
+		},
 		setFreeCam: (on) => controls.setFreeCam(on),
 		lookFrom: controls.lookFrom, flyTo: controls.flyTo, setSpeed: controls.setSpeed,
 		setLidar: (percent) => { rays.setLidar(+percent || 0); hud.emit(); },

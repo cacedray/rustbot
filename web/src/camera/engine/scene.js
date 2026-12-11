@@ -29,7 +29,7 @@ export function createScene(ctx) {
 	// Quality profile. On a CPU renderer everything is cut to the bone so the page stays usable.
 	const Q = SOFTWARE
 		? { pixelRatio: 0.6, shadows: false, env: false, nearHalf: 110, midHalf: 0, farStride: 32, mapRadius: 140, mapLimit: 120, trees: 140, minInterval: 600, lodBias: 2.2, terrainTex: false }
-		: { pixelRatio: Math.min(window.devicePixelRatio, 1.5), shadows: true, env: true, nearHalf: 230, midHalf: 900, farStride: 20, mapRadius: 360, mapLimit: 700, trees: 520, minInterval: 0, lodBias: 1.0, terrainTex: true };
+		: { pixelRatio: Math.min(window.devicePixelRatio, 1.5), shadows: true, env: true, nearHalf: 230, midHalf: 900, farStride: 20, mapRadius: 520, mapLimit: 1400, trees: 520, minInterval: 0, lodBias: 1.0, terrainTex: true };
 	renderer.setPixelRatio(Q.pixelRatio);
 	renderer.outputColorSpace = THREE.SRGBColorSpace;
 	renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -48,6 +48,11 @@ export function createScene(ctx) {
 	sun.shadow.camera.updateProjectionMatrix();
 	sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
 	scene.add(hemi, sun, sun.target);
+	// three draws every shadow caster with one shared depth material unless the object brings its own, copies the
+	// caster's cut-out settings onto it, and rebuilds its program whenever those or the kind of object (instanced,
+	// skinned, batched, plain) differ from the caster before: several times every frame. Casters that are not plain
+	// meshes get one of their own (freeObject frees it with the object).
+	const ownDepth = (o) => { o.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); return o; };
 
 	let sizedW = 0, sizedH = 0;
 	function resize(force) { const w = canvas.clientWidth, h = canvas.clientHeight; if (force || w !== sizedW || h !== sizedH) { sizedW = w; sizedH = h; renderer.setSize(w, h, false); camera.aspect = w && h ? w / h : camera.aspect; camera.updateProjectionMatrix(); ctx.invalidate(); } }
@@ -77,10 +82,19 @@ export function createScene(ctx) {
 		if (pmrem) { envRT = pmrem.fromScene(envScene); scene.environment = envRT.texture; scene.environmentIntensity = 0.87; }
 		ctx.invalidate();
 	}
-	const fwd = new THREE.Vector3(), focus = new THREE.Vector3();
-	function aimSun() { // the shadow box follows the view: centred a little ahead of it
+	// The shadow box follows the view, centred a little ahead of it, but only in steps of whole shadow-map texels
+	// (across the light) and whole metres (along it). Moved by a fraction of a texel, every shadow edge is sampled
+	// a little differently each frame, and the edges crawl and shimmer whenever the camera moves or turns.
+	const fwd = new THREE.Vector3(), focus = new THREE.Vector3(), lx = new THREE.Vector3(), ly = new THREE.Vector3(), lastFocus = new THREE.Vector3(NaN, 0, 0);
+	const texel = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
+	function aimSun() {
 		camera.getWorldDirection(fwd); fwd.y = 0; if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1); fwd.normalize();
 		focus.copy(camera.position).addScaledVector(fwd, 70);
+		// the light's own axes: the same ones three's shadow camera gets from looking along sunDir with y up
+		lx.crossVectors(sun.shadow.camera.up, sunDir).normalize(); ly.crossVectors(sunDir, lx);
+		const x = Math.round(focus.dot(lx) / texel) * texel, y = Math.round(focus.dot(ly) / texel) * texel, z = Math.round(focus.dot(sunDir));
+		focus.copy(lx).multiplyScalar(x).addScaledVector(ly, y).addScaledVector(sunDir, z);
+		if (!focus.equals(lastFocus)) { lastFocus.copy(focus); ctx.stats.counts.shadowSteps++; }
 		sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(sunDir, 500);
 		sky.position.copy(camera.position);
 	}
@@ -93,5 +107,5 @@ export function createScene(ctx) {
 		sun.shadow.dispose(); // its shadow map is a render target of its own
 		renderer.dispose();
 	}
-	return { renderer, scene, camera, Q, SOFTWARE, gpuName, resize, aimSun, dispose };
+	return { renderer, scene, camera, Q, SOFTWARE, gpuName, ownDepth, resize, aimSun, dispose };
 }

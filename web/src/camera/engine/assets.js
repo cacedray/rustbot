@@ -15,7 +15,9 @@ export function freeObject(root, seen = new Set()) {
 	const once = (x) => { if (!x || seen.has(x)) return false; seen.add(x); return true; };
 	root.traverse((o) => {
 		if (o.isInstancedMesh && once(o)) o.dispose();
+		if (o.isBatchedMesh && once(o)) { o.dispose(); once(o.geometry); } // its geometry and textures are its own
 		if (once(o.geometry)) o.geometry.dispose();
+		if (o.customDepthMaterial && once(o.customDepthMaterial)) o.customDepthMaterial.dispose(); // its own shadow-pass material (scene.js ownDepth)
 		for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {
 			if (!once(m)) continue;
 			for (const v of Object.values(m)) if (v && v.isTexture && once(v)) v.dispose();
@@ -70,6 +72,12 @@ export function createAssets(ctx) {
 				const ext = (m.userData && m.userData.gltfExtensions) || {};
 				if (ext.RUST_shadowOnly) { if (Q.shadows) { m.colorWrite = false; m.depthWrite = false; o.receiveShadow = false; } else o.visible = false; }
 				if (ext.RUST_noShadow) o.castShadow = false;
+				// Cut-out leaves, grass and fences: with the multisampled picture the cut edge is smoothed over the samples
+				// instead of being in or out per pixel, so thin leaves and wires stop sparkling as the view moves.
+				if (m.alphaTest > 0 && !SOFTWARE) m.alphaToCoverage = true;
+				// three draws a see-through two-sided material in two passes and rebuilds its program twice every frame to
+				// do it; one pass looks the same on the thin glass and foliage cards this applies to
+				if (m.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true;
 				if (ext.RUST_decal) { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; o.castShadow = false; }
 			}
 		});

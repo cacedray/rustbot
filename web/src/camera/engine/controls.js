@@ -43,6 +43,7 @@ export function createControls(ctx) {
 		_v1.y += u;
 		camera.position.addScaledVector(_v1, fly.speed * dt); ctx.lodDirty = true; ctx.invalidate();
 		ctx.terrain.ensureTerrain(camera.position.x, -camera.position.z); // the detailed ground follows you
+		ctx.trees.followCamera(); // and so do the trees
 	}
 	function setFreeCam(on) {
 		on = !!on;
@@ -54,16 +55,18 @@ export function createControls(ctx) {
 		ctx.invalidate(); ctx.hud.emit();
 	}
 	// p, t in three.js coordinates (z is the negated Rust z)
-	function lookFrom(p, t) { setFreeCam(true); camera.position.set(p[0], p[1], p[2]); camera.lookAt(t[0], t[1], t[2]); flyFacing(); ctx.lodDirty = true; ctx.invalidate(); ctx.terrain.ensureTerrain(p[0], -p[2]); }
+	function lookFrom(p, t) { setFreeCam(true); camera.position.set(p[0], p[1], p[2]); camera.lookAt(t[0], t[1], t[2]); flyFacing(); ctx.lodDirty = true; ctx.invalidate(); ctx.terrain.ensureTerrain(p[0], -p[2]); ctx.trees.followCamera(); }
 	// x, z in Rust coordinates: about 40 m above the ground (or the sea) there, looking down at 35 degrees, facing the
 	// way the view already faces.
 	async function flyTo(x, z) {
-		const ground = Math.max(await ctx.worldClient.heightAt(x, z), 0);
+		// Without a readable map there is no ground to ask about: go there anyway, at sea level.
+		let ground = 0;
+		try { ground = Math.max(await ctx.worldClient.heightAt(x, z), 0); } catch { ground = 0; }
 		if (ctx.disposed) return;
 		setFreeCam(true);
 		camera.position.set(x, ground + 40, -z);
 		fly.pitch = -35 * DEG; camera.quaternion.setFromEuler(new THREE.Euler(fly.pitch, fly.yaw, 0, "YXZ"));
-		ctx.lodDirty = true; ctx.invalidate(); ctx.terrain.ensureTerrain(x, z);
+		ctx.lodDirty = true; ctx.invalidate(); ctx.terrain.ensureTerrain(x, z); ctx.trees.followCamera();
 	}
 	function setSpeed(mps) { const s = Math.max(SPEED.min, Math.min(SPEED.max, +mps || SPEED.start)); if (s !== fly.speed) { fly.speed = s; ctx.hud.emit(); } }
 

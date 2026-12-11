@@ -178,7 +178,7 @@ export function createPlayers(ctx) {
 				if (piece.hidden && (piece.hidden.has(nameOf(o)) || (o.parent && piece.hidden.has(nameOf(o.parent))))) return;
 				const targets = [], inverses = o.skeleton.bones.map((b, i) => { const { target, offset } = rigBone(b); targets.push(target); return offset ? offset.clone().multiply(o.skeleton.boneInverses[i]) : o.skeleton.boneInverses[i]; });
 				const sm = new THREE.SkinnedMesh(o.geometry, o.material);
-				sm.bind(new THREE.Skeleton(targets, inverses), o.bindMatrix); sm.frustumCulled = false; sm.castShadow = true; sm.receiveShadow = true;
+				sm.bind(new THREE.Skeleton(targets, inverses), o.bindMatrix); sm.frustumCulled = false; sm.castShadow = true; sm.receiveShadow = true; ctx.gfx.ownDepth(sm);
 				group.add(sm); meshes++;
 			});
 		}));

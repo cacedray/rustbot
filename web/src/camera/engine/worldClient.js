@@ -19,6 +19,7 @@ export function createWorldClient({ onProgress, onReady, onError }) {
 		load(levelUrl) { if (levelUrl === url) return false; url = levelUrl; worker.postMessage({ op: "load", url: levelUrl }); return true; },
 		get url() { return url; },
 		patch: (x, z, half, stride) => call("patch", { x, z, half, stride }),
+		ring: (x, z, half, stride, cut, hole) => call("ring", { x, z, half, stride, cut, hole }),
 		prefabsNear: (x, z, r, limit) => call("prefabsNear", { x, z, r, limit }),
 		biomeAt: (x, z) => call("biomeAt", { x, z }),
 		heightAt: (x, z) => call("heightAt", { x, z }),

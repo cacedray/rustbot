@@ -1,8 +1,9 @@
 // The map file, off the page's thread: downloads AppInfo.levelUrl, reads it once, then answers terrain questions.
-// Messages in:  { op: "load", url }  and  { id, op: "patch" | "prefabsNear" | "biomeAt" | "heightAt", ...args }.
+// Messages in:  { op: "load", url }  and  { id, op: "patch" | "ring" | "prefabsNear" | "biomeAt" | "heightAt", ...args }.
 // Messages out: { type: "progress", loaded, total }, { type: "ready", size, prefabs, version }, { type: "error", error },
 //               { id, result } or { id, error }. Patches go back as transferred typed arrays (no copy).
 import { World } from "./world.js";
+import { buildRing } from "./terrainMesh.js";
 
 let world = null, loadingUrl = null, generation = 0;
 let waiters = [];
@@ -61,6 +62,9 @@ self.onmessage = async (e) => {
 		if (m.op === "patch") {
 			result = w.patch(+m.x, +m.z, +m.half, Math.max(1, +m.stride || 1));
 			transfer = [result.header.buffer, result.heights.buffer, result.splat.buffer, result.holes.buffer];
+		} else if (m.op === "ring") { // the triangles of one ground ring, ready to draw (terrainMesh.js)
+			result = buildRing(w.patch(+m.x, +m.z, +m.half, Math.max(1, +m.stride || 1)), !!m.cut, m.hole || null);
+			transfer = [result.pos.buffer, result.normal.buffer, result.sa.buffer, result.sb.buffer, result.index.buffer, result.heights.buffer];
 		} else if (m.op === "prefabsNear") result = w.prefabsNear(+m.x, +m.z, +m.r || 300, +m.limit || 0);
 		else if (m.op === "biomeAt") result = { biome: w.biomeAt(+m.x, +m.z), ground: w.heightAt(+m.x, +m.z) };
 		else if (m.op === "heightAt") result = w.heightAt(+m.x, +m.z);

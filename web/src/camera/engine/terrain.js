@@ -37,32 +37,19 @@ export function createTerrain(ctx) {
 			terrainUniforms.uLayers.value = tex; terrainUniforms.uUseTex.value = 1; ctx.invalidate();
 		} catch (e) { stats.err = "terrain textures: " + String(e.message || e).slice(0, 100); }
 	}
-	// hole = [x0, x1, z0, z1] in world metres: quads fully inside are left out (a finer ring covers them)
+	// hole = [x0, x1, z0, z1] in world metres: quads fully inside are left out (a finer ring covers them).
+	// The triangles are built in the map worker (terrainMesh.js); here they only become a mesh.
 	async function fetchPatch(x, z, half, stride, cutHoles, hole) {
-		const p = await ctx.worldClient.patch(x, z, half, stride);
-		const head = p.header, x0 = head[0], z0 = head[1], step = head[2], n = head[3];
-		const heights = p.heights, splat = p.splat, holes = p.holes;
-		const pos = new Float32Array(n * n * 3), sa = new Uint8Array(n * n * 4), sb = new Uint8Array(n * n * 4);
-		for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-			const o = j * n + i;
-			pos[o * 3] = x0 + i * step; pos[o * 3 + 1] = heights[o]; pos[o * 3 + 2] = -(z0 + j * step);
-			sa.set(splat.subarray(o * 8, o * 8 + 4), o * 4); sb.set(splat.subarray(o * 8 + 4, o * 8 + 8), o * 4);
-		}
-		const idx = new Uint32Array((n - 1) * (n - 1) * 6); let k = 0;
-		for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
-			const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
-			if (cutHoles && (holes[a] < 128 || holes[b] < 128 || holes[c] < 128 || holes[d] < 128)) continue;
-			if (hole) { const qx = x0 + i * step, qz = z0 + j * step; if (qx >= hole[0] && qx + step <= hole[1] && qz >= hole[2] && qz + step <= hole[3]) continue; }
-			idx[k++] = a; idx[k++] = b; idx[k++] = c; idx[k++] = b; idx[k++] = d; idx[k++] = c;
-		}
+		const r = await ctx.worldClient.ring(x, z, half, stride, cutHoles, hole);
 		const g = new THREE.BufferGeometry();
-		g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-		g.setAttribute("splatA", new THREE.BufferAttribute(sa, 4, true));
-		g.setAttribute("splatB", new THREE.BufferAttribute(sb, 4, true));
-		g.setIndex(new THREE.BufferAttribute(idx.slice(0, k), 1));
-		g.computeVertexNormals();
+		g.setAttribute("position", new THREE.BufferAttribute(r.pos, 3));
+		g.setAttribute("normal", new THREE.BufferAttribute(r.normal, 3));
+		g.setAttribute("splatA", new THREE.BufferAttribute(r.sa, 4, true));
+		g.setAttribute("splatB", new THREE.BufferAttribute(r.sb, 4, true));
+		g.setIndex(new THREE.BufferAttribute(r.index, 1));
+		g.computeBoundingSphere();
 		const mesh = new THREE.Mesh(g, terrainMat); mesh.receiveShadow = true;
-		return { mesh, bounds: [x0, x0 + (n - 1) * step, z0, z0 + (n - 1) * step], tris: k / 3 };
+		return { mesh, bounds: r.bounds, tris: r.tris, heights: r.heights, at: r.at };
 	}
 	let rings = [], terrainAt = null, terrainBusy = false, texturesAsked = false, wanted = null;
 	// x, z in Rust coordinates. Rebuilt only once the view has left the middle of the detailed ring. A request that
@@ -84,6 +71,8 @@ export function createTerrain(ctx) {
 			if (ctx.disposed || url !== ctx.worldClient.url) { for (const r of fresh) r.mesh.geometry.dispose(); throw new Error("superseded"); }
 			for (const r of rings) { scene.remove(r.mesh); r.mesh.geometry.dispose(); }
 			rings = fresh; for (const r of rings) scene.add(r.mesh);
+			stats.counts.terrain++;
+			ctx.water.setGround(near.heights, ...near.at); // the sea fades out over the shallows of the detailed ground
 			stats.terrain = `${Math.round(rings.reduce((a, r) => a + r.tris, 0) / 1000)}k triangles in ${rings.length} rings, biome ${ctx.biome}`;
 			if (!texturesAsked) { texturesAsked = true; loadTerrainTextures(); ctx.water.loadTextures(); }
 			ctx.invalidate();

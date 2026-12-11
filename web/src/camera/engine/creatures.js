@@ -10,10 +10,10 @@ import { whenOk, pickLod } from "./prefabs.js";
 const _v1 = new THREE.Vector3();
 
 class Creature {
-	constructor(def, src, url, clipSource) {
+	constructor(def, src, url, clipSource, ownDepth) {
 		this.def = def; this.group = new THREE.Group();
 		const model = SkeletonUtils.clone(src);
-		model.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+		model.traverse((o) => { if (o.isMesh) o.frustumCulled = false; if (o.isSkinnedMesh) ownDepth(o); });
 		const rig = indexRig(model);
 		this.bones = new Map(rig.paths.map((p, i) => [p, rig.bones[i]]));
 		this.meshes = new Map(); for (const c of model.children) if (c !== rig.root) this.meshes.set(nameOf(c), c);
@@ -38,7 +38,11 @@ class Creature {
 
 export function createCreatures(ctx) {
 	const stats = ctx.stats;
-	function dropCreature(it) { if (it.creature) { it.creature.group.removeFromParent(); it.creature = null; ctx.invalidate(); } }
+	function dropCreature(it) {
+		if (!it.creature) return;
+		it.creature.group.removeFromParent(); it.creature.group.traverse((o) => { if (o.customDepthMaterial) o.customDepthMaterial.dispose(); });
+		it.creature = null; ctx.invalidate();
+	}
 	function updateCreature(it, dist) { // nearer or farther: swap to the matching level of detail (none at all when far away)
 		const lod = pickLod(it.creatureDef.lods, dist * ctx.Q.lodBias), url = lod ? lod.url : null;
 		if (url === it.creatureUrl) return;
@@ -47,7 +51,7 @@ export function createCreatures(ctx) {
 		ctx.assets.loadGlb(url, dist - 20).then((src) => {
 			if (it.creatureUrl !== url || it.gone || !src) return;
 			dropCreature(it);
-			const c = new Creature(it.creatureDef, src, url, ctx.players.clipSource);
+			const c = new Creature(it.creatureDef, src, url, ctx.players.clipSource, ctx.gfx.ownDepth);
 			c.group.visible = false; // shown with its first pose, not in the stiff modelling pose
 			if (it.creatureDef.spin) c.group.matrixAutoUpdate = false;
 			it.creature = c; it.content.add(c.group); ctx.prefabTools.respin(it); ctx.wake(); ctx.invalidate();

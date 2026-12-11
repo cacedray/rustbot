@@ -19,6 +19,16 @@ export function pickLod(lods, d) {
 	for (const l of lods) { if (l.billboard) continue; if (d >= l.minDistance && (l.maxDistance == null || d < l.maxDistance)) return l; }
 	return null;
 }
+// Near a boundary between two levels of detail the one shown is kept a little longer either way, so a view that
+// hovers at the boundary (or a camera that turns while moving) does not swap the model back and forth.
+// cur: the level shown now (null: none, undefined: nothing decided yet).
+export function pickLodKeep(lods, d, cur) {
+	const want = pickLod(lods, d);
+	if (want === cur || cur === undefined) return want;
+	const m = Math.max(2, d * 0.06);
+	if (cur) return d >= cur.minDistance - m && (cur.maxDistance == null || d < cur.maxDistance + m) ? cur : want;
+	return pickLod(lods, d + m) && pickLod(lods, Math.max(0, d - m)) ? want : null; // none shown: back once clearly inside a level
+}
 // A model already sits in its rest pose. A moving part only adds the turn away from rest, taken about its pivot
 // frame: frame * (current * rest^-1) * frame^-1. The turn comes from one of the entity's joint rotations (turret
 // yaw and pitch, SAM site), or from the open flag (doors). A part on a turning parent takes the parent's turn first.
@@ -63,22 +73,47 @@ export function createPrefabs(ctx) {
 			}
 		}
 	}
+	// Where a piece's model sits in the world (item.group must be in the scene).
+	const _w = new THREE.Matrix4();
+	function worldOf(item, piece) { item.group.updateMatrixWorld(true); return _w.multiplyMatrices(item.content.matrixWorld, pieceMatrix(item, piece)); }
 	function respin(item) { // the joints moved: put the turning parts where they are now
-		for (const p of item.pieces) if (p.holder && p.spin) p.holder.matrix.copy(pieceMatrix(item, p));
-		if (item.creature && item.creatureDef.spin) item.creature.group.matrix.copy(spinTurn(item.creatureDef.spin, item, new THREE.Matrix4()));
+		for (const p of item.pieces) {
+			if (!p.spin) continue;
+			if (p.holder) { p.holder.matrix.copy(pieceMatrix(item, p)); p.holder.matrixWorldNeedsUpdate = true; }
+			if (p.inst) ctx.batches.move(p.inst, worldOf(item, p));
+		}
+		if (item.creature && item.creatureDef.spin) { item.creature.group.matrix.copy(spinTurn(item.creatureDef.spin, item, new THREE.Matrix4())); item.creature.group.matrixWorldNeedsUpdate = true; }
 		ctx.invalidate();
 	}
+	// The game moved or turned a batched item: its copies follow.
+	function moveItem(item) { for (const p of item.pieces) if (p.inst && p.inst.length) ctx.batches.move(p.inst, worldOf(item, p)); }
+	// The item is gone: its copies leave the batches.
+	function releaseItem(item) { for (const p of item.pieces) { ctx.batches.remove(p.inst); p.inst = null; } }
+	function holderOf(item, piece) {
+		if (!piece.holder) {
+			piece.holder = new THREE.Group(); piece.holder.matrixAutoUpdate = false;
+			piece.holder.matrix.copy(pieceMatrix(item, piece)); piece.holder.matrixWorldNeedsUpdate = true; item.content.add(piece.holder);
+		}
+		return piece.holder;
+	}
+	// item.batch: a static item, drawn as copies in the shared batches (batches.js); anything else (held items) gets
+	// its own clone of the model. Either way the old model stays until the new one is ready: no frame without it.
 	function updatePiece(item, piece, dist) {
-		const lod = whenOk(piece.when, item.flags, item.variant) ? pickLod(piece.lods, dist * ctx.Q.lodBias) : null;
+		const lod = whenOk(piece.when, item.flags, item.variant) ? pickLodKeep(piece.lods, dist * ctx.Q.lodBias, piece.lod) : null;
+		piece.lod = lod;
 		const url = lod ? lod.url : null;
 		if (url === piece.url) return;
 		piece.url = url;
-		if (!piece.holder) {
-			piece.holder = new THREE.Group(); piece.holder.matrixAutoUpdate = false;
-			piece.holder.matrix.copy(pieceMatrix(item, piece)); item.content.add(piece.holder);
-		}
-		if (!url) { piece.holder.clear(); ctx.invalidate(); return; }
-		ctx.assets.loadGlb(url, dist + (item.isMap ? 1000 : 0)).then((src) => { if (piece.url !== url) return; piece.holder.clear(); if (src) piece.holder.add(src.clone(true)); ctx.invalidate(); });
+		ctx.stats.counts.lodSwaps++;
+		const show = (src) => {
+			ctx.batches.remove(piece.inst); piece.inst = null;
+			if (piece.holder) piece.holder.clear();
+			if (!src) return;
+			if (item.batch && (piece.inst = ctx.batches.add(src, worldOf(item, piece)))) return;
+			holderOf(item, piece).add(src.clone(true));
+		};
+		if (!url) { show(null); ctx.invalidate(); return; }
+		ctx.assets.loadGlb(url, dist + (item.isMap ? 1000 : 0)).then((src) => { if (piece.url !== url || item.gone) return; show(src); ctx.invalidate(); });
 	}
-	return { collect, respin, updatePiece };
+	return { collect, respin, moveItem, releaseItem, updatePiece };
 }

@@ -33,7 +33,7 @@ export function createEntities(ctx) {
 
 	function buildItem(st, isMap) {
 		const item = { prefab: st.prefab, group: new THREE.Group(), content: new THREE.Group(), pieces: [], flags: st.flags || 0, variant: st.variant || 0, key: "", tf: "", name: st.name, player: st.player, isMap,
-			flares: [], runs: [], gone: false, saved: false,
+			flares: [], runs: [], gone: false, saved: false, batch: !st.player, // batch: static, drawn as copies in the shared batches
 			pivots: st.pivots || [], values: st.values || [], lastEvent: st.lastEvent || 0, eventCount: st.eventCount || 0, creatureDef: null, creature: null, creatureUrl: undefined,
 			pl: st.player ? normPl(st.pl || {}) : null, fig: null, stand: null, snaps: [], vel: new THREE.Vector3(), lastPos: new THREE.Vector3(), asleep: 0,
 			inputs: { speed: 0, forward: 0, right: 0, flags: 0, modelFlags: 0, mountPose: 0, waterLevel: 0, event: 0, eventCount: 0 },
@@ -55,7 +55,7 @@ export function createEntities(ctx) {
 				const extra = { flares: [] };
 				ctx.prefabTools.collect(prefab, st, new THREE.Matrix4(), item.pieces, 0, ctx.biome, "0", extra);
 				item.flares = isMap ? [] : extra.flares;
-				if (prefab.animated && !isMap) item.creatureDef = prefab.animated;
+				if (prefab.animated && !isMap) { item.creatureDef = prefab.animated; item.batch = false; } // animals walk between updates
 				if (!item.pieces.length && !prefab.animated && prefab.bounds && !prefab.variants && !isMap) {
 					const b = prefab.bounds, m = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ color: prefab.color || "#888888", roughness: 0.9 }));
 					m.position.set(b.center[0], b.center[1], b.center[2]); m.scale.set(b.extents[0] * 2, b.extents[1] * 2, b.extents[2] * 2); item.content.add(m);
@@ -65,7 +65,8 @@ export function createEntities(ctx) {
 		scene.add(item.group);
 		return item;
 	}
-	function removeItem(id) { const it = items.get(id); if (it) { it.gone = true; scene.remove(it.group); items.delete(id); ctx.invalidate(); } }
+	function dropItem(it) { it.gone = true; ctx.prefabTools.releaseItem(it); scene.remove(it.group); ctx.invalidate(); }
+	function removeItem(id) { const it = items.get(id); if (it) { dropItem(it); items.delete(id); } }
 	// A player is only rebuilt when the looks change; stance, movement and what is held are animated on the same figure.
 	const keyOf = (e) => e.player && e.pl ? `P|${e.pl.skinSet}|${e.pl.wearing.join(',')}|${(e.pl.wearingParts || []).join(',')}|${e.pl.bodyParts.join(',')}` : prefabs[e.prefab] && prefabs[e.prefab].animated ? `A|${e.prefab}|${e.skin}|${e.variant}` : `${e.prefab}|${e.grade}|${e.skin}|${e.ms}|${e.flags}|${e.variant}`;
 	const tfOf = (e) => `${e.p[0].toFixed(3)},${e.p[1].toFixed(3)},${e.p[2].toFixed(3)},${e.r[0].toFixed(2)},${e.r[1].toFixed(2)},${e.r[2].toFixed(2)},${e.scale}`;
@@ -105,7 +106,7 @@ export function createEntities(ctx) {
 			let it = items.get(e.id); const key = keyOf(e), tf = tfOf(e);
 			if (it && it.key !== key) { removeItem(e.id); it = null; }
 			if (!it) {
-				it = buildItem(e, false); it.key = key; it.tf = tf; it.saved = !!saved; items.set(e.id, it); ctx.lodDirty = true; ctx.invalidate();
+				it = buildItem(e, false); it.key = key; it.tf = tf; it.saved = !!saved; items.set(e.id, it); lodItem(it); ctx.lodDirty = true; ctx.invalidate();
 				if (e.player || it.creatureDef) { it.snaps.push({ time: at, pos: it.group.position.clone(), quat: it.group.quaternion.clone() }); ctx.wake(); }
 			}
 			else if (e.player) {
@@ -129,7 +130,7 @@ export function createEntities(ctx) {
 				if (it.tf !== tf) {
 					it.tf = tf;
 					if (it.creatureDef && v.time) pushSnap(it, e, at); // animals walk between updates like players do
-					else { place(it.group, e.p, e.r, e.scale); it.snaps.length = 0; for (const p of it.pieces) p.inv = null; }
+					else { place(it.group, e.p, e.r, e.scale); it.snaps.length = 0; for (const p of it.pieces) p.inv = null; if (it.batch) ctx.prefabTools.moveItem(it); }
 					ctx.lodDirty = true; ctx.invalidate();
 				}
 				if (it.creatureDef) ctx.wake();
@@ -141,32 +142,50 @@ export function createEntities(ctx) {
 	}
 
 	// ---------------- map prefabs (monuments, rocks, decor) ----------------
+	// Called each time the detailed ground re-centres. Only the difference changes: what is still in range stays as it
+	// is, what came into range is added, what fell out of range goes. (Rebuilding them all made everything from the
+	// map file blink out and back every ~100 m of flight.)
+	const mapKey = (p) => `${p.id}|${p.p[0]},${p.p[1]},${p.p[2]}`;
+	let mapBusy = null;
 	async function loadMapPrefabs(x, z) {
+		const run = mapBusy = {}; // a newer call wins over one still waiting for its prefab data
 		const list = await ctx.worldClient.prefabsNear(x, z, ctx.Q.mapRadius, ctx.Q.mapLimit);
 		await ctx.assets.ensurePrefabs(list.map((p) => p.id));
-		if (ctx.disposed) return;
-		for (const old of mapItems) scene.remove(old.group);
-		mapItems.length = 0;
-		for (const p of list) { if (!prefabs[p.id]) continue; mapItems.push(buildItem({ prefab: p.id, p: p.p, r: p.r, s: p.s, grade: 0, skin: "0", ms: "0", flags: 0 }, true)); }
+		if (ctx.disposed || run !== mapBusy) return;
+		const want = new Map(); for (const p of list) if (prefabs[p.id]) want.set(mapKey(p), p);
+		let kept = 0, added = 0, dropped = 0;
+		for (let i = mapItems.length - 1; i >= 0; i--) {
+			const it = mapItems[i];
+			if (want.has(it.mapKey)) { want.delete(it.mapKey); kept++; continue; }
+			dropItem(it); mapItems.splice(i, 1); dropped++;
+		}
+		for (const [k, p] of want) {
+			const it = buildItem({ prefab: p.id, p: p.p, r: p.r, s: p.s, grade: 0, skin: "0", ms: "0", flags: 0 }, true);
+			it.mapKey = k; mapItems.push(it); lodItem(it); added++;
+		}
+		const c = stats.counts; c.mapAdds += added; c.mapDrops += dropped;
 		stats.mapPrefabs = mapItems.length; ctx.lodDirty = true; ctx.invalidate();
 	}
 
 	// ---------------- levels of detail ----------------
 	const tmp = new THREE.Vector3();
+	function lodItem(it) {
+		if (!it.pieces.length) return;
+		const { updatePiece } = ctx.prefabTools;
+		const d = it.group.position.distanceTo(camera.position);
+		for (const p of it.pieces) {
+			let pd = d;
+			if (p.box) { // nearest point of the part's own box: monument parts sit far from the prefab origin
+				if (!p.inv) { it.group.updateMatrixWorld(true); p.inv = new THREE.Matrix4().multiplyMatrices(it.content.matrixWorld, p.matrix).invert(); p.b3 = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...p.box.center), new THREE.Vector3(...p.box.size)); }
+				pd = p.b3.distanceToPoint(tmp.copy(camera.position).applyMatrix4(p.inv)) * it.group.scale.x;
+			}
+			updatePiece(it, p, pd);
+		}
+	}
 	function refreshLods() {
 		const { updatePiece } = ctx.prefabTools;
-		for (const list of [items.values(), mapItems]) for (const it of list) {
-			if (!it.pieces.length) continue;
-			const d = it.group.position.distanceTo(camera.position);
-			for (const p of it.pieces) {
-				let pd = d;
-				if (p.box) { // nearest point of the part's own box: monument parts sit far from the prefab origin
-					if (!p.inv) { it.group.updateMatrixWorld(true); p.inv = new THREE.Matrix4().multiplyMatrices(it.content.matrixWorld, p.matrix).invert(); p.b3 = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...p.box.center), new THREE.Vector3(...p.box.size)); }
-					pd = p.b3.distanceToPoint(tmp.copy(camera.position).applyMatrix4(p.inv)) * it.group.scale.x;
-				}
-				updatePiece(it, p, pd);
-			}
-		}
+		for (const it of items.values()) lodItem(it);
+		for (const it of mapItems) lodItem(it);
 		for (const it of items.values()) {
 			if (it.creatureDef) ctx.creatures.updateCreature(it, it.group.position.distanceTo(camera.position));
 			if (!it.runs.length) continue;

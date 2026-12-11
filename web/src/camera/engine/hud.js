@@ -25,7 +25,7 @@ export function createHud(ctx) {
 			const hgt = groundY === null || !view ? "?" : Math.max(0, view.pos[1] - groundY).toFixed(0);
 			const far = body && view ? Math.hypot(view.pos[0] - body.x, view.pos[1] - body.y, view.pos[2] - body.z) : null;
 			hud.warn = far !== null && far > RANGE * 0.8;
-			hud.stat = `${hgt} m above ground · ${ctx.pose.flightSpeed().toFixed(0)} m/s${far !== null ? ` · ${far.toFixed(0)} of about ${RANGE} m from your character` : ""}${hud.warn ? " · TURN BACK: at the red wall control ends and the drone drops" : ""}`;
+			hud.stat = `${hgt} m above ground · ${ctx.pose.flightSpeed().toFixed(0)} m/s${far !== null ? ` · ${far.toFixed(0)} of about ${RANGE} m from the bot owner's character` : ""}${hud.warn ? " · Turn back: at the red wall control ends and the drone drops" : ""}`;
 			hud.keysHtml = `${K("W", "A", "S", "D")} fly · ${K("Space")} up · ${K("Shift")} or ${K("Ctrl")} down · ${K("Q", "E")} turn · ${mouse} · ${K("G")} drop cargo`;
 		} else {
 			hud.stat = "Turning camera";
@@ -57,9 +57,13 @@ export function createHud(ctx) {
 	// ---- name labels over the picture
 	const labels = opts.labelsCanvas || null, lctx = labels ? labels.getContext("2d") : null;
 	const tmp = new THREE.Vector3();
+	let labelled = true; // something may be on the labels canvas
 	function drawLabels() {
 		if (!lctx) return;
 		if (labels.width !== labels.clientWidth || labels.height !== labels.clientHeight) { labels.width = labels.clientWidth; labels.height = labels.clientHeight; }
+		let any = ctx.rays.ghosts.length > 0; if (!any) for (const it of ctx.entities.items.values()) if (it.player) { any = true; break; }
+		if (!any && !labelled) return; // nothing to draw and nothing to wipe: leave the canvas alone
+		labelled = any;
 		lctx.clearRect(0, 0, labels.width, labels.height);
 		lctx.font = "600 13px Inter, system-ui, sans-serif"; lctx.textAlign = "center";
 		for (const it of ctx.entities.items.values()) {
