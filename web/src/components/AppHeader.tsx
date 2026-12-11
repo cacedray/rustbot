@@ -13,6 +13,8 @@ import { DISCORD_COMMUNITY_URL } from "../links";
 // whichever page is open. Page-specific controls don't live in the bar
 // anymore: they render in the left rail below it, and Log out always sits in
 // the right rail (the "App Header" design handoff moved both out of the bar).
+// The one exception is `identAction`: a single link beside the name, asked
+// for by the owner on 2026-12-11 for a server's Camera view.
 //
 // Self-contained on purpose: auth, the bot list and the node-bot runtime poll
 // all come from here, so any page gets the identical bar by rendering it.
@@ -25,6 +27,9 @@ interface AppHeaderProps {
     identName?: string;
     /** Mono subline under it — counts, address, wipe/seed, the pop meter. */
     identSub?: React.ReactNode;
+    /** One link that belongs to the thing named here, right beside the name
+     *  (a server's Camera view). The only page control inside the bar. */
+    identAction?: React.ReactNode;
     /** Small uppercase tag next to the wordmark (e.g. "Admin"). */
     badge?: string;
     /** Overrides the runtime caption when the page has a better health signal
@@ -37,6 +42,7 @@ interface AppHeaderProps {
 const AppHeader: React.FC<AppHeaderProps> = ({
     identName,
     identSub,
+    identAction,
     badge,
     status,
     actions,
@@ -83,10 +89,13 @@ const AppHeader: React.FC<AppHeaderProps> = ({
                 {badge && <span className="hdr-badge">{badge}</span>}
                 <div className="hdr-divider" />
                 <div className="hdr-ident">
-                    {identName && (
-                        <div className="hdr-ident-name" title={identName}>{identName}</div>
-                    )}
-                    {identSub && <div className="hdr-ident-sub">{identSub}</div>}
+                    <div className="hdr-ident-text">
+                        {identName && (
+                            <div className="hdr-ident-name" title={identName}>{identName}</div>
+                        )}
+                        {identSub && <div className="hdr-ident-sub">{identSub}</div>}
+                    </div>
+                    {identAction && <div className="hdr-ident-action">{identAction}</div>}
                 </div>
                 {status ?? (
                     <div

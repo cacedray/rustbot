@@ -224,7 +224,8 @@
    (name over a mono subline, pop meter inline), the status caption, the nav
    links and the user cluster — sections split by slim centered dividers, not
    full-height rules. Page actions and Log out live BELOW the bar in the side
-   rails (.hdr-rail) — see components/AppHeader.tsx. */
+   rails (.hdr-rail) — see components/AppHeader.tsx. One link may sit beside
+   the name (.hdr-ident-action): a server's Camera view. */
 
 .topbar {
   display: flex;
@@ -276,10 +277,21 @@
 
 .hdr-ident {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 14px;
   min-width: 0;
   flex: 1 1 150px;
 }
+
+/* Name over subline. It does not grow, so an action sits right beside the
+   text and not at the far end of the slot. */
+.hdr-ident-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hdr-ident-action { flex: none; }
 
 .hdr-ident-name {
   font-size: var(--fs-md);
