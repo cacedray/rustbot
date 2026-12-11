@@ -1,6 +1,6 @@
 # Camera: the 3D view of what a team's cameras and drones have seen
 
-**Status 2026-12-11: being built on dev. Not on prod.** This file is the contract
+**Status 2026-12-11: on prod since v0.12.0.** This file is the contract
 the node-bot, backend and web parts are built against. If code and this file
 disagree, one of them is a bug.
 

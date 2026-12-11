@@ -554,7 +554,6 @@ const ServerDashboard = () => {
           >
             <CameraMark />
             <span className="hdr-cam-word">Camera</span>
-            <span className="hdr-cam-tag">3D</span>
           </button>
         }
         actions={

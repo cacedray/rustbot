@@ -119,7 +119,7 @@ water-well / god-rock layers are off the live map. What remains is a link out:
 `gm/rustmapsLink.js` reads the rustmaps map id out of BattleMetrics' own payload
 (one gateway call per wipe) and the dashboard renders a button under the map.
 
-## The camera page (dev only, 2026-12-11)
+## The camera page (prod since v0.12.0, 2026-12-11)
 
 `/servers/:botId/camera` draws in 3D what a Rust+ camera or drone sees and keeps
 every area it has looked at. It is the one feature whose data does **not** flow
