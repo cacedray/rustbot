@@ -136,6 +136,15 @@
 }
 
 .cam-hud-stat { color: var(--text-primary); font-weight: 600; }
+
+/* The frame-rate readout: quiet, at the far end of the bar. */
+.cam-pace {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
 .cam-hud.warn { background: rgba(60, 24, 18, 0.92); box-shadow: inset 3px 0 0 var(--accent); }
 
 .cam-hud kbd {

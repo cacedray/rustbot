@@ -21,6 +21,10 @@ export interface EngineHealth {
   software: boolean;
   /** Map file download progress, null when not downloading. */
   mapLoad: { loaded: number; total: number } | null;
+  /** How smoothly the page runs: frames a second, the longest wait between two
+   *  frames in the last second (ms), and models still being fetched. Null until
+   *  the engine has measured a full second. */
+  pace: { fps: number; slowest: number; loading: number } | null;
 }
 
 export interface CameraViewerHost {
@@ -89,6 +93,7 @@ export const createCameraViewer = (host: CameraViewerHost): CameraViewer => {
       const health: EngineHealth = {
         software: !!s.software,
         mapLoad: map && map.state === "downloading" ? { loaded: map.loaded, total: map.total } : null,
+        pace: s.fps ? { fps: s.fps, slowest: s.slowest ?? 0, loading: s.models?.pending ?? 0 } : null,
       };
       const key = JSON.stringify(health);
       if (key === lastHealth) return;

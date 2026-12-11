@@ -27,6 +27,10 @@ declare module "*/engine/index.js" {
     map?: { state: string; loaded: number; total: number };
     /** The browser renders on the CPU (graphics acceleration off). */
     software?: boolean;
+    /** Frames a second of the page itself, and the longest wait between two frames in the last second (ms). */
+    fps?: number;
+    slowest?: number;
+    models?: { ok: number; pending: number; failed: number };
     hasScene?: boolean;
     err?: string;
     [key: string]: unknown;

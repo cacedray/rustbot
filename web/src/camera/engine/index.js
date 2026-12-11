@@ -82,6 +82,16 @@ export function createViewer(opts = {}) {
 
 	// ---------------- frame loop ----------------
 	let raf = 0, lastLod = 0, lastRender = 0, lastPanel = 0, lastTick = 0, lastFrame = 0, movedAt = null;
+	// How smoothly the page itself runs, for the readout under the picture: frames a second, and the longest wait
+	// between two frames in the last second (one long wait is a visible stutter even at a high average).
+	let paceAt = 0, paceFrames = 0, paceWorst = 0, paceLast = 0;
+	function pace(t) {
+		if (paceLast) { const gap = t - paceLast; if (gap < 2000 && gap > paceWorst) paceWorst = gap; } // (longer than 2 s: the tab was in the background)
+		paceLast = t; paceFrames++;
+		if (t - paceAt < 1000) return;
+		if (paceAt) { stats.fps = Math.round(paceFrames * 1000 / (t - paceAt)); stats.slowest = Math.round(paceWorst); }
+		paceAt = t; paceFrames = 0; paceWorst = 0;
+	}
 	function checkMoved() { // tells the host when the view has gone somewhere new, in Rust coordinates
 		if (!opts.onMoved || (!ctx.view && !ctx.freeCam)) return;
 		const p = camera.position;
@@ -91,6 +101,7 @@ export function createViewer(opts = {}) {
 	}
 	function frame(t) {
 		raf = requestAnimationFrame(frame);
+		pace(t);
 		gfx.resize();
 		// Players: live they are animated all the time; on a snapshot only for a moment after something changed.
 		// At most 60 steps a second, so a fast screen does not redraw the whole scene more often than the motion needs.

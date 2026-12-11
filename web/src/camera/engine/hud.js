@@ -50,6 +50,7 @@ export function createHud(ctx) {
 			entities: stats.entities, mapPrefabs: stats.mapPrefabs, trees: stats.trees, players, figures: stats.figures, ghosts: stats.ghosts, glows: stats.glows || 0,
 			models: { ok: stats.glbOk, pending: stats.glbPending, failed: stats.glbFail }, noPrefab: stats.noPrefab,
 			terrain: stats.terrain, map: { ...ctx.mapLoad }, draws: info.calls, triangles: info.triangles, renders: stats.renders, err: stats.err,
+			fps: stats.fps || 0, slowest: stats.slowest || 0,
 			gpu: ctx.gpuName, software: ctx.SOFTWARE, hasScene: items.size > 0 || ctx.terrain.hasGround(),
 		});
 	}

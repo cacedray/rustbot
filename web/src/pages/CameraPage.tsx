@@ -151,7 +151,7 @@ const CameraPage = () => {
               viewers={session?.viewers ?? []}
               empty={empty}
             />
-            <CameraHudBar hud={ui.hud} />
+            <CameraHudBar hud={ui.hud} pace={ui.health.pace} />
             <CameraControls
               cameraId={cameraId}
               onCameraId={setCameraId}

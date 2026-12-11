@@ -58,7 +58,7 @@ export const useCamera = (
     heading: null,
     engineError: null,
     refused: null,
-    health: { software: false, mapLoad: null },
+    health: { software: false, mapLoad: null, pace: null },
   });
   const socketRef = useRef<CameraSocket | null>(null);
   const viewerRef = useRef<CameraViewer | null>(null);

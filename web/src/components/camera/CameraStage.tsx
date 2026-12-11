@@ -50,7 +50,13 @@ const CameraStage: React.FC<CameraStageProps> = ({ canvasRef, labelsRef, status,
 // What is being flown, its numbers and its keys. A bar UNDER the picture: the
 // picture itself stays free of instructions (owner, 2026-12-11). It keeps its
 // height while nothing is flown, so the controls below do not jump.
-export const CameraHudBar: React.FC<{ hud: CameraHud | null }> = ({ hud }) => (
+interface Pace {
+  fps: number;
+  slowest: number;
+  loading: number;
+}
+
+export const CameraHudBar: React.FC<{ hud: CameraHud | null; pace?: Pace | null }> = ({ hud, pace }) => (
   <div className={`cam-hud${hud?.mode && hud.warn ? " warn" : ""}`}>
     {hud?.mode ? (
       <>
@@ -61,6 +67,17 @@ export const CameraHudBar: React.FC<{ hud: CameraHud | null }> = ({ hud }) => (
       </>
     ) : (
       <span className="cam-hud-keys">Connect a camera or switch on Free cam to move the view.</span>
+    )}
+    {/* How the page itself is running, so "it lags" comes with numbers: a low
+        frame rate, one long frame (a stutter), or models still arriving. */}
+    {pace && (
+      <span
+        className="cam-pace"
+        title="Frames a second, the longest single frame in the last second, and models still being fetched"
+      >
+        {pace.fps} fps · slowest frame {pace.slowest} ms
+        {pace.loading > 0 ? ` · loading ${pace.loading} ${pace.loading === 1 ? "model" : "models"}` : ""}
+      </span>
     )}
   </div>
 );
