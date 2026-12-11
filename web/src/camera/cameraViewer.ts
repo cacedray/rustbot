@@ -67,6 +67,10 @@ export const createCameraViewer = (host: CameraViewerHost): CameraViewer => {
     labelsCanvas: host.labelsCanvas,
     assetBase: ASSET_BASE,
     basisPath: BASIS_PATH,
+    // A real file, not three's blob worker: the site's CSP forbids what the
+    // transcoder needs, and only a worker with its own URL can be given its own
+    // policy (engine/ktx2.js, nginx.conf.template).
+    ktx2WorkerUrl: `${BASIS_PATH}ktx2-worker.js`,
     sendInput: host.sendInput,
     onHud: (hud) =>
       host.onHud({

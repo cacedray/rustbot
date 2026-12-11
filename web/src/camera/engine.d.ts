@@ -40,6 +40,8 @@ declare module "*/engine/index.js" {
     assetBase?: string;
     /** Where the KTX2 basis transcoder files are served (trailing slash). */
     basisPath?: string;
+    /** The KTX2 transcoder worker as a same-origin file (scripts/build-ktx2-worker.mjs). Needed under the site's CSP. */
+    ktx2WorkerUrl?: string;
     sendInput?(buttons: number, x: number, y: number): void;
     onHud?(hud: EngineHud): void;
     /** Every ~500 ms. */

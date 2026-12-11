@@ -150,12 +150,14 @@ export const useCamera = (
           }
           case "changed": {
             if (!index) break;
-            index = {
-              ...index,
-              cells: { ...index.cells, ...(msg.cells ?? {}) },
-              cameras: msg.cameras ?? index.cameras,
-            };
-            pager.addKnown(Object.keys(msg.cells ?? {}).map(Number));
+            // null = a cell the size cap dropped; an empty camera list = no camera changed.
+            const cells = { ...index.cells };
+            for (const [id, cell] of Object.entries(msg.cells ?? {})) {
+              if (cell) cells[id] = cell;
+              else delete cells[id];
+            }
+            index = { ...index, cells, cameras: msg.cameras && msg.cameras.length ? msg.cameras : index.cameras };
+            pager.addKnown(Object.keys(msg.cells ?? {}).filter((id) => cells[id]).map(Number));
             patch({ index });
             break;
           }
@@ -167,9 +169,16 @@ export const useCamera = (
             patch({ session: state });
             break;
           }
-          case "world":
-            setWorld(msg);
+          case "world": {
+            // A live session read the map. On a bot's very first use the index had
+            // no world yet, and without one the overview has nothing to draw on.
+            const world = { levelUrl: msg.levelUrl, size: msg.size, buildDate: msg.buildDate, branch: msg.branch };
+            setWorld(world);
+            index = { wipe: msg.wipe ?? index?.wipe, world, cells: index?.cells ?? {}, cameras: index?.cameras ?? [] };
+            pager.setIndex(index);
+            patch({ index });
             break;
+          }
           case "info": {
             const { t: _t, ...info } = msg;
             viewer.applyInfo(info);

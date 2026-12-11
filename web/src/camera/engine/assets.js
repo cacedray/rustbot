@@ -3,7 +3,7 @@
 // (https://files.facepunch.com/rustplus/) or any proxy that mirrors it.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
+import { makeKtx2Loader } from "./ktx2.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 export const DEFAULT_ASSET_BASE = "https://files.facepunch.com/rustplus/";
@@ -32,7 +32,7 @@ export function createAssets(ctx) {
 	const fetchJson = async (rel) => (await fetchOk(rel)).json();
 	const fetchBuffer = async (rel) => (await fetchOk(rel)).arrayBuffer();
 
-	const ktx2 = new KTX2Loader().setTranscoderPath(ctx.opts.basisPath || DEFAULT_BASIS_PATH).detectSupport(renderer);
+	const ktx2 = makeKtx2Loader({ transcoderPath: ctx.opts.basisPath || DEFAULT_BASIS_PATH, workerUrl: ctx.opts.ktx2WorkerUrl }).detectSupport(renderer);
 	const texCache = new Map();
 	// One GPU texture per file, however many models use it (the stock loader makes one per model).
 	function sharedTextures(parser) {

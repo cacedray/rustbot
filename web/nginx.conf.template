@@ -224,6 +224,22 @@ server {
     proxy_send_timeout 1h;
     }
 
+    # The texture transcoder worker of the camera page, and the one place 'unsafe-eval'
+    # exists on this site. three.js decodes KTX2 textures in a worker whose glue
+    # code (Emscripten embind) builds functions with `new Function`. As a blob
+    # worker it inherited the page's policy and decoded nothing; as a file with
+    # its own URL it is governed by the policy sent with THIS response. A worker
+    # has no DOM, no cookies and no storage of the page; all it is handed is
+    # texture bytes. add_header in a location replaces the server-level set, so
+    # the other three headers are repeated.
+    location = /basis/ktx2-worker.js {
+    root /usr/share/nginx/html;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header X-Frame-Options "DENY" always;
+    }
+
     # The camera page's live stream (docs/camera.md 4.2): straight to node-bot,
     # not through the backend, because ~10 object lists a second would not fit
     # the backend's 2s dashboard relay. Access is checked when the backend hands
