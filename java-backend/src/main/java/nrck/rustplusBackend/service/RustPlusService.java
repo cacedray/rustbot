@@ -630,6 +630,23 @@ public class RustPlusService {
         return payload;
     }
 
+    /**
+     * The Rust+ identity a camera session dials with (docs/camera.md sections 2
+     * and 3): {@code serverId, steam, token, name, authToken}, picked out of
+     * {@link #startPayload} so the two cannot drift. One difference: a failed
+     * token lookup, which leaves the key out of a start, is an explicit null here,
+     * because a camera session has no running instance whose token it could keep.
+     * The map carries the account token: never log it.
+     */
+    public Map<String, Object> cameraIdentity(RustPlusBot bot) {
+        Map<String, Object> start = startPayload(bot);
+        Map<String, Object> identity = new java.util.LinkedHashMap<>();
+        for (String key : List.of("serverId", "steam", "token", "name", "authToken")) {
+            identity.put(key, start.get(key));
+        }
+        return identity;
+    }
+
     /** POST /bots/start for a pairing; false (logged) when the node refused it. */
     private boolean startOnNode(RustPlusBot bot, String origin) {
         try {
@@ -1001,6 +1018,15 @@ public class RustPlusService {
         UsrDetails usrDetails = (UsrDetails) auth.getPrincipal();
         return botRepository.findById(botId)
                 .filter(bot -> isAdmin(usrDetails) || bot.hasAccess(usrDetails.usrId()));
+    }
+
+    /**
+     * The dashboard's access rule ({@link #hasBotAccessNew}) for services outside
+     * this class. Empty for an unknown bot and for no access alike: the dashboard
+     * endpoints answer 403 to both, so a caller cannot probe which bot ids exist.
+     */
+    public Optional<RustPlusBot> accessibleBot(Authentication auth, String botId) {
+        return hasBotAccessNew(auth, botId);
     }
 
     private boolean isAdmin(UsrDetails usrDetails) {

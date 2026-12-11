@@ -71,6 +71,7 @@ const CASES = [
   { path: '/login', expect: /sign in|log in|steam/i, absent: LANDING_H1, note: 'the outage' },
   { path: '/dashboard', absent: LANDING_H1, note: 'redirects to login when signed out' },
   { path: '/admin', absent: LANDING_H1, note: 'redirects when signed out' },
+  { path: '/servers/x/camera', absent: LANDING_H1, note: 'lazy camera page, redirects when signed out' },
   { path: '/', expect: LANDING_H1, note: 'landing still renders' },
   { path: '/rust-live-map', expect: /live rust map|live map/i, absent: LANDING_H1, note: 'prerendered page' },
   { path: '/rust-plus-bot-commands', expect: /command/i, absent: LANDING_H1, note: 'prerendered docs' },

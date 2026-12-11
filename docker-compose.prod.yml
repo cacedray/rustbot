@@ -215,6 +215,12 @@ services:
       # ~28 min; set to 0 only to fall back to the old reconnect-every-cycle
       # behavior, which still delivers everything, just noisily.
       FCM_MCS_ACK: ${FCM_MCS_ACK:-}
+      # The camera page's store of what a team's cameras have seen (docs/camera.md):
+      # one folder per bot on the camera_data volume. Unset = nothing is remembered
+      # across restarts.
+      CAMERA_DATA_DIR: /var/lib/camera
+    volumes:
+      - camera_data:/var/lib/camera
     depends_on:
       - backend
       - bmgateway
@@ -291,10 +297,14 @@ services:
       start_period: 10s
     environment:
       BACKEND_HOST: rustplusbackend
+      # /camws (the camera page's websocket) goes straight to node-bot.
+      BOT_HOST: rustplusapp
     volumes:
       - web_logs:/var/log/rustweb
     depends_on:
       - backend
+      # nginx will not start while the /camws upstream name does not resolve.
+      - app
     ports:
       # Bound to loopback: on the home server this was 0.0.0.0 because the LAN
       # was trusted. A cloud box's 5173 would be open to the internet, next to
@@ -394,6 +404,9 @@ volumes:
   # externally-named stack_mongo_data.
   mongo_data:
   web_logs:
+  # What the camera page remembers per bot (node-bot writes, docs/camera.md).
+  # Disposable: a wipe empties it and a scan refills it, so it is not backed up.
+  camera_data:
   # The visitor log: visits-YYYY-MM-DD.jsonl, written by the public beacon and
   # read by /admin/visitors. Its own volume so a week of traffic can be copied
   # off (or deleted) on its own, and so visitor IPs never land in the Mongo

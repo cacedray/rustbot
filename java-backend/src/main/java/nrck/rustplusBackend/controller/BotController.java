@@ -4,6 +4,7 @@ import nrck.rustplusBackend.model.ChatLogRequest;
 import nrck.rustplusBackend.model.RustDevice;
 import nrck.rustplusBackend.model.RustPlusBot;
 import nrck.rustplusBackend.model.ServerNameRequest;
+import nrck.rustplusBackend.service.CameraService;
 import nrck.rustplusBackend.service.ChatLogService;
 import nrck.rustplusBackend.service.RustPlusService;
 import org.springframework.http.ResponseEntity;
@@ -16,10 +17,12 @@ public class BotController {
 
     private final RustPlusService rustplusService;
     private final ChatLogService chatLogService;
+    private final CameraService cameraService;
 
-    public BotController(RustPlusService rustplusService, ChatLogService chatLogService) {
+    public BotController(RustPlusService rustplusService, ChatLogService chatLogService, CameraService cameraService) {
         this.rustplusService = rustplusService;
         this.chatLogService = chatLogService;
+        this.cameraService = cameraService;
     }
 
     // What this account may have: {maxBots, maxRunningBots}. The dashboard header
@@ -150,6 +153,13 @@ public class BotController {
         if (name == null || bmId == null) return ResponseEntity.badRequest().build();
         return rustplusService.dashboardRemoveGroupMember(authentication, botId,
                 String.valueOf(name), String.valueOf(bmId));
+    }
+
+    // One-time ticket for the camera page's own websocket to node-bot
+    // (docs/camera.md section 3). Same access rule as the dashboard.
+    @PostMapping("/camera/ticket")
+    public ResponseEntity<String> cameraTicket(Authentication authentication, @RequestParam String botId) {
+        return cameraService.ticket(authentication, botId);
     }
 
     @PostMapping("/addDevice")

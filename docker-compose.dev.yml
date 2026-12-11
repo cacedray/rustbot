@@ -161,6 +161,11 @@ services:
       # push registrations off. That is the 2026-07-30 incident, and it must not
       # be one edit away from happening again. Prod states its own value.
       FCM_LISTEN_DEFAULT: ${FCM_LISTEN_DEFAULT:-false}
+      # Dev never refreshes account tokens. Its Mongo holds copies of prod's
+      # credentials; the device check already skips those, but a credentials
+      # document given dev's device id for a test (the camera page needs one
+      # usable token) would otherwise be re-registered with Facepunch from here.
+      RUSTPLUS_TOKEN_REFRESH_ENABLED: ${RUSTPLUS_TOKEN_REFRESH_ENABLED:-false}
       # Admin console viewer: where nginx's mirrored logs live (web_logs volume).
       WEB_LOG_DIR: /var/log/rustweb
       # Visitor analytics (page views + clicks) as one JSONL file per UTC day.
@@ -251,11 +256,18 @@ services:
       # Kill switch for the MCS heartbeat ack (node-bot/fcm/mcsHeartbeat.js).
       # ON by default; set to 0 to fall back to reconnecting every ~28 min.
       FCM_MCS_ACK: ${FCM_MCS_ACK:-}
+      # The camera page's store of what a team's cameras have seen (docs/camera.md):
+      # one folder per bot on the camera_data volume. Unset = nothing is remembered
+      # across restarts.
+      CAMERA_DATA_DIR: /var/lib/camera
+    volumes:
+      - camera_data:/var/lib/camera
     depends_on:
       - backend
       - bmgateway
     # Ports 2266 (REST) and 7090 (status WS) are internal — reached by the
-    # backend over the compose network as dev-rustplusapp.
+    # backend over the compose network as dev-rustplusapp, and by nginx for the
+    # camera page's websocket (/camws, ticketed; docs/camera.md).
 
   bmgateway:
     build:
@@ -325,12 +337,16 @@ services:
     environment:
       # nginx.conf.template renders /api and /ws proxies against this host.
       BACKEND_HOST: dev-rustplusbackend
+      # /camws (the camera page's websocket) goes straight to node-bot.
+      BOT_HOST: dev-rustplusapp
     volumes:
       # nginx mirrors access/error logs here for the admin console viewer;
       # the backend mounts the same volume read-only and tails it.
       - web_logs:/var/log/rustweb
     depends_on:
       - backend
+      # nginx will not start while the /camws upstream name does not resolve.
+      - app
     ports:
       - "5174:5173"
 
@@ -439,6 +455,9 @@ volumes:
   # nginx's mirrored access/error logs, tailed by the backend for the admin
   # console viewer (size-capped by web/rotate-logs.sh inside the web container).
   web_logs:
+  # What the camera page remembers per bot (node-bot writes, docs/camera.md).
+  # Disposable: a wipe empties it and a scan refills it, so it is not backed up.
+  camera_data:
   # The visitor log: visits-YYYY-MM-DD.jsonl, written by the backend's public
   # beacon endpoint and read by /admin/visitors. Its own volume so a week of
   # traffic can be copied off (or deleted) without touching anything else, and

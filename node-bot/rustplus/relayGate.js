@@ -25,6 +25,12 @@
 const DEFAULT_WINDOW_MS = 15 * 60 * 1000;
 const DEFAULT_MAX_DIALS_PER_MIN = 12;
 const DEFAULT_MAX_SOCKETS_PER_ACCOUNT = 2;
+// The camera page's live session (docs/camera.md 4.3) is its own relay socket
+// on the bot owner's account, held BESIDE the bots' cap rather than inside it,
+// so watching a camera never knocks a bot offline: at most 2 bot sockets + 1
+// camera socket per account. 5 parallel sockets on one account measured fine
+// (docs/rustplus-relay.md section 10).
+const DEFAULT_MAX_CAMERA_SOCKETS_PER_ACCOUNT = 1;
 // push/register is the one Facepunch call that is not a socket. Two pools,
 // independent and stack-wide, per rolling hour: the link flow (user-driven,
 // so junk-able) and the weekly refresh. Separate so a flood of junk link
@@ -56,6 +62,10 @@ function gateSettingsFromEnv(env = process.env) {
 		maxPushRegisterPerHour: positiveInt(
 			env.RELAY_MAX_PUSH_REGISTER_PER_HOUR,
 			DEFAULT_MAX_PUSH_REGISTER_PER_HOUR,
+		),
+		maxCameraSocketsPerAccount: positiveInt(
+			env.RELAY_MAX_CAMERA_SOCKETS_PER_ACCOUNT,
+			DEFAULT_MAX_CAMERA_SOCKETS_PER_ACCOUNT,
 		),
 	};
 }
@@ -101,12 +111,14 @@ class RelayGate {
 		maxDialsPerMin = DEFAULT_MAX_DIALS_PER_MIN,
 		maxSocketsPerAccount = DEFAULT_MAX_SOCKETS_PER_ACCOUNT,
 		maxPushRegisterPerHour = DEFAULT_MAX_PUSH_REGISTER_PER_HOUR,
+		maxCameraSocketsPerAccount = DEFAULT_MAX_CAMERA_SOCKETS_PER_ACCOUNT,
 	} = {}) {
 		this.now = now;
 		this.windowMs = windowMs;
 		this.maxDialsPerMin = maxDialsPerMin;
 		this.maxSocketsPerAccount = maxSocketsPerAccount;
 		this.maxPushRegisterPerHour = maxPushRegisterPerHour;
+		this.maxCameraSocketsPerAccount = maxCameraSocketsPerAccount;
 		// pool -> push/register call timestamps inside the last hour.
 		this.pushRegisters = Object.fromEntries(PUSH_REGISTER_POOLS.map((p) => [p, []]));
 		// The gate starts CLOSED: until the persisted state has been read from
@@ -126,6 +138,10 @@ class RelayGate {
 		// socket slots. Sticky while the bot runs (released on stop), so a
 		// third bot cannot take a slot just because the first is mid-backoff.
 		this.sockets = new Map();
+		// The holders in `sockets` that were claimed with an `extra` allowance
+		// (camera sessions). Counted only against that allowance, never
+		// against the bots' cap, and the bots' claims never count them.
+		this.extraSockets = new Set();
 	}
 
 	isOpen() {
@@ -263,10 +279,14 @@ class RelayGate {
 		return true;
 	}
 
-	socketsFor(steamId) {
+	// Slots the account holds in one pool: the bots' (extra false) or the
+	// allowance beyond it (extra true).
+	socketsFor(steamId, { extra = false } = {}) {
 		const want = String(steamId);
 		let n = 0;
-		for (const s of this.sockets.values()) if (s === want) n += 1;
+		for (const [id, s] of this.sockets) {
+			if (s === want && this.extraSockets.has(id) === !!extra) n += 1;
+		}
 		return n;
 	}
 
@@ -274,26 +294,42 @@ class RelayGate {
 		return this.sockets.has(String(botId));
 	}
 
-	// Would this bot be refused a slot right now?
-	accountBusy(botId, steamId) {
-		const held = this.sockets.get(String(botId));
-		if (held === String(steamId)) return false;
-		return this.socketsFor(steamId) >= this.maxSocketsPerAccount;
+	// Would this bot be refused a slot right now? `extra` (a count, e.g.
+	// maxCameraSocketsPerAccount) asks about the allowance beyond the bots'
+	// cap instead of the cap itself.
+	accountBusy(botId, steamId, { extra = 0 } = {}) {
+		const id = String(botId);
+		if (this.sockets.get(id) === String(steamId) && this.extraSockets.has(id) === extra > 0) {
+			return false;
+		}
+		return extra > 0
+			? this.socketsFor(steamId, { extra: true }) >= extra
+			: this.socketsFor(steamId) >= this.maxSocketsPerAccount;
 	}
 
 	// Take (or keep) one of the account's relay socket slots. Idempotent.
-	claimSocket(botId, steamId) {
+	// With `extra` > 0 the slot comes from an allowance of that size held
+	// beside the bots' cap (the camera session, key `camera:<botId>`).
+	claimSocket(botId, steamId, { extra = 0 } = {}) {
 		const id = String(botId);
 		const acct = String(steamId);
-		if (this.sockets.get(id) === acct) return true;
-		this.sockets.delete(id); // a bot whose account changed re-claims fresh
-		if (this.socketsFor(acct) >= this.maxSocketsPerAccount) return false;
+		const wantExtra = extra > 0;
+		if (this.sockets.get(id) === acct && this.extraSockets.has(id) === wantExtra) return true;
+		// a holder whose account (or pool) changed re-claims fresh
+		this.sockets.delete(id);
+		this.extraSockets.delete(id);
+		const full = wantExtra
+			? this.socketsFor(acct, { extra: true }) >= extra
+			: this.socketsFor(acct) >= this.maxSocketsPerAccount;
+		if (full) return false;
 		this.sockets.set(id, acct);
+		if (wantExtra) this.extraSockets.add(id);
 		return true;
 	}
 
 	releaseSocket(botId) {
 		this.sockets.delete(String(botId));
+		this.extraSockets.delete(String(botId));
 	}
 
 	// GET /relay/gate and /stats `relayGate`.
@@ -319,7 +355,11 @@ class RelayGate {
 					{ lastHour: this.pushRegisters[pool].length, maxPerHour: this.maxPushRegisterPerHour },
 				]),
 			),
-			sockets: { maxPerAccount: this.maxSocketsPerAccount, perAccount },
+			sockets: {
+				maxPerAccount: this.maxSocketsPerAccount,
+				maxCameraPerAccount: this.maxCameraSocketsPerAccount,
+				perAccount,
+			},
 		};
 	}
 }
@@ -331,6 +371,7 @@ module.exports = {
 	DEFAULT_WINDOW_MS,
 	DEFAULT_MAX_DIALS_PER_MIN,
 	DEFAULT_MAX_SOCKETS_PER_ACCOUNT,
+	DEFAULT_MAX_CAMERA_SOCKETS_PER_ACCOUNT,
 	DEFAULT_MAX_PUSH_REGISTER_PER_HOUR,
 	PUSH_REGISTER_POOLS,
 };

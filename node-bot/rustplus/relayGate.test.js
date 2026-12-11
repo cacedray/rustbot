@@ -39,6 +39,7 @@ test("defaults: 15 min window, 12 dials/min, 2 sockets per account; env override
 		maxDialsPerMin: 12,
 		maxSocketsPerAccount: 2,
 		maxPushRegisterPerHour: 20, // per pool (link, refresh)
+		maxCameraSocketsPerAccount: 1, // beside the bots' cap (docs/camera.md 4.3)
 	});
 	assert.deepEqual(
 		gateSettingsFromEnv({
@@ -47,7 +48,13 @@ test("defaults: 15 min window, 12 dials/min, 2 sockets per account; env override
 			RELAY_MAX_SOCKETS_PER_ACCOUNT: "1",
 			RELAY_MAX_PUSH_REGISTER_PER_HOUR: "5",
 		}),
-		{ windowMs: 60000, maxDialsPerMin: 3, maxSocketsPerAccount: 1, maxPushRegisterPerHour: 5 },
+		{
+			windowMs: 60000,
+			maxDialsPerMin: 3,
+			maxSocketsPerAccount: 1,
+			maxPushRegisterPerHour: 5,
+			maxCameraSocketsPerAccount: 1,
+		},
 	);
 	// Junk falls back to the default rather than to 0 (which would mean "no traffic ever").
 	assert.equal(gateSettingsFromEnv({ RELAY_MAX_DIALS_PER_MIN: "abc" }).maxDialsPerMin, 12);
@@ -276,4 +283,50 @@ test("#6 re-arm on an open gate changes nothing (the window is kept)", () => {
 	assert.equal(gate.isOpen(), false, "b1/b2 still counted: re-arming an open gate is no reset");
 	assert.equal(gate.rearm(), true, "a tripped gate re-arms");
 	assert.equal(gate.isOpen(), true);
+});
+
+// --- the camera allowance (docs/camera.md 4.3) ---
+
+test("camera allowance: 2 bot sockets + 1 camera socket per account, pools never mix", () => {
+	const { gate } = openGate();
+	const cam = { extra: gate.maxCameraSocketsPerAccount };
+	assert.equal(gate.maxCameraSocketsPerAccount, 1);
+	assert.equal(gate.claimSocket("camera:b1", "s1", cam), true, "camera first, account empty");
+	// The camera does not eat a bot slot.
+	assert.equal(gate.claimSocket("b1", "s1"), true);
+	assert.equal(gate.accountBusy("b2", "s1"), false);
+	assert.equal(gate.claimSocket("b2", "s1"), true);
+	assert.equal(gate.claimSocket("b3", "s1"), false, "bots' cap unchanged");
+	// A second camera on the same account is over the allowance.
+	assert.equal(gate.accountBusy("camera:b2", "s1", cam), true);
+	assert.equal(gate.claimSocket("camera:b2", "s1", cam), false);
+	assert.equal(gate.accountBusy("camera:b1", "s1", cam), false, "a holder is never busy");
+	assert.equal(gate.claimSocket("camera:b1", "s1", cam), true, "idempotent");
+	assert.equal(gate.claimSocket("camera:x", "s2", cam), true, "other accounts have their own");
+	gate.releaseSocket("camera:b1");
+	assert.equal(gate.claimSocket("camera:b2", "s1", cam), true, "release frees the camera slot");
+	assert.deepEqual(gate.snapshot().sockets, {
+		maxPerAccount: 2,
+		maxCameraPerAccount: 1,
+		perAccount: { s1: ["b1", "b2", "camera:b2"], s2: ["camera:x"] },
+	});
+});
+
+test("camera allowance: full bot slots do not block a camera, and a camera never unblocks a bot", () => {
+	const { gate } = openGate();
+	gate.claimSocket("b1", "s1");
+	gate.claimSocket("b2", "s1");
+	assert.equal(gate.claimSocket("camera:b1", "s1", { extra: 1 }), true);
+	gate.releaseSocket("camera:b1");
+	assert.equal(gate.claimSocket("b3", "s1"), false, "releasing the camera frees no bot slot");
+});
+
+test("RELAY_MAX_CAMERA_SOCKETS_PER_ACCOUNT sets the allowance; junk falls back to 1", () => {
+	assert.equal(gateSettingsFromEnv({ RELAY_MAX_CAMERA_SOCKETS_PER_ACCOUNT: "2" }).maxCameraSocketsPerAccount, 2);
+	assert.equal(gateSettingsFromEnv({ RELAY_MAX_CAMERA_SOCKETS_PER_ACCOUNT: "0" }).maxCameraSocketsPerAccount, 1);
+	const gate = new RelayGate(gateSettingsFromEnv({ RELAY_MAX_CAMERA_SOCKETS_PER_ACCOUNT: "2" }));
+	gate.load({ tripped: false });
+	assert.equal(gate.claimSocket("camera:a", "s1", { extra: 2 }), true);
+	assert.equal(gate.claimSocket("camera:b", "s1", { extra: 2 }), true);
+	assert.equal(gate.claimSocket("camera:c", "s1", { extra: 2 }), false);
 });

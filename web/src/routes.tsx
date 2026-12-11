@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import Login from './pages/Login';
 import Landing from './pages/Landing';
@@ -18,6 +18,12 @@ import AdminConsole from './pages/admin/Console';
 import AdminVisitors from './pages/admin/Visitors';
 import ServerDashboard from './pages/ServerDashboard';
 import ProtectedRoute from './components/ProtectedRoute';
+
+// Lazy: the camera page carries three.js and the 3D engine, several hundred kB
+// that nobody else needs. Suspense sits INSIDE ProtectedRoute, so a signed-out
+// visit (and the build-time prerender, where `restoring` is true) never starts
+// loading the chunk at all.
+const CameraPage = lazy(() => import('./pages/CameraPage'));
 
 // The route table, split out of App.tsx so the SAME element tree can be
 // rendered by two routers: BrowserRouter in the browser (App.tsx) and a static
@@ -56,6 +62,18 @@ const AppRoutes: React.FC = () => (
       element={
         <ProtectedRoute>
           <ServerDashboard />
+        </ProtectedRoute>
+      }
+    />
+    {/* The 3D view of what the team's cameras and drones have seen
+        (docs/camera.md). */}
+    <Route
+      path="/servers/:botId/camera"
+      element={
+        <ProtectedRoute>
+          <Suspense fallback={null}>
+            <CameraPage />
+          </Suspense>
         </ProtectedRoute>
       }
     />

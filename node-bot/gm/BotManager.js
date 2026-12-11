@@ -17,6 +17,8 @@ const {
 } = require("../rustplus/egressPool.js");
 const { SocksProxyAgent } = require("socks-proxy-agent");
 const { RelayGate, gateSettingsFromEnv } = require("../rustplus/relayGate.js");
+const { CameraHub } = require("../camera/cameraHub.js");
+const { createCameraStoreFromEnv } = require("../camera/cameraStore.js");
 const { TokenRefusals } = require("../rustplus/authTokens.js");
 const { serverKeyOf, decodeAuthToken } = require("../rustplus/relayRoute.js");
 const {
@@ -113,6 +115,18 @@ class BotManager {
 		this.tokenRejectionTimer = null;
 		// channelId -> last "bot not connected" notice (Discord), throttled.
 		this.notConnectedNoticeAt = {};
+		// The camera page (docs/camera.md): tickets, the browser websocket,
+		// live sessions on their own relay sockets under the same gate, and
+		// the store of what was seen. Starts no timer until someone connects.
+		this.camera = new CameraHub({
+			store: createCameraStoreFromEnv(process.env, { log: makeLog("camera:store") }),
+			relay: {
+				gate: this.relayGate,
+				refusals: this.tokenRefusals,
+				noteFailure: (evt) => this.noteRelayFailure(evt),
+				reportRejected: (claims) => this.reportAuthTokenRejected(claims),
+			},
+		});
 	}
 
 	// RustPlusBot.initConnection asks here on every (re)dial; assignment is
@@ -180,6 +194,12 @@ class BotManager {
 		// a fatal uncaughtException for every tenant. The running-bot list does
 		// not change (paused bots stay running), so no status push is needed.
 		setImmediate(() => {
+			// Camera sessions are relay sockets too.
+			try {
+				if (this.camera) this.camera.onRelayGateTripped();
+			} catch (err) {
+				log.warn("closing camera sessions failed:", err && err.message);
+			}
 			for (const bot of this.relayBots()) {
 				try {
 					bot.pauseForRelayGate();
@@ -964,6 +984,12 @@ class BotManager {
 		this.relayGateLoadTimer = null;
 		this.relayTripPersistTimer = null;
 		this.tokenRejectionTimer = null;
+		// Camera sessions unsubscribe and close; dirty cells are written.
+		try {
+			if (this.camera) this.camera.shutdown();
+		} catch (err) {
+			log.warn("camera shutdown failed:", err && err.message);
+		}
 	}
 
 	getServerName(botId) {
@@ -1073,6 +1099,8 @@ class BotManager {
 				hasMap: !!feed.map,
 			})),
 			fcmConnections: Object.keys(this.fcmConnections).length,
+			// The camera page: live sessions, viewers, per-bot store size.
+			camera: this.camera ? this.camera.stats() : null,
 			// The relay dead switch, its dial budget and per-account socket slots.
 			// Account tokens appear as claims only (never the token).
 			relayGate: { ...this.relayGate.snapshot(), refusedTokens: this.tokenRefusals.snapshot() },

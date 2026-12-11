@@ -73,7 +73,12 @@ with `{AuthToken, DeviceId, PushKind: 3, PushToken}` answers
    becomes **2** (was 4). Neither stack's `.env` overrides it.
 2. **At most 2 relay sockets per Steam account** (`RELAY_MAX_SOCKETS_PER_ACCOUNT`,
    default 2), enforced in node-bot independent of (1). A bot over the cap does not
-   dial; state `account_busy`.
+   dial; state `account_busy`. **Plus** `RELAY_MAX_CAMERA_SOCKETS_PER_ACCOUNT`
+   (default 1) camera-page sockets, held beside that cap under the key
+   `camera:<botId>` (docs/camera.md 4.3). Bots never count camera sockets and
+   cameras never count bot sockets, so an account holds at most 2 bot + 1 camera
+   sockets; with the owner's phone app that is 4, inside the 5 measured in
+   section 10.
 3. **Unchanged request rates.** Every poll interval stays what it was on direct.
    The relay changes the transport, nothing else.
 4. **Never dial with a token we know is expired.** Decode `exp` locally; if it is
@@ -106,12 +111,15 @@ One gate per node-bot process, pure logic in `node-bot/rustplus/relayGate.js`.
   or more distinct Steam accounts**.
 - Refresh calls (section 6) count too, as pseudo-bot `refresh:<steamId>`; from the
   link flow only Facepunch 429s count (section 6b).
+- Camera sessions count as pseudo-bot `camera:<botId>` with the bots' failure
+  table (401/403/429/other 4xx count; 404/5xx/network/closed-early do not).
 - `POST /relay/trip` (admin, manual) trips it immediately, for testing.
 
 One user's expired or revoked token (at most 2 bots) never trips it alone; that
 account just goes `relink_needed`.
 
 **When tripped:**
+- every camera session is closed (`relay_paused`);
 - every relay socket is closed; no relay dial, no `push/register` refresh, no
   `history/read`: **zero requests to companion-rust.facepunch.com** until re-armed;
 - relay bots go to state `relay_paused` (they stay "running" in the backend so a
@@ -163,7 +171,7 @@ match → `down` with `serverStatus: "unknown"`.
 | `relink_needed` | account token missing, expired, or 403 | link Rust+ again |
 | `repair_needed` | no relay id (legacy bot on an updated server, or no address at all) | pair the server again in game |
 | `pairing_rejected` | `getInfo` → `not_found` (existing latch) | pair the server again in game |
-| `account_busy` | the Steam account already has 2 relay sockets | stop another bot |
+| `account_busy` | the Steam account already has 2 relay sockets (camera sockets are not counted) | stop another bot |
 | `relay_paused` | the gate is tripped | none (operator) |
 | `down` | anything else: unreachable while BM says online, 429, 5xx | none |
 
@@ -275,7 +283,9 @@ it maps `state` to its own copy.
   `200 {token}` | `403` | `409 device_mismatch` | `429` | `503 gate_closed`.
 - `GET /bots/connections` → `{ "<botId>": <conn shape> }` for every running bot.
 - `GET /relay/gate` → gate snapshot; `POST /relay/rearm`; `POST /relay/trip {reason}`.
-- `GET /stats` gains per-bot `route`, `serverId`, `conn` and top-level `relayGate`.
+- `GET /stats` gains per-bot `route`, `serverId`, `conn` and top-level `relayGate`
+  (its `sockets` carry `maxCameraPerAccount`, and `perAccount` lists
+  `camera:<botId>` holders) and `camera` `{sessions, viewers, tickets, bots}`.
 
 ### backend → web
 - `GET /bots/connections` → node's map filtered to the caller's accessible bots.

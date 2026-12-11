@@ -11,6 +11,11 @@ const addServerRoute = require("./routes/bots");
 const addUserRoute = require("./routes/user");
 const addDiscordRoute = require("./routes/discord");
 const addRelayRoute = require("./routes/relay");
+const addCameraRoute = require("./routes/camera");
+const { refuseUpgrade } = require("../camera/cameraHub.js");
+
+// The one websocket on this port: the camera page's stream (docs/camera.md 4.2).
+const CAMERA_STREAM_PATH = "/camera/stream";
 
 const username = process.env.BACKEND_USERNAME;
 const password = process.env.BACKEND_PASSWORD;
@@ -104,6 +109,8 @@ class RestHandler {
 		this.app.use("/discord", addDiscordRoute(this.botManager));
 		// The relay dead switch: GET /relay/gate, POST /relay/rearm, POST /relay/trip.
 		this.app.use("/relay", addRelayRoute(this.botManager));
+		// The camera page: POST /camera/ticket, GET /camera/stats.
+		this.app.use("/camera", addCameraRoute(this.botManager));
 		// Runtime snapshot for the admin panel (proxied by the backend's /admin/runtime).
 		this.app.get("/stats", (req, res) => {
 			try {
@@ -124,9 +131,39 @@ class RestHandler {
 	}
 
 	startListen(port) {
-		this.app.listen(port, () => {
+		this.server = this.app.listen(port, () => {
 			log.info(`control API listening on port ${port}`);
 		});
+		this.server.on("upgrade", (req, socket, head) => this.handleUpgrade(req, socket, head));
+	}
+
+	// Node hands EVERY upgrade request to this listener once one exists (with
+	// none, Node 22 ran upgrades through express like plain requests, so they
+	// met the control-key gate: 401 {"error":"control key required"}).
+	// /camera/stream is the camera page's websocket, authorised by its
+	// one-time ticket (a browser cannot send X-Bot-Key). Every other upgrade
+	// is refused as before: 401 and the same log line without the key, 404
+	// with it (no other route ever upgraded).
+	handleUpgrade(req, socket, head) {
+		socket.on("error", () => {});
+		let pathname = null;
+		try {
+			pathname = new URL(req.url, "http://node-bot").pathname;
+		} catch {
+			pathname = null;
+		}
+		if (pathname === CAMERA_STREAM_PATH && this.botManager.camera) {
+			this.botManager.camera.handleUpgrade(req, socket, head);
+			return;
+		}
+		if (!matchesControlKey(req.headers[CONTROL_HEADER], this.controlKey)) {
+			log.warn(
+				`rejected unauthenticated ${req.method} ${req.url} from ${socket.remoteAddress}`,
+			);
+			refuseUpgrade(socket, 401, { error: "control key required" });
+			return;
+		}
+		refuseUpgrade(socket, 404, { error: "not found" });
 	}
 
 	connectBackend() {

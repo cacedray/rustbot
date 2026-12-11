@@ -542,6 +542,7 @@ const ServerDashboard = () => {
           </>
         }
         actions={
+          <>
           <button
             className={`ghost-btn${bot?.running ? " danger" : ""}`}
             disabled={!bot || powerBusy}
@@ -556,6 +557,17 @@ const ServerDashboard = () => {
           >
             {powerBusy ? "…" : bot?.running ? "Stop bot" : "Start bot"}
           </button>
+          {/* The 3D camera view (docs/camera.md). It works with the bot
+              stopped too: the stored areas need no live connection. */}
+          <button
+            className="ghost-btn"
+            type="button"
+            onClick={() => navigate(`/servers/${botId}/camera`)}
+            title="See in 3D what a camera or drone on this server sees"
+          >
+            Camera
+          </button>
+          </>
         }
       />
 

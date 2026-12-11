@@ -14,7 +14,9 @@ import {
 // here — hover/click come free (group markers use onClick, group placement
 // uses onMapClick → imageToWorld).
 
-export type MarkerKind = "teammate" | "monument" | "lab" | "group";
+// camera/drone/view are the camera page's (pages/CameraPage.tsx, styled in
+// camera/camera.css); the dashboard never emits them.
+export type MarkerKind = "teammate" | "monument" | "lab" | "group" | "camera" | "drone" | "view";
 
 export interface MapMarkerItem {
   id: string;
@@ -30,6 +32,7 @@ export interface MapMarkerItem {
   // again.
   jump?: boolean;
   onClick?: () => void; // clickable markers (groups) open a map panel
+  heading?: number; // compass degrees, exposed as --heading (the camera view arrow)
 }
 
 export interface MarkerLayerSpec {
@@ -46,6 +49,13 @@ interface LiveMapProps {
   dimmed?: boolean; // bot offline — keep the last picture but mute it
   placing?: boolean; // group placement mode: crosshair, markers click-through
   onMapClick?: (world: WorldPoint) => void;
+  // Drawn inside the zoomed world, above the grid and below the markers (the
+  // camera page's stored-area cells).
+  overlay?: React.ReactNode;
+  // Draw the overlay and markers on a plain square when there is no picture:
+  // the camera page has a map size from its own store while the bot that
+  // would fetch the image is stopped.
+  allowBlank?: boolean;
 }
 
 const MAX_ZOOM_OVER_FIT = 8;
@@ -103,7 +113,17 @@ const GridOverlay: React.FC<{ meta: MapMeta }> = ({ meta }) => {
   );
 };
 
-const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dimmed, placing, onMapClick }) => {
+const LiveMap: React.FC<LiveMapProps> = ({
+  imageUrl,
+  meta,
+  layers,
+  showGrid,
+  dimmed,
+  placing,
+  onMapClick,
+  overlay,
+  allowBlank,
+}) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   // Pan/zoom lives OUTSIDE React state: mousemove/wheel write the transform
@@ -247,7 +267,7 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >
-      {!imageUrl || !meta ? (
+      {!meta || (!imageUrl && !allowBlank) ? (
         <div className="live-map-pending">waiting for the server map…</div>
       ) : (
         <div
@@ -255,15 +275,20 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
           className="live-map-world"
           style={{ width: meta.imageWidth, height: meta.imageHeight }}
         >
-          <img
-            className="live-map-img"
-            src={imageUrl}
-            width={meta.imageWidth}
-            height={meta.imageHeight}
-            alt="server map"
-            draggable={false}
-          />
+          {imageUrl ? (
+            <img
+              className="live-map-img"
+              src={imageUrl}
+              width={meta.imageWidth}
+              height={meta.imageHeight}
+              alt="server map"
+              draggable={false}
+            />
+          ) : (
+            <div className="live-map-blank" style={{ width: meta.imageWidth, height: meta.imageHeight }} />
+          )}
           {showGrid && <GridOverlay meta={meta} />}
+          {overlay}
           {layers.map((layer) => {
             if (!layer.visible) return null;
             const pts = layer.items.map((item) => ({
@@ -276,7 +301,11 @@ const LiveMap: React.FC<LiveMapProps> = ({ imageUrl, meta, layers, showGrid, dim
                 className={`mm mm-${item.kind}${item.dead ? " dead" : ""}${
                   item.jump ? " jump" : ""
                 }`}
-                style={{ left: px, top: py }}
+                style={
+                  item.heading === undefined
+                    ? { left: px, top: py }
+                    : ({ left: px, top: py, "--heading": `${item.heading}deg` } as React.CSSProperties)
+                }
                 title={item.title}
                 // Clickable markers swallow the press so it never starts
                 // a drag / fires onMapClick (the zoom buttons' idiom).

@@ -119,6 +119,18 @@ water-well / god-rock layers are off the live map. What remains is a link out:
 `gm/rustmapsLink.js` reads the rustmaps map id out of BattleMetrics' own payload
 (one gateway call per wipe) and the dashboard renders a button under the map.
 
+## The camera page (dev only, 2026-12-11)
+
+`/servers/:botId/camera` draws in 3D what a Rust+ camera or drone sees and keeps
+every area it has looked at. It is the one feature whose data does **not** flow
+through the backend: the backend only checks access and hands out a single-use
+ticket, and the browser then holds its own websocket to node-bot (`/camws`).
+node-bot opens a **second relay socket** for the live session (its own minimal
+protobuf, nothing shared with `RustPlusBot`) and stores what was seen as files on
+the `camera_data` volume. Models, textures and the map file come straight from
+Facepunch's public file server into the browser. Contract:
+[docs/camera.md](docs/camera.md).
+
 ## Per-account limits
 
 | Limit | Property (env) | Default | Enforced where |

@@ -3,6 +3,10 @@
 # that exist in the environment — ${BACKEND_HOST} is replaced, nginx runtime vars
 # ($host, $remote_addr, ...) are left alone. BACKEND_HOST defaults to
 # "rustplusbackend" (prod container name); dev overrides it with dev-rustplusbackend.
+# BOT_HOST (node-bot, for the camera socket /camws) works the same way: the
+# Dockerfile defaults it to "rustplusapp", dev sets dev-rustplusapp. It must be
+# set: an unsubstituted ${BOT_HOST} is an unknown nginx variable and nginx
+# refuses to start.
 
 # The external scheme. A Cloudflare Tunnel terminates TLS at the edge and reaches
 # this nginx over plain HTTP, so $scheme is "http" even when the browser is on
@@ -33,6 +37,8 @@ map $http_x_forwarded_proto $client_proto {
 #     bounds a recovered one to ten minutes, but ten minutes of a log file is
 #     still a login.
 #   * the websocket's legacy `?token=<jwt>` carrier — a 24h session token.
+#   * the camera socket's `/camws?ticket=` — single use and 60s, but until it
+#     is used it opens a live camera on someone's Rust+ account.
 #
 # These logs are no longer just files on a box: they are mirrored onto the
 # shared web_logs volume and rendered in the admin panel at /admin/console/web.
@@ -46,7 +52,7 @@ map $http_x_forwarded_proto $client_proto {
 # is worth reading.
 map $args $safe_args {
     default                                                              $args;
-    '~*(^|&)(openid\.|token=|access_token=|refresh_token=|password=|secret=)'  '[redacted]';
+    '~*(^|&)(openid\.|token=|access_token=|refresh_token=|password=|secret=|ticket=)'  '[redacted]';
 }
 
 # Re-attach the "?" only when something survived, so an ordinary request logs
@@ -74,7 +80,7 @@ map $request_uri $logged_path {
 # token.
 map $http_referer $safe_referer {
     default                                                              $http_referer;
-    '~*[?&](openid\.|token=|access_token=|refresh_token=|password=|secret=)'   '[redacted]';
+    '~*[?&](openid\.|token=|access_token=|refresh_token=|password=|secret=|ticket=)'   '[redacted]';
     ''                                                                   '-';
 }
 
@@ -126,7 +132,16 @@ server {
     # layout of a page nobody is watching. Not worth the trade.
     #
     # connect-src includes ws:/wss: for the dashboard status socket.
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+    #
+    # The camera page (docs/camera.md section 5) adds three things:
+    #   - connect-src https://files.facepunch.com: the browser loads models,
+    #     textures and the map file straight from Facepunch (owner decision
+    #     2026-12-11; our servers never proxy them).
+    #   - script-src 'wasm-unsafe-eval': the texture and mesh decoders are
+    #     WebAssembly. This allows compiling WebAssembly, NOT eval().
+    #   - worker-src 'self' blob:: three's KTX2 transcoder starts its worker
+    #     from a blob URL.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss: https://files.facepunch.com; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     # Belt and braces with frame-ancestors, for anything that predates CSP2.
@@ -205,6 +220,25 @@ server {
     # read timeout silently killed every idle dashboard websocket (stale bot
     # toggles until reload). The client also pings every 25s now, but don't
     # make nginx the reason a quiet socket dies.
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+    }
+
+    # The camera page's live stream (docs/camera.md 4.2): straight to node-bot,
+    # not through the backend, because ~10 object lists a second would not fit
+    # the backend's 2s dashboard relay. Access is checked when the backend hands
+    # out the single-use ticket this URL carries; node-bot refuses the upgrade
+    # without a valid one. The query string passes through unchanged.
+    location = /camws {
+    proxy_pass http://${BOT_HOST}:2266/camera/stream;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "Upgrade";
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $client_proto;
+    proxy_set_header X-Forwarded-Host $http_host;
     proxy_read_timeout 1h;
     proxy_send_timeout 1h;
     }
