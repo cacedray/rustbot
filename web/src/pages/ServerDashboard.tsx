@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import AppHeader from "../components/AppHeader";
+import CameraMark from "../components/CameraMark";
 import AppFooter from "../components/AppFooter";
 import { useAuth } from "../context/AuthContext";
 import { useBots } from "../context/BotsContext";
@@ -546,12 +547,14 @@ const ServerDashboard = () => {
         // connection.
         identAction={
           <button
-            className="ghost-btn"
+            className="hdr-cam"
             type="button"
             onClick={() => navigate(`/servers/${botId}/camera`)}
             title="See in 3D what a camera or drone on this server sees"
           >
-            Camera
+            <CameraMark />
+            <span className="hdr-cam-word">Camera</span>
+            <span className="hdr-cam-tag">3D</span>
           </button>
         }
         actions={

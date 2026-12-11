@@ -291,7 +291,59 @@
   min-width: 0;
 }
 
-.hdr-ident-action { flex: none; }
+/* Split from the name by the same slim divider the bar uses everywhere. */
+.hdr-ident-action {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
+}
+
+.hdr-ident-action::before {
+  content: "";
+  width: 1px;
+  height: 26px;
+  background: var(--border);
+}
+
+/* The Camera link: bare text like the nav, but a size up and bold, with the
+   mark in the accent red. No box. A red line draws in under it on hover. */
+.hdr-cam {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border: none;
+  background: linear-gradient(var(--accent), var(--accent)) left bottom / 0 2px no-repeat;
+  font: inherit;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--text-primary);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-size 0.18s ease-out;
+}
+
+.hdr-cam:hover,
+.hdr-cam:focus-visible { background-size: 100% 2px; }
+
+.hdr-cam svg {
+  display: block;
+  color: var(--accent);
+  transition: color 0.15s;
+}
+
+.hdr-cam:hover svg { color: var(--accent-hover); }
+
+/* What kind of view it is, in the bar's mono caption voice. */
+.hdr-cam-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: var(--accent-hover);
+}
 
 .hdr-ident-name {
   font-size: var(--fs-md);
@@ -2579,6 +2631,9 @@ html.admin-no-scrollbar body::-webkit-scrollbar {
     gap: 10px;
   }
   .hdr-nav { gap: 12px; }
+  /* The server name needs the room more than the Camera link's extras do. */
+  .hdr-ident-action::before, .hdr-cam-tag { display: none; }
+  .hdr-ident { gap: 12px; }
   .page-main { padding: 12px 14px 20px; }
   /* Rails can't afford side columns on a phone: both share one row above the
      content — page actions flow left, Log out hugs the right edge. */
