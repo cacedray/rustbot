@@ -40,10 +40,13 @@ export function createViewer(opts = {}) {
 	// Shared state of one viewer. Each part is made by its own create*() and hung on here; parts reach each other
 	// through it at call time, so the order below only matters for what a part needs while it is being made.
 	const ctx = {
-		opts, stats, disposed: false, dirty: true, lodDirty: true, animateUntil: 0,
+		opts, stats, disposed: false, dirty: true, shadowsStale: true, lodDirty: true, animateUntil: 0,
 		status: "idle", controlFlags: 0, freeCam: false, world: null, buildDate: 0, biome: "temperate", view: null, body: null,
 		mapLoad: { state: "none", loaded: 0, total: 0 },
-		invalidate() { ctx.dirty = true; },
+		// invalidate: something in the scene changed, so the sun's shadows are drawn afresh as well. redraw: only the
+		// view moved (or something that casts no shadow changed); the shadows already drawn still hold (scene.js aimSun).
+		invalidate() { ctx.dirty = true; ctx.shadowsStale = true; if (stats.why) { const at = (new Error().stack.split("\n")[2] || "").trim(); stats.why[at] = (stats.why[at] || 0) + 1; } }, // (stats.why: a test can ask who keeps calling)
+		redraw() { ctx.dirty = true; },
 		// while not live, figures are only animated in short bursts after something changed
 		wake(ms = 3000) { ctx.animateUntil = Math.max(ctx.animateUntil, performance.now() + ms); },
 		isLive: () => LIVE.has(ctx.status),
@@ -119,7 +122,7 @@ export function createViewer(opts = {}) {
 			ctx.dirty = false; lastRender = t; stats.renders++;
 			try { entities.updateGlows(); } catch (e) { stats.err = "glows: " + String(e.message || e).slice(0, 90); }
 			if (!debug.stillWater) ctx.water.setTime(now / 1000); // (a test can hold the ripples still to compare two frames)
-			gfx.aimSun(); renderer.render(scene, camera); hud.drawLabels();
+			gfx.aimSun(); ctx.batches.frame(now); renderer.render(scene, camera); hud.drawLabels();
 		}
 		rays.draw();
 		if (t - lastPanel > 500) {
@@ -178,7 +181,7 @@ export function createViewer(opts = {}) {
 		flight: () => ({ controlFlags: ctx.controlFlags, status: ctx.status, flightSpeed: pose.flightSpeed(), groundY: hud.groundY(), freeCam: ctx.freeCam, locked: controls.locked() }),
 		indexRig, loadGlb: ctx.assets.loadGlb, clock: pose.clock, wake: ctx.wake, manifestRef: ctx.assets.manifestRef,
 		renderer, scene, camera, items: entities.items, mapItems: entities.mapItems, stats, prefabs: ctx.assets.prefabs, Q, gpuName: ctx.gpuName, invalidate: ctx.invalidate,
-		mapLoad: () => ctx.mapLoad, stillWater: false, batches: ctx.batches.counts, layers: ctx.layers.counts,
+		mapLoad: () => ctx.mapLoad, stillWater: false, batches: ctx.batches.counts, cull: ctx.batches.cull, layers: ctx.layers.counts,
 	};
 
 	raf = requestAnimationFrame(frame);

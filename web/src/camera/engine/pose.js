@@ -41,7 +41,7 @@ export function createPose(ctx) {
 			if (!camera.position.equals(_cp) || camera.quaternion.angleTo(_cq) > 1e-6 || Math.abs(camera.fov - fov) > 0.01) {
 				camera.position.copy(_cp); camera.quaternion.copy(_cq);
 				if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
-				ctx.lodDirty = true; ctx.invalidate();
+				ctx.lodDirty = true; ctx.redraw();
 			}
 		}
 		if (now - poseSnaps[poseSnaps.length - 1].time > 2000) poseSnaps.splice(0, poseSnaps.length - 1);
@@ -58,7 +58,7 @@ export function createPose(ctx) {
 			camera.position.set(v.pos[0], v.pos[1], -v.pos[2]);
 			camera.quaternion.setFromEuler(new THREE.Euler(-v.rot[0], -v.rot[1], v.rot[2], "YXZ")); // camera angles arrive in radians
 			if (Math.abs(camera.fov - v.fov) > 0.01) { camera.fov = v.fov; camera.updateProjectionMatrix(); }
-			ctx.lodDirty = true; ctx.invalidate();
+			ctx.lodDirty = true; ctx.redraw();
 		}
 		if (ctx.world && !ctx.freeCam) ctx.terrain.ensureTerrain(v.pos[0], v.pos[2]);
 		ctx.trees.followCamera();

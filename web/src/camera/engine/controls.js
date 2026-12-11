@@ -30,7 +30,7 @@ export function createControls(ctx) {
 	function flyFacing() { const e = new THREE.Euler().setFromQuaternion(camera.quaternion, "YXZ"); fly.yaw = e.y; fly.pitch = Math.max(-1.55, Math.min(1.55, e.x)); camera.quaternion.setFromEuler(new THREE.Euler(fly.pitch, fly.yaw, 0, "YXZ")); }
 	function flyTurn(dx, dy) { // the view turns about itself, like a player's head
 		fly.yaw -= dx * 0.0023; fly.pitch = Math.max(-1.55, Math.min(1.55, fly.pitch - dy * 0.0023));
-		camera.quaternion.setFromEuler(new THREE.Euler(fly.pitch, fly.yaw, 0, "YXZ")); ctx.lodDirty = true; ctx.invalidate();
+		camera.quaternion.setFromEuler(new THREE.Euler(fly.pitch, fly.yaw, 0, "YXZ")); ctx.lodDirty = true; ctx.redraw();
 	}
 	function flyMove(dt) {
 		if (!dt) return;
@@ -41,7 +41,7 @@ export function createControls(ctx) {
 		_v1.set(0, 0, -1).applyQuaternion(camera.quaternion).multiplyScalar(f).add(_v2.set(1, 0, 0).applyQuaternion(camera.quaternion).multiplyScalar(r));
 		if (_v1.lengthSq() > 0) _v1.normalize();
 		_v1.y += u;
-		camera.position.addScaledVector(_v1, fly.speed * dt); ctx.lodDirty = true; ctx.invalidate();
+		camera.position.addScaledVector(_v1, fly.speed * dt); ctx.lodDirty = true; ctx.redraw();
 		ctx.terrain.ensureTerrain(camera.position.x, -camera.position.z); // the detailed ground follows you
 		ctx.trees.followCamera(); // and so do the trees
 	}
@@ -52,10 +52,10 @@ export function createControls(ctx) {
 		if (on) { flyFacing(); if (ctx.rays.lidar() > 0) ctx.rays.setLidar(0); }
 		else ctx.pose.backToReal();
 		if (!canLook() && locked()) document.exitPointerLock();
-		ctx.invalidate(); ctx.hud.emit();
+		ctx.redraw(); ctx.hud.emit();
 	}
 	// p, t in three.js coordinates (z is the negated Rust z)
-	function lookFrom(p, t) { setFreeCam(true); camera.position.set(p[0], p[1], p[2]); camera.lookAt(t[0], t[1], t[2]); flyFacing(); ctx.lodDirty = true; ctx.invalidate(); ctx.terrain.ensureTerrain(p[0], -p[2]); ctx.trees.followCamera(); }
+	function lookFrom(p, t) { setFreeCam(true); camera.position.set(p[0], p[1], p[2]); camera.lookAt(t[0], t[1], t[2]); flyFacing(); ctx.lodDirty = true; ctx.redraw(); ctx.terrain.ensureTerrain(p[0], -p[2]); ctx.trees.followCamera(); }
 	// x, z in Rust coordinates: about 40 m above the ground (or the sea) there, looking down at 35 degrees, facing the
 	// way the view already faces.
 	async function flyTo(x, z) {
@@ -66,7 +66,7 @@ export function createControls(ctx) {
 		setFreeCam(true);
 		camera.position.set(x, ground + 40, -z);
 		fly.pitch = -35 * DEG; camera.quaternion.setFromEuler(new THREE.Euler(fly.pitch, fly.yaw, 0, "YXZ"));
-		ctx.lodDirty = true; ctx.invalidate(); ctx.terrain.ensureTerrain(x, z); ctx.trees.followCamera();
+		ctx.lodDirty = true; ctx.redraw(); ctx.terrain.ensureTerrain(x, z); ctx.trees.followCamera();
 	}
 	function setSpeed(mps) { const s = Math.max(SPEED.min, Math.min(SPEED.max, +mps || SPEED.start)); if (s !== fly.speed) { fly.speed = s; ctx.hud.emit(); } }
 

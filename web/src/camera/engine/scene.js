@@ -36,6 +36,7 @@ export function createScene(ctx) {
 	renderer.toneMappingExposure = 0.84;
 	renderer.shadowMap.enabled = Q.shadows;
 	renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+	renderer.shadowMap.autoUpdate = false; // drawn only when aimSun says so
 
 	const scene = new THREE.Scene();
 	scene.fog = new THREE.Fog(0x9db4c8, 700, 5200);
@@ -44,7 +45,7 @@ export function createScene(ctx) {
 	const sun = new THREE.DirectionalLight(0xfff2dd, 3);
 	sun.castShadow = Q.shadows;
 	sun.shadow.mapSize.set(2048, 2048);
-	Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 1, far: 1200 });
+	Object.assign(sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 1, far: 1200 });
 	sun.shadow.camera.updateProjectionMatrix();
 	sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
 	scene.add(hemi, sun, sun.target);
@@ -55,7 +56,7 @@ export function createScene(ctx) {
 	const ownDepth = (o) => { o.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); return o; };
 
 	let sizedW = 0, sizedH = 0;
-	function resize(force) { const w = canvas.clientWidth, h = canvas.clientHeight; if (force || w !== sizedW || h !== sizedH) { sizedW = w; sizedH = h; renderer.setSize(w, h, false); camera.aspect = w && h ? w / h : camera.aspect; camera.updateProjectionMatrix(); ctx.invalidate(); } }
+	function resize(force) { const w = canvas.clientWidth, h = canvas.clientHeight; if (force || w !== sizedW || h !== sizedH) { sizedW = w; sizedH = h; renderer.setSize(w, h, false); camera.aspect = w && h ? w / h : camera.aspect; camera.updateProjectionMatrix(); ctx.redraw(); } }
 
 	// ---------------- sky, sun, reflections ----------------
 	// The stock sky is tuned for a much lower exposure than the models want, so it is dimmed at the source.
@@ -82,20 +83,26 @@ export function createScene(ctx) {
 		if (pmrem) { envRT = pmrem.fromScene(envScene); scene.environment = envRT.texture; scene.environmentIntensity = 0.87; }
 		ctx.invalidate();
 	}
-	// The shadow box follows the view, centred a little ahead of it, but only in steps of whole shadow-map texels
-	// (across the light) and whole metres (along it). Moved by a fraction of a texel, every shadow edge is sampled
-	// a little differently each frame, and the edges crawl and shimmer whenever the camera moves or turns.
+	// The shadow box follows the view, centred a little ahead of it, in steps of 128 shadow-map texels (about 17.5 m)
+	// across the light and 16 m along it, and the shadows are only drawn again when the box takes a step or something
+	// in the scene changed (ctx.invalidate). Drawing them means drawing every model in the box a second time: over a
+	// monument that was a third of every frame, for a picture that is the same as the frame before whenever only the
+	// view moves. The steps are whole texels because, moved by a fraction of one, every shadow edge is sampled a
+	// little differently, and the edges crawl and shimmer whenever the camera moves or turns.
 	const fwd = new THREE.Vector3(), focus = new THREE.Vector3(), lx = new THREE.Vector3(), ly = new THREE.Vector3(), lastFocus = new THREE.Vector3(NaN, 0, 0);
-	const texel = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
+	const texel = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x, STEP = 128 * texel, DEEP = 16;
 	function aimSun() {
 		camera.getWorldDirection(fwd); fwd.y = 0; if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1); fwd.normalize();
 		focus.copy(camera.position).addScaledVector(fwd, 70);
 		// the light's own axes: the same ones three's shadow camera gets from looking along sunDir with y up
 		lx.crossVectors(sun.shadow.camera.up, sunDir).normalize(); ly.crossVectors(sunDir, lx);
-		const x = Math.round(focus.dot(lx) / texel) * texel, y = Math.round(focus.dot(ly) / texel) * texel, z = Math.round(focus.dot(sunDir));
+		const x = Math.round(focus.dot(lx) / STEP) * STEP, y = Math.round(focus.dot(ly) / STEP) * STEP, z = Math.round(focus.dot(sunDir) / DEEP) * DEEP;
 		focus.copy(lx).multiplyScalar(x).addScaledVector(ly, y).addScaledVector(sunDir, z);
-		if (!focus.equals(lastFocus)) { lastFocus.copy(focus); ctx.stats.counts.shadowSteps++; }
-		sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(sunDir, 500);
+		if (!focus.equals(lastFocus)) {
+			lastFocus.copy(focus); ctx.stats.counts.shadowSteps++; ctx.shadowsStale = true;
+			sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(sunDir, 500);
+		}
+		if (ctx.shadowsStale) { ctx.shadowsStale = false; renderer.shadowMap.needsUpdate = true; ctx.stats.counts.shadowDraws = (ctx.stats.counts.shadowDraws || 0) + 1; }
 		sky.position.copy(camera.position);
 	}
 	daylight();
