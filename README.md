@@ -1,86 +1,128 @@
-# RustPlus
+# Rustbot
 
-> **[OVERVIEW.md](OVERVIEW.md)** — diagrams of how the systems interact (architecture,
-> BattleMetrics flow, shared polling, the dev and prod environments).
+> [!WARNING]
+> **This project is shut down (16 December 2026).**
+>
+> Facepunch has changed its stance on third-party Rust+ companion bots and has started
+> blocking the ones that automate too much. Rustbot got flagged, as far as I can tell
+> for its camera feature, which opened and steered in-game cameras automatically, and
+> the VPS it ran on had its IP banned from the Rust+ servers. Facepunch was already
+> limiting Rust+ connections on top of that, so I decided to put the project to rest and
+> shut it off.
+>
+> Nothing runs anymore. The code stays here as it was on the last day.
 
-Monorepo for a self-hostable Rust+ companion platform. Four apps work together to
-run automated bots on Rust game servers, expose a control API/dashboard (with an
-admin panel), gate all BattleMetrics traffic through one budgeted egress, and bridge
-in-game events to Discord.
+Rustbot was a hosted Rust+ bot. One person on a Rust team paired it in game, and the whole
+team got alerts, chat commands, a Discord bridge and a live map in the browser, with
+nothing to install.
 
-## Apps
+## What is Rust+?
 
-| Path | App | Stack | Role |
-|------|-----|-------|------|
-| [`node-bot/`](node-bot/) | Bot runner | Node.js (Express, discord.js, rustplus.js) | Stateless runtime. Runs one Rust+ websocket bot per server (map fetching shared per game server via MapFeed), listens to FCM push notifications, bridges team chat ↔ Discord, and exposes a REST + status-websocket control surface. |
-| [`java-backend/`](java-backend/) | Backend | Java 17 / Spring Boot 3.5 + MongoDB | Source of truth. Users, JWT auth, bot/server credentials, Rust+ & FCM credentials, Discord pairings, role-gated `/admin` API. Tells the bot runner which servers to start/stop. |
-| [`bm-gateway/`](bm-gateway/) | BattleMetrics gateway | Node.js (Express) | The stack's ONLY BattleMetrics egress: holds the BM token, enforces a global request budget, caches/dedupes (N bots on one server = 1 upstream roster call), trips a global ban-aware circuit breaker, and exposes a `/stats` request ledger. |
-| [`web/`](web/) | Dashboard | React 19 + Vite + TypeScript | User-facing dashboard + `/admin` panel (bots overview, BM ledger, runtime state) that talks to the backend. |
+[Rust](https://rust.facepunch.com/) is a multiplayer survival game by Facepunch Studios.
+Rust+ is its official companion app. You pair your account with a game server from inside
+the game, and from then on the app can:
 
-Side piece: [`browser-extension/`](browser-extension/) — a tiny MV3 extension for the
-dashboard's per-user **Link with Rust+** Steam-login flow. It captures the auth token
-Facepunch only hands to the mobile app's WebView and gives it to the dashboard, which
-then registers FCM/Expo/Rust+ server-side (no more `fcm-register` CLI + config.json
-upload). See its [README](browser-extension/README.md).
+- show the server map and where your teammates are
+- read and send team chat
+- flip smart switches and get smart alarm notifications (raid alerts)
+- read storage monitors, for example how long a tool cupboard's upkeep lasts
 
-## How they fit together
+The app talks to the game server over a websocket protocol. Anything that speaks that
+protocol can do what the app does, and that is what a Rust+ bot is: a program that pairs
+like a phone and then lives in your team chat.
 
+## What Rustbot offered
+
+**In team chat.** Commands everyone on the team could use, answered in the game's own
+chat:
+
+| Area | Commands |
+|---|---|
+| Server | `!pop`, `!time`, `!wipe`, `!online`, `!teamtimes` |
+| Upkeep | `!upkeep` (every tool cupboard, or one by name) plus a warning before upkeep runs out |
+| Smart devices | `!toggle`, `!devices`, device groups (`!newgroup`, `!groups`, ...) |
+| Player tracking | `!track`, `!untrack`, `!tracklist`, track groups (`!tgnew`, `!tgroups`, ...) |
+| Team | `!promote`, `!translate`, `!discord` |
+
+On top of the commands, the bot posted on its own: raid alarms with the name you gave the
+alarm, deaths with the grid square, teammates coming online or going offline, and join
+and leave notices for tracked players.
+
+**In Discord.** Team chat mirrored into a channel both ways, the same commands as slash
+commands, and a pinned status panel.
+
+**In the browser.** A dashboard with the live map and your team on it, the switch panel,
+tracked players, the chat log, and a 3D camera view that rebuilt what a Rust+ camera or
+drone had seen. A small browser extension handled linking your Rust+ account through the
+official Steam login.
+
+## How it fits together
+
+Four apps, one Docker Compose stack:
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        WEB["web<br/>dashboard + admin panel"]
+    end
+
+    subgraph Stack["docker compose stack"]
+        BE["java-backend<br/>users, bots, auth<br/>source of truth"]
+        MONGO[("MongoDB")]
+        BOT["node-bot<br/>one Rust+ socket per bot<br/>one shared map per server"]
+        GW["bm-gateway<br/>the only BattleMetrics client<br/>budget, cache, breaker"]
+    end
+
+    RUST["Rust game servers<br/>(via Facepunch's Rust+ relay)"]
+    BM["BattleMetrics API"]
+    DISCORD["Discord"]
+    FCM["Push notifications<br/>(pairing, smart alarms)"]
+
+    WEB -->|"REST + websocket"| BE
+    BE <--> MONGO
+    BE -->|"start / stop bots"| BOT
+    BOT -->|"status updates"| BE
+    BOT <-->|"team chat, map,<br/>team info, devices"| RUST
+    BOT -->|"player lookups"| GW
+    GW --> BM
+    BOT <-->|"chat bridge,<br/>slash commands"| DISCORD
+    FCM -->|"pairing + alarms"| BOT
 ```
-        ┌───────────┐        REST + WS        ┌──────────────┐
-        │    web     │ ─────────────────────▶ │  java-backend │
-        │ (+ /admin) │ ◀───────────────────── │ (Spring/Mongo)│
-        └───────────┘                         └───┬──────┬───┘
-                                    start/stop     │      │ /admin proxies
-                                    + status WS    ▼      ▼
-                                            ┌──────────────┐      ┌────────────┐
-                              Rust+ WS ◀─── │   node-bot    │ ───▶ │ bm-gateway │ ──▶ BattleMetrics
-                          (one MapFeed      │ (Node runtime)│      │ budget/ban │      (budgeted)
-                         per game server)   └───────┬──────┘      │ breaker    │
-                                                    │ discord.js   └────────────┘
-                                                    ▼
-                                                 Discord
-```
 
-- The **backend** holds all persistent state, authenticates everything with JWT, and
-  serves the admin panel (`admin` authority via the `ADMIN_USERS` bootstrap).
-- The **node-bot** logs into the backend on boot (service account), starts/stops
-  per-server bots on command, shares one map-marker poll per game server, and never
-  talks to BattleMetrics directly.
-- The **bm-gateway** is the single choke point for BattleMetrics: hard budget, cache,
-  global circuit breaker (a Cloudflare ban blocks ALL traffic instantly), request
-  ledger for oversight.
-- The **web** dashboard is the human control panel; `/admin` shows every bot, the BM
-  ledger and runtime state, with start/stop controls.
+| Path | What it is |
+|---|---|
+| [`node-bot/`](node-bot/) | The bot runtime (Node.js, discord.js, rustplus.js). Holds the Rust+ connections, answers commands, listens for push notifications, bridges Discord. |
+| [`java-backend/`](java-backend/) | The source of truth (Java 17, Spring Boot, MongoDB). Accounts, Steam login, bots and their credentials, the admin API. Tells node-bot what to run. |
+| [`bm-gateway/`](bm-gateway/) | The only part allowed to call BattleMetrics, used for player tracking. One request budget, a shared cache so ten bots on one server cost one call, and a circuit breaker. |
+| [`web/`](web/) | The dashboard (React, Vite, TypeScript). Live map, devices, tracking, chat log, camera view, admin panel. |
+| [`browser-extension/`](browser-extension/) | Hands the Rust+ token from Facepunch's Steam login to the dashboard. |
 
-## Deployments
+Two rules shaped most of the design:
 
-Two environments, and only two:
+- **Nothing but bm-gateway talks to BattleMetrics.** Every lookup goes through one budget
+  and one cache, so the stack can never send more than its share.
+- **Bots on the same game server share what is shared.** The map is fetched once per
+  server, not once per bot. Team data, tracked players and announcements stay per team.
 
-| | machine | compose file | how it deploys |
-|---|---|---|---|
-| **dev** | the home server | `docker-compose.dev.yml` | builds from source, `git pull` + `up -d --build` |
-| **prod** | the hetzner VPS | `docker-compose.prod.yml` | pulls published images pinned to `${STACK_VERSION}` |
+[OVERVIEW.md](OVERVIEW.md) has the longer version with more diagrams, and
+[docs/rustplus-relay.md](docs/rustplus-relay.md) and [docs/camera.md](docs/camera.md)
+cover the Rust+ relay and the camera view.
 
-Prod uses the canonical container names (`mongodb`, `rustplusbackend`,
-`rustplusapp`, `rustplusweb`, `bmgateway`, `rustplusmgr`, `rustpluscommunity`);
-dev prefixes every one with `dev-`. See [OVERVIEW.md](OVERVIEW.md#deployments).
+## History
 
-A third `test` stack existed until 2026-07-28 and is gone: containers, network
-and compose file. If you find it referenced anywhere, that text is stale.
+The project started in April 2025 as three separate repositories, the bot, a website and
+a backend, written by hand. In June 2026 they were merged into this one, and most of the
+work after that was done together with [Claude Code](https://claude.com/claude-code). The
+full history of all three is kept in this repository's log.
 
-## Local development
+## Running it
 
-Each app is currently run independently. See each app's own files for now:
+It is not meant to be run anymore: Rust+ access for bots like this one is effectively
+gone. Each app still builds and tests on its own (`npm test` in `node-bot/` and
+`bm-gateway/`, `./gradlew test` in `java-backend/`, `npx tsc --noEmit` in `web/`), and
+`docker-compose.dev.yml` shows how the stack was wired.
 
-- `node-bot/` — `npm install` then `npm run start` (runs `patch-proto.js` first). Needs `node-bot/.env`.
-- `java-backend/` — `./gradlew bootRun`. Needs MongoDB and the env vars referenced in `src/main/resources/application.properties`.
-- `bm-gateway/` — `npm install` then `npm run start`. Env: `BATTLEMETRICS`, `BM_MAX_RPM`, `BM_DISABLED`, `BM_CONTACT`.
-- `web/` — `npm install` then `npm run dev`. Needs `web/.env`.
+---
 
-> Secrets live in per-app `.env` files (gitignored). `application.properties` reads
-> everything from environment variables — no secrets are committed.
-
-## Status
-
-Live and public at https://rustbot.ccdray.com. Consolidated from three previously
-separate repos (`RustPlusBot`, `RustPlusBackend`, `RustWebSite`).
+Rustbot is not affiliated with or endorsed by Facepunch Studios. Rust and Rust+ are
+trademarks of Facepunch Studios.
